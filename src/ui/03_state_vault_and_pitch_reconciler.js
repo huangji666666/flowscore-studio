@@ -1,0 +1,559 @@
+    // Apply 5-Line Staff Pitch Authority onto 6-Line TAB Frets (When User Clicks "依五线谱修正"!)
+    function reconcileScoreByStaff5Authority(score, onlyEventRef = null) {
+     const midiArr = getTuningMidiArray(score);
+     const capo = score.capo || 0;
+     let fixedCount = 0;
+     score.measures.forEach((m, mIdx) => {
+      m.events.forEach((ev, eIdx) => {
+       if (onlyEventRef && (onlyEventRef.mIdx !== mIdx || onlyEventRef.eIdx !== eIdx)) return;
+       if (!ev.staff5Pitches || !ev.staff5Pitches.length) return;
+       ev.notes.forEach((n) => {
+        const curMidi = midiArr[n.str - 1] + capo + n.fret;
+        const ok = ev.staff5Pitches.some(sp => Math.abs(sp.midi - curMidi) <= 1);
+        if (!ok) {
+         let bestFret = n.fret, bestStr = n.str, bestDiff = 999;
+         ev.staff5Pitches.forEach((sp) => {
+          const fSame = sp.midi - (midiArr[n.str - 1] + capo);
+          if (fSame >= 0 && fSame <= 22 && Math.abs(fSame - n.fret) < bestDiff) {
+           bestDiff = Math.abs(fSame - n.fret);
+           bestStr = n.str;
+           bestFret = fSame;
+          } else {
+           for (let s = 1; s <= 6; s++) {
+            const fAlt = sp.midi - (midiArr[s - 1] + capo);
+            if (fAlt >= 0 && fAlt <= 19 && Math.abs(s - n.str) * 3 + Math.abs(fAlt - n.fret) < bestDiff) {
+             bestDiff = Math.abs(s - n.str) * 3 + Math.abs(fAlt - n.fret);
+             bestStr = s;
+             bestFret = fAlt;
+            }
+           }
+          }
+         });
+         if (bestStr !== n.str || bestFret !== n.fret) {
+          n.str = bestStr;
+          n.fret = bestFret;
+          fixedCount++;
+         }
+        }
+       });
+      });
+     });
+     score.authority = 'staff5';
+     score.crossCheck = verifyAndInferTuningCrossStaff(score.measures, score.tuningKey, score.capo);
+     return fixedCount;
+    }
+    const IDB_NAME = 'openscoreflow_cache_db_v7';
+    const IDB_STORE = 'cached_scores';
+    const LS_FALLBACK_KEY = 'openscoreflow_cache_fallback_v7';
+    const loadedPageImagesMap = new Map();
+    function openCacheIdb() {
+     return new Promise((resolve) => {
+      try {
+       if (!('indexedDB' in window)) return resolve(null);
+       const req = window.indexedDB.open(IDB_NAME, 1);
+       req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+         db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+        }
+       };
+       req.onsuccess = (e) => resolve(e.target.result);
+       req.onerror = () => resolve(null);
+      } catch (_) {
+       resolve(null);
+      }
+     });
+    }
+    async function readAllCachedScores() {
+     const db = await openCacheIdb();
+     if (db) {
+      try {
+       const items = await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+       });
+       db.close();
+       return items.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+      } catch (_) {}
+     }
+     try {
+      const raw = localStorage.getItem(LS_FALLBACK_KEY);
+      return raw ? JSON.parse(raw) : [];
+     } catch (_) {
+      return [];
+     }
+    }
+    async function persistScoreToBrowserCache(score) {
+     if (!score || score.isPublicDemo) return;
+     score.savedAt = score.savedAt || Date.now();
+     const serializable = {
+      id: score.id,
+      badge: score.badge,
+      title: score.title,
+      subtitle: score.subtitle,
+      bpm: score.bpm,
+      beatsPerBar: score.beatsPerBar,
+      beatUnit: score.beatUnit,
+      tuningKey: score.tuningKey,
+      capo: score.capo,
+      authority: score.authority || 'tab6',
+      letRing: score.letRing,
+      staffKindLabel: score.staffKindLabel || '',
+      zones: score.zones || null,
+      crossCheck: score.crossCheck || null,
+      pageDataUrls: score.pageDataUrls || [],
+      debugPages: score.debugPages || [],
+      chordDiagrams: score.chordDiagrams || [],
+      measures: score.measures,
+      savedAt: score.savedAt
+     };
+     const db = await openCacheIdb();
+     if (db) {
+      try {
+       await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(serializable);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+       });
+       db.close();
+       return;
+      } catch (_) {}
+     }
+     try {
+      const list = state.cachedVault.map(s => ({ ...s, pageDataUrls: (s.pageDataUrls || []).slice(0, 1) }));
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(list));
+     } catch (_) {}
+    }
+    async function deleteScoreFromBrowserCache(scoreId) {
+     const db = await openCacheIdb();
+     if (db) {
+      try {
+       await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(scoreId);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+       });
+       db.close();
+      } catch (_) {}
+     }
+     try {
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state.cachedVault.filter(s => s.id !== scoreId)));
+     } catch (_) {}
+    }
+    async function hydrateScoreImages(score) {
+     if (!score || !score.pageDataUrls || !score.pageDataUrls.length) return [];
+     if (loadedPageImagesMap.has(score.id)) return loadedPageImagesMap.get(score.id);
+     const imgs = [];
+     for (const dUrl of score.pageDataUrls) {
+      try {
+       const im = await new Promise((res, rej) => {
+        const el = new Image();
+        el.onload = () => res(el);
+        el.onerror = rej;
+        el.src = dUrl;
+       });
+       imgs.push(im);
+      } catch (_) {}
+     }
+     loadedPageImagesMap.set(score.id, imgs);
+     return imgs;
+    }
+    const state = {
+     cachedVault: [],
+     activeScoreId: 'public_domain_romance',
+     renderSource: 'engraved',
+     staffMode: 'both',
+     cameraMode: 'page',
+     ratioKey: '16:9',
+     ratioW: 16,
+     ratioH: 9,
+     theme: 'paper-white',
+     titleFontKey: 'garamond',
+     tabFontKey: 'inter',
+     tabFontSize: 13,
+     titleScale: 1.0,
+     scoreScale: 1.0,
+     isPlaying: false,
+     loopEnabled: true,
+     audioEnabled: true,
+     metronomeEnabled: true,
+     metroTone: 'wood',
+     countInEnabled: false,
+     speed: 1.0,
+     currentTimeSec: 0,
+     lastFrameTs: 0,
+     rafId: null,
+     lastMetroBeat: -999,
+     triggeredKeys: new Set(),
+     tapStamps: [],
+     showFretboard: true,
+     showAnnotations: true,
+     showChordDiagrams: true,
+     edSelectedStr: 1,
+     quickPlus10: false,
+     lastDigitTapTs: 0,
+     lastDigitTapVal: 0,
+     neckPanX: 0.0,
+     neckTiltX: 0.0,
+     neckTiltY: 0.0,
+     neckZoom: 1.0,
+     neckVelX: 0.0,
+     neckVelY: 0.0,
+     compareSplitPct: 30,
+     inspectorOpen: false,
+     standingStyle: 'dual_deck',
+     standingFxMode: 'combo_cinema',
+     standingScale: 1.80,
+     standingInstrumentMode: 'auto',
+     _lastMetronomeBeatKey: '',
+     _tapTempoStamps: [],
+     standingPureAlpha: false,
+     barsPerRowMode: 'auto',
+     eraseColorStamps: true,
+     cropMargins: { top: 0, bottom: 0, left: 0, right: 0 },
+     rowPadOffsets: { top: 4, bottom: 4 },
+     ocrNeuralReady: false,
+     matteCleanStrength: 42,
+     vidOverlayKind: 'ribbon',
+     showCompareSplit: false,
+     origFollowRow: true,
+     origShowLaser: false,
+     origSmoothedCamY: null,
+     exportPreset: 'mp4-h264',
+     exportRes: 1080,
+     exportFps: 60,
+     isExporting: false,
+     activeMobileTab: null,
+     expandedEventKey: null,
+     tapEditMode: false,
+     edSelectedBarIdx: 0,
+     edSelectedEvIdx: 0,
+     undoStack: [],
+     origZoomMode: 'rowlock',
+     timbre: 'acoustic',
+     swingRatio: 0,
+     exportSourceMode: 'engraved',
+     cancelExportRequested: false,
+     lastExportedFileObj: null,
+     activeWorkspace: 'recognize',
+     neck3DMode: 'cinema3d',
+     neckTiltX: 0,
+     neckTiltY: 0,
+     hwProfile: null,
+     videoStudioInitialized: false,
+     vidElement: null,
+     vidUsingSynthetic4K: false,
+     vidTrimIn: 0,
+     vidTrimOut: 15,
+     _userManuallyTrimmedOut: false,
+     vidLoopBgToFullScore: true,
+     vidAspectMode: 'sync_stage',
+     vidScoreOffsetSec: 0,
+     vidOvBox: {
+      cx: 0.50,
+      cy: 0.80,
+      widthPct: 94,
+      heightPct: 26,
+      scale: 1.15,
+      style: 'frosted-light',
+      alpha: 0.88,
+      scoreOpacity: 1.0,
+      inkColor: '#1D1D1F',
+      accentColor: '#0071E3',
+      customInkActive: false
+     },
+     overlayShowFlags: {
+      songTitle: false,
+      barNum: true,
+      tempoTime: false,
+      chordName: true,
+      lyricsFingering: true,
+      playhead: true
+     },
+     _activeOverlayFlags: null,
+     _customPaletteOverride: null,
+     origIsolateSingleRow: true,
+     origLockedRowIndex: -1,
+     rowShiftY: 0,
+     pianoFlowDirection: 'down',
+     pianoLookaheadBeats: 4,
+     pianoKeyRangeMode: 'auto',
+     pianoNoteLabelMode: 'jianpu',
+     voiceDisplayMode: 'merged',
+     jianpuKeyMode: 'auto_movable',
+     staff5NoteHelper: 'off',
+     concertPitchStaff: false,
+     edSelectedNoteIdx: 0,
+     quickInputMode: 'fret',
+     quickJianpuOct: 0,
+     quickJianpuSharp: false,
+     multiVoiceGapScale: 1.0,
+     multiVoiceSplitPct: 50,
+     stageFreePan: { x: 0, y: 0 },
+     vidWindowPan: { x: 0, y: 0 },
+     vidSupersampleAlgo: 'lanczos_std',
+     vidSuperTiming: 'export_only',
+     vidOutRes: 1080,
+     vidCancelExport: false
+    };
+    function getActiveScore() {
+     return state.cachedVault.find(s => s.id === state.activeScoreId) || PUBLIC_DOMAIN_DEMO_SCORE;
+    }
+    function getTuningMidiArray(score) {
+     if (score && Array.isArray(score.customTuningMidi) && score.customTuningMidi.length >= 4) {
+      return score.customTuningMidi;
+     }
+     const preset = TUNING_PRESETS[(score && score.tuningKey) || 'standard'] || TUNING_PRESETS.standard;
+     return preset.midi;
+    }
+    function getSecPerBeat(score) {
+     const s = score || getActiveScore();
+     return (60 / Math.max(30, s.bpm)) * (4 / (s.beatUnit || 4));
+    }
+    function getMeasureEffectiveBeats(m, score) {
+     return (m && typeof m.effectiveBeats === 'number' && m.effectiveBeats > 0)
+      ? m.effectiveBeats
+      : ((score && score.beatsPerBar) || 4);
+    }
+    function getMeasureStartBeat(score, mIdx) {
+     const s = score || getActiveScore();
+     const arr = (s && s.measures) || [];
+     let acc = 0;
+     for (let i = 0; i < mIdx && i < arr.length; i++) {
+      acc += getMeasureEffectiveBeats(arr[i], s);
+     }
+     return acc;
+    }
+    function locateMeasureAtTotalBeats(score, totalBeats) {
+     const s = score || getActiveScore();
+     const arr = (s && s.measures) || [];
+     let acc = 0;
+     for (let i = 0; i < arr.length; i++) {
+      const mb = getMeasureEffectiveBeats(arr[i], s);
+      if (totalBeats < acc + mb - 1e-6 || i === arr.length - 1) {
+       const beatInBar = Math.max(0, Math.min(mb, totalBeats - acc));
+       return {
+        barIdx: i,
+        beatInBar,
+        measureBeats: mb,
+        barProg: Math.max(0, Math.min(1, beatInBar / Math.max(0.25, mb))),
+        startBeat: acc
+       };
+      }
+      acc += mb;
+     }
+     const defB = (s && s.beatsPerBar) || 4;
+     return { barIdx: 0, beatInBar: 0, measureBeats: defB, barProg: 0, startBeat: 0 };
+    }
+    function getExactScoreDurationSec(score) {
+     const s = score || getActiveScore();
+     const totalB = Math.max(1, getMeasureStartBeat(s, (s.measures || []).length));
+     return totalB * getSecPerBeat(s);
+    }
+    async function initBrowserCacheVault() {
+     const cached = await readAllCachedScores();
+     state.cachedVault = cached;
+     document.getElementById('cachedCountLabel').textContent = String(cached.length);
+     if (cached.length > 0) {
+      await selectScoreById(cached[0].id);
+     } else {
+      await selectScoreById('public_domain_romance');
+     }
+     renderVaultBar();
+    }
+    function renderVaultBar() {
+     const strip = document.getElementById('historyVaultStrip');
+     strip.innerHTML = '';
+     document.getElementById('cachedCountLabel').textContent = String(state.cachedVault.length);
+     if (state.cachedVault.length === 0) {
+      const emptyBadge = document.createElement('span');
+      emptyBadge.className = 'text-[11px] text-[#86868B] px-2 py-0.5 rounded-full bg-black/[0.03] shrink-0';
+      emptyBadge.textContent = '暂无导入缓存（导入图片/PDF/GP后自动缓存在本机浏览器）';
+      strip.appendChild(emptyBadge);
+     } else {
+      state.cachedVault.forEach((item) => {
+       const isAct = item.id === state.activeScoreId;
+       const wrap = document.createElement('div');
+       wrap.className = isAct
+        ? 'h-7 pl-3 pr-1.5 rounded-full bg-[#1D1D1F] text-white text-[11.5px] font-medium flex items-center gap-1.5 shadow-sm apple-transition shrink-0'
+        : 'h-7 pl-3 pr-1.5 rounded-full bg-black/[0.05] hover:bg-black/[0.09] text-[#1D1D1F] text-[11.5px] font-medium flex items-center gap-1.5 apple-transition shrink-0';
+       const labelBtn = document.createElement('button');
+       labelBtn.type = 'button';
+       labelBtn.className = 'flex items-center gap-1.5 truncate max-w-[180px]';
+       labelBtn.innerHTML = `<span class="truncate">${item.badge || item.title}</span><span class="opacity-65 font-mono text-[10px]">${item.bpm}BPM</span>`;
+       labelBtn.addEventListener('click', () => selectScoreById(item.id));
+       const delBtn = document.createElement('button');
+       delBtn.type = 'button';
+       delBtn.className = 'w-4 h-4 rounded-full hover:bg-white/20 flex items-center justify-center text-[10px] opacity-70 hover:opacity-100';
+       delBtn.title = '从本地缓存移除此谱';
+       delBtn.textContent = '×';
+       delBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        state.cachedVault = state.cachedVault.filter(x => x.id !== item.id);
+        loadedPageImagesMap.delete(item.id);
+        await deleteScoreFromBrowserCache(item.id);
+        if (state.activeScoreId === item.id) {
+         const nextId = state.cachedVault[0] ? state.cachedVault[0].id : 'public_domain_romance';
+         await selectScoreById(nextId);
+        } else {
+         renderVaultBar();
+        }
+        showToast('已从浏览器本地缓存移除该曲谱');
+       });
+       wrap.appendChild(labelBtn);
+       wrap.appendChild(delBtn);
+       strip.appendChild(wrap);
+      });
+     }
+     const isDemoAct = state.activeScoreId === 'public_domain_romance';
+     const demoBtn = document.createElement('button');
+     demoBtn.type = 'button';
+     demoBtn.className = isDemoAct
+      ? 'h-7 px-2.5 rounded-full border border-[#0071E3] bg-[#0071E3]/10 text-[#0071E3] text-[11px] font-semibold shrink-0'
+      : 'h-7 px-2.5 rounded-full border border-black/[0.08] bg-white/80 hover:bg-white text-[#6E6E73] text-[11px] font-medium shrink-0';
+     demoBtn.textContent = '公版体验谱: 爱的罗曼史';
+     demoBtn.addEventListener('click', () => selectScoreById('public_domain_romance'));
+     strip.appendChild(demoBtn);
+    }
+    function refreshPipelineAndCrossStaffUI(score) {
+     const banner = document.getElementById('crossStaffAlertBanner');
+     const alertTxt = document.getElementById('crossStaffAlertText');
+     const btnInf = document.getElementById('btnApplyInferredTuning');
+     const s1 = document.getElementById('pipelineStep1Label');
+     const s2 = document.getElementById('pipelineStep2Label');
+     const s3 = document.getElementById('pipelineStep3Label');
+     const s4 = document.getElementById('pipelineStep4Label');
+     const tPreset = TUNING_PRESETS[score.tuningKey] || TUNING_PRESETS.standard;
+     const totalEvs = score.measures.reduce((s, m) => s + m.events.length, 0);
+     const rowsCnt = new Set(score.measures.map(m => m.row || 0)).size;
+     s1.textContent = `1. 信息区：♩=${score.bpm} BPM · ${score.beatsPerBar}/${score.beatUnit}拍 · ${tPreset.name}${score.capo ? ` · Capo ${score.capo}` : ''}`;
+     s2.textContent = `2. 谱面区：${score.staffKindLabel || '连谱'} · ${rowsCnt} 个连谱行 · 共 ${score.measures.length} 小节`;
+     s3.textContent = `3. 双引擎：已同步提取 ${totalEvs} 列五线音高与六线弦品事件`;
+     const cc = score.crossCheck || verifyAndInferTuningCrossStaff(score.measures, score.tuningKey, score.capo);
+     score.crossCheck = cc;
+     if (cc.status === 'tuning_mismatch_detected') {
+      s4.className = 'text-amber-700 font-semibold';
+      s4.textContent = `4. 对账器：${cc.message}`;
+      banner.classList.remove('hidden');
+      alertTxt.textContent = cc.message;
+      btnInf.classList.remove('hidden');
+      btnInf.textContent = `套用 ${cc.inferredTuningName}${cc.inferredCapo ? ` · Capo ${cc.inferredCapo}` : ''}`;
+     } else if (cc.status === 'partial_conflict' && cc.conflicts && cc.conflicts.length > 0 && !score.conflictDismissed) {
+      s4.className = 'text-amber-700 font-medium';
+      s4.textContent = `4. 对账器：${cc.message}`;
+      banner.classList.remove('hidden');
+      alertTxt.textContent = `五六线双轨对账发现 ${cc.conflicts.length} 处局部音高差异（可能是升降调号、特调未标或局部数字误读），请选择基准：`;
+      btnInf.classList.add('hidden');
+     } else {
+      s4.className = 'text-emerald-700 font-medium';
+      s4.textContent = `4. 对账器：${cc.message || '五线与六线音高已对齐'}`;
+      banner.classList.add('hidden');
+     }
+     const isAuth5 = score.authority === 'staff5';
+     document.getElementById('btnAuthTab6').className = !isAuth5
+      ? 'py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-semibold'
+      : 'py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium';
+     document.getElementById('btnAuthStaff5').className = isAuth5
+      ? 'py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-semibold'
+      : 'py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium';
+    }
+    async function selectScoreById(id) {
+     stopPlayback();
+     state.activeScoreId = id;
+     const s = getActiveScore();
+     state.currentTimeSec = 0;
+     state.triggeredKeys.clear();
+     state.lastMetroBeat = -999;
+     state.origSmoothedCamY = null;
+     refreshAllScoreChordsAndDiagrams(s);
+     await hydrateScoreImages(s);
+     const hasOrigImg = Boolean(s.pageDataUrls && s.pageDataUrls.length > 0);
+     state.showCompareSplit = hasOrigImg;
+     document.getElementById('liveOriginalCompareBar').classList.toggle('hidden', !state.showCompareSplit);
+     syncCompareButtonUI();
+     document.getElementById('tuningPresetSelect').value = s.tuningKey || 'standard';
+     document.getElementById('capoSelect').value = String(s.capo || 0);
+     const tsVal = `${s.beatsPerBar}/${s.beatUnit}`;
+     if ([...document.getElementById('timeSigSelect').options].some(o => o.value === tsVal)) {
+      document.getElementById('timeSigSelect').value = tsVal;
+     }
+     syncBpmControls(s.bpm, false);
+     renderTuningPills();
+     refreshPipelineAndCrossStaffUI(s);
+     renderVaultBar();
+     if (typeof syncScoreActiveVoiceEvents === 'function') {
+      syncScoreActiveVoiceEvents(s);
+     }
+     if (typeof syncMultiVoiceButtonsUI === 'function') {
+      syncMultiVoiceButtonsUI();
+     }
+     if (typeof syncVideoStudioDurationToActiveScore === 'function') {
+      syncVideoStudioDurationToActiveScore(true);
+     }
+     setTimeout(resizeStage, 20);
+    }
+    async function saveActiveScoreExplicitly() {
+     const cur = getActiveScore();
+     if (cur.isPublicDemo) {
+      const copy = JSON.parse(JSON.stringify(cur));
+      delete copy.isPublicDemo;
+      copy.id = `cached_${Date.now()}`;
+      copy.badge = `自存 · ${copy.title.slice(0, 10)}`;
+      copy.savedAt = Date.now();
+      state.cachedVault.unshift(copy);
+      state.activeScoreId = copy.id;
+      await persistScoreToBrowserCache(copy);
+      renderVaultBar();
+      showToast('已将副本存入浏览器本地缓存谱库');
+      return;
+     }
+     cur.savedAt = Date.now();
+     await persistScoreToBrowserCache(cur);
+     renderVaultBar();
+     showToast(`已更新本地缓存：「${cur.title}」`);
+    }
+    function renderTuningPills() {
+     const s = getActiveScore();
+     const preset = TUNING_PRESETS[s.tuningKey] || TUNING_PRESETS.standard;
+     const box = document.getElementById('stringTuningPills');
+     box.innerHTML = '';
+     preset.labels.forEach((lbl) => {
+      const d = document.createElement('div');
+      d.className = 'py-1 rounded-lg bg-white border border-black/[0.06] text-[10.5px] font-mono font-semibold text-[#1D1D1F]';
+      d.textContent = lbl;
+      box.appendChild(d);
+     });
+    }
+    const origCanvas = document.getElementById('origPointerCanvas');
+    const origCtx = origCanvas.getContext('2d');
+    function computeExactPointerNormX(measure, beatInBar, beatsPerBar) {
+     const box = measure.origBox || { x0: 0.06, x1: 0.94, innerX0: 0.08, innerX1: 0.94 };
+     const startX = box.innerX0 !== undefined ? box.innerX0 : box.x0;
+     const endX = box.x1;
+     const evs = (measure.events || []).filter(e => typeof e.normX === 'number');
+     if (!evs.length) {
+      return startX + (Math.max(0, Math.min(beatsPerBar, beatInBar)) / beatsPerBar) * (endX - startX);
+     }
+     const knots = [];
+     if (evs[0].beat > 0.02) knots.push({ b: 0, x: startX });
+     evs.forEach((ev) => {
+      if (!knots.length || ev.beat > knots[knots.length - 1].b + 0.001) {
+       knots.push({ b: ev.beat, x: Math.max(startX, Math.min(endX, ev.normX)) });
+      }
+     });
+     knots.push({ b: beatsPerBar, x: endX });
+     const bClamped = Math.max(0, Math.min(beatsPerBar, beatInBar));
+     if (bClamped <= knots[0].b) return knots[0].x;
+     for (let i = 0; i < knots.length - 1; i++) {
+      const k0 = knots[i], k1 = knots[i + 1];
+      if (bClamped >= k0.b && bClamped <= k1.b) {
+       const span = Math.max(1e-4, k1.b - k0.b);
+       return k0.x + ((bClamped - k0.b) / span) * (k1.x - k0.x);
+      }
+     }
+     return endX;
+    }

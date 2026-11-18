@@ -1,0 +1,1268 @@
+    // 15. LAZY-CACHED WEBGL2 4K SUPERSAMPLING ENGINE (scale=lanczos vs zscale + Dither)
+    let glSupersampler = null;
+    let vidRafId = null;
+    let isVidPlaying = false;
+    let scoreOverlayCanvas = null;
+    function createWebGL2Supersampler() {
+     const cnv = document.createElement('canvas');
+     const gl = cnv.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false });
+     if (!gl) return null;
+     const floatExt = gl.getExtension('EXT_color_buffer_float');
+     gl.getExtension('OES_texture_float_linear');
+     const vsSrc = `#version 300 es
+      in vec2 aPos;
+      out vec2 vUv;
+      void main() {
+       vUv = aPos * 0.5 + 0.5;
+       gl_Position = vec4(aPos, 0.0, 1.0);
+      }`;
+     const fsSrc = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform sampler2D uTex;
+      uniform vec2 uStep;      // (1/srcW, 0) for pass 1, (0, 1/srcH) for pass 2
+      uniform int uLinearMode; // 0 = standard scale=lanczos, 1 = zscale linear-light EOTF/OETF
+      uniform int uPassIndex;  // 0 = horizontal pass, 1 = vertical output pass
+      uniform float uSeed;
+      out vec4 fragColor;
+      const float PI = 3.141592653589793;
+      vec3 toLinear709(vec3 c) {
+       bvec3 cutoff = lessThanEqual(c, vec3(0.081));
+       vec3 lo = c / 4.5;
+       vec3 hi = pow((c + 0.099) / 1.099, vec3(1.0 / 0.45));
+       return mix(hi, lo, cutoff);
+      }
+      vec3 fromLinear709(vec3 l) {
+       l = max(l, vec3(0.0));
+       bvec3 cutoff = lessThanEqual(l, vec3(0.018));
+       vec3 lo = l * 4.5;
+       vec3 hi = 1.099 * pow(l, vec3(0.45)) - 0.099;
+       return mix(hi, lo, cutoff);
+      }
+      float sinc(float x) {
+       if (abs(x) < 1e-5) return 1.0;
+       float px = PI * x;
+       return sin(px) / px;
+      }
+      float lanczos3(float x) {
+       float ax = abs(x);
+       if (ax >= 3.0) return 0.0;
+       return sinc(x) * sinc(x / 3.0);
+      }
+      float tpdfDither(vec2 co) {
+       float r1 = fract(sin(dot(co + uSeed, vec2(12.9898, 78.233))) * 43758.5453);
+       float r2 = fract(sin(dot(co + uSeed + 1.37, vec2(39.3468, 11.135))) * 24634.6345);
+       return (r1 - r2) / 255.0;
+      }
+      void main() {
+       vec3 sum = vec3(0.0);
+       float wSum = 0.0;
+       for (int k = -3; k <= 3; k++) {
+        float fk = float(k);
+        float w = lanczos3(fk * 0.86);
+        vec3 s = texture(uTex, clamp(vUv + uStep * fk, vec2(0.0005), vec2(0.9995))).rgb;
+        if (uLinearMode == 1 && uPassIndex == 0) {
+         s = toLinear709(s);
+        }
+        sum += s * w;
+        wSum += w;
+       }
+       vec3 col = sum / max(1e-5, wSum);
+       if (uLinearMode == 1 && uPassIndex == 1) {
+        col = fromLinear709(col);
+        col += vec3(tpdfDither(gl_FragCoord.xy));
+       }
+       fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }`;
+     const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return null;
+      return sh;
+     };
+     const vs = compile(gl.VERTEX_SHADER, vsSrc);
+     const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+     if (!vs || !fs) return null;
+     const prog = gl.createProgram();
+     gl.attachShader(prog, vs); gl.attachShader(prog, fs);
+     gl.linkProgram(prog);
+     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+     const quadBuf = gl.createBuffer();
+     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+     const srcTex = gl.createTexture();
+     const midTex = gl.createTexture();
+     const fbo = gl.createFramebuffer();
+     const setupTex = (t) => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+     };
+     setupTex(srcTex);
+     setupTex(midTex);
+     let cachedMidW = 0, cachedMidH = 0, cachedLinear = -1;
+     return {
+      canvas: cnv,
+      hasFloat16: Boolean(floatExt),
+      renderSupersampled(sourceElem, srcW, srcH, dstW, dstH, useZscaleLinearDither) {
+       if (cnv.width !== dstW || cnv.height !== dstH) {
+        cnv.width = dstW; cnv.height = dstH;
+       }
+       gl.useProgram(prog);
+       const posLoc = gl.getAttribLocation(prog, 'aPos');
+       gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+       gl.enableVertexAttribArray(posLoc);
+       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+       gl.activeTexture(gl.TEXTURE0);
+       gl.bindTexture(gl.TEXTURE_2D, srcTex);
+       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sourceElem);
+       const linFlag = useZscaleLinearDither ? 1 : 0;
+       if (cachedMidW !== dstW || cachedMidH !== srcH || cachedLinear !== linFlag) {
+        gl.bindTexture(gl.TEXTURE_2D, midTex);
+        const internalFmt = (useZscaleLinearDither && floatExt) ? gl.RGBA16F : gl.RGBA8;
+        const typeFmt = (useZscaleLinearDither && floatExt) ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+        gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, dstW, srcH, 0, gl.RGBA, typeFmt, null);
+        cachedMidW = dstW; cachedMidH = srcH; cachedLinear = linFlag;
+       }
+       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, midTex, 0);
+       gl.viewport(0, 0, dstW, srcH);
+       gl.bindTexture(gl.TEXTURE_2D, srcTex);
+       gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
+       gl.uniform2f(gl.getUniformLocation(prog, 'uStep'), 1.0 / Math.max(1, srcW), 0.0);
+       gl.uniform1i(gl.getUniformLocation(prog, 'uLinearMode'), linFlag);
+       gl.uniform1i(gl.getUniformLocation(prog, 'uPassIndex'), 0);
+       gl.uniform1f(gl.getUniformLocation(prog, 'uSeed'), 0.13);
+       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+       gl.viewport(0, 0, dstW, dstH);
+       gl.bindTexture(gl.TEXTURE_2D, midTex);
+       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+       gl.uniform2f(gl.getUniformLocation(prog, 'uStep'), 0.0, 1.0 / Math.max(1, srcH));
+       gl.uniform1i(gl.getUniformLocation(prog, 'uPassIndex'), 1);
+       gl.uniform1f(gl.getUniformLocation(prog, 'uSeed'), (performance.now() % 1000) * 0.001);
+       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+       return cnv;
+      }
+     };
+    }
+    let synthetic4KCanvas = null;
+    function getOrBuildSynthetic4KFrame(simTimeSec, targetAspect = 16 / 9) {
+     const isPortrait = targetAspect < 0.95;
+     const wantW = isPortrait ? Math.round((2160 * targetAspect) / 2) * 2 : 2560;
+     const wantH = isPortrait ? 2160 : Math.round((2560 / Math.max(0.5, targetAspect)) / 2) * 2;
+     if (!synthetic4KCanvas) synthetic4KCanvas = document.createElement('canvas');
+     if (synthetic4KCanvas.width !== wantW || synthetic4KCanvas.height !== wantH) {
+      synthetic4KCanvas.width = wantW;
+      synthetic4KCanvas.height = wantH;
+     }
+     const sc = synthetic4KCanvas.getContext('2d');
+     const W = synthetic4KCanvas.width, H = synthetic4KCanvas.height;
+     const bg = sc.createRadialGradient(W * 0.38, H * 0.34, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+     bg.addColorStop(0, '#2B2520');
+     bg.addColorStop(0.55, '#171518');
+     bg.addColorStop(1, '#0B0B0E');
+     sc.fillStyle = bg;
+     sc.fillRect(0, 0, W, H);
+     sc.fillStyle = '#5C3A21';
+     sc.beginPath();
+     sc.ellipse(W * 0.52, H * 0.42, W * 0.38, H * (isPortrait ? 0.22 : 0.30), -0.06, 0, Math.PI * 2);
+     sc.fill();
+     sc.fillStyle = '#140E0A';
+     sc.beginPath();
+     sc.arc(W * 0.46, H * 0.42, Math.min(W, H) * 0.14, 0, Math.PI * 2);
+     sc.fill();
+     for (let f = 0; f < 14; f++) {
+      const fx = W * 0.10 + f * (W * 0.058);
+      sc.strokeStyle = 'rgba(235,235,245,0.52)';
+      sc.lineWidth = 3;
+      sc.beginPath(); sc.moveTo(fx, H * 0.29); sc.lineTo(fx - 16, H * 0.55); sc.stroke();
+     }
+     for (let st = 0; st < 6; st++) {
+      const sy0 = H * 0.31 + st * (H * 0.042);
+      const vib = Math.sin(simTimeSec * 28 + st * 1.9) * (st === Math.floor(simTimeSec * 2) % 6 ? 7 : 1);
+      sc.strokeStyle = st >= 3 ? '#E5C08D' : '#F4F7FB';
+      sc.lineWidth = 2.2 + st * 0.55;
+      sc.beginPath();
+      sc.moveTo(W * 0.05, sy0 - 14);
+      sc.quadraticCurveTo(W * 0.48, sy0 + vib, W * 0.95, sy0 + 18);
+      sc.stroke();
+     }
+     return synthetic4KCanvas;
+    }
+    function getEffectiveVideoStudioAspect() {
+     const mode = state.vidAspectMode || 'sync_stage';
+     if (mode === 'native_vid' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.videoWidth) {
+      return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
+     }
+     if (mode === 'sync_stage') {
+      return (state.ratioW || 16) / Math.max(0.1, state.ratioH || 9);
+     }
+     const parts = String(mode).split(':').map(Number);
+     if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) return parts[0] / parts[1];
+     return 16 / 9;
+    }
+    function applyVideoStudioAspectRatioSync(modeKey, renderNow = true) {
+     state.vidAspectMode = modeKey || 'sync_stage';
+     if (modeKey && modeKey !== 'sync_stage' && modeKey !== 'native_vid') {
+      const parts = modeKey.split(':').map(Number);
+      if (parts.length === 2 && parts[0] > 0 && parts[1] > 0) {
+       state.ratioKey = modeKey;
+       state.ratioW = parts[0];
+       state.ratioH = parts[1];
+       document.querySelectorAll('.ratio-stage-pill').forEach(x => {
+        x.className = x.dataset.ratio === modeKey
+         ? 'ratio-stage-pill h-6 px-2 rounded-full bg-[#1D1D1F] text-white text-[10px] font-mono font-semibold apple-transition'
+         : 'ratio-stage-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-mono font-medium apple-transition';
+       });
+      }
+     }
+     const aspect = getEffectiveVideoStudioAspect();
+     const compCnv = document.getElementById('videoCompositeCanvas');
+     if (compCnv) {
+      if (aspect < 1.0) {
+       compCnv.width = 720;
+       compCnv.height = Math.round((720 / aspect) / 2) * 2;
+      } else {
+       compCnv.height = 720;
+       compCnv.width = Math.round((720 * aspect) / 2) * 2;
+      }
+     }
+     document.querySelectorAll('.vid-aspect-btn').forEach((b) => {
+      const on = b.dataset.vidaspect === state.vidAspectMode;
+      const isTopPill = b.classList.contains('rounded-full');
+      if (isTopPill) {
+       b.className = on
+        ? 'vid-aspect-btn h-6 px-2 rounded-full bg-[#0071E3] text-white text-[10px] font-semibold apple-transition'
+        : 'vid-aspect-btn h-6 px-1.5 rounded-full text-[#1D1D1F] text-[10px] font-mono font-medium apple-transition';
+      } else {
+       b.className = on
+        ? 'vid-aspect-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold'
+        : 'vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium';
+      }
+     });
+     resizeVideoStudioStage();
+     if (renderNow && state.videoStudioInitialized) {
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     }
+    }
+    function getVideoStudioTotalTimelineDuration() {
+     const s = getActiveScore();
+     const scoreDur = Math.max(4, +getExactScoreDurationSec(s).toFixed(1));
+     if (state.vidElement && !state.vidUsingSynthetic4K) {
+      const rawVidDur = Math.max(1, +(state.vidElement.duration || 15).toFixed(2));
+      return state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur, state.vidTrimOut) : Math.max(rawVidDur, state.vidTrimOut);
+     }
+     return Math.max(2, state.vidTrimOut || scoreDur);
+    }
+    function syncVideoStudioDurationToActiveScore(forceResetTrim = false) {
+     const s = getActiveScore();
+     if (!s) return;
+     const fullScoreDur = Math.max(4, +getExactScoreDurationSec(s).toFixed(1));
+     const vb = document.getElementById('vidBpmReadout');
+     if (vb) vb.textContent = `${s.bpm} BPM`;
+     const badge = document.getElementById('vidFullScoreDurBadge');
+     if (badge) badge.textContent = `整曲 ${fullScoreDur.toFixed(1)}s (${s.measures.length}小节)`;
+     if (forceResetTrim) state._userManuallyTrimmedOut = false;
+     const hasExternalVid = Boolean(state.vidElement && !state.vidUsingSynthetic4K);
+     if (!hasExternalVid) {
+      if (forceResetTrim || !state._userManuallyTrimmedOut) {
+       state.vidTrimIn = 0;
+       state.vidTrimOut = fullScoreDur;
+      }
+     } else if (state.vidLoopBgToFullScore && (forceResetTrim || !state._userManuallyTrimmedOut)) {
+      const vidDur = +(state.vidElement.duration || 15).toFixed(1);
+      state.vidTrimOut = Math.max(vidDur, fullScoreDur);
+     }
+     const durLbl = document.getElementById('vidDurTimeLabel');
+     const outLbl = document.getElementById('trimOutReadout');
+     const inLbl = document.getElementById('trimInReadout');
+     const durInp = document.getElementById('vidCustomDurInput');
+     if (durLbl) durLbl.textContent = `${state.vidTrimOut.toFixed(1)}s`;
+     if (outLbl) outLbl.textContent = `${state.vidTrimOut.toFixed(1)}s`;
+     if (inLbl) inLbl.textContent = `${state.vidTrimIn.toFixed(1)}s`;
+     if (durInp && document.activeElement !== durInp) durInp.value = state.vidTrimOut.toFixed(1);
+    }
+    async function lazyInitVideoSupersampleStudio() {
+     const s = getActiveScore();
+     if (!state.videoStudioInitialized) {
+      const statusTxt = document.getElementById('vidEngineStatusText');
+      statusTxt.textContent = '正在初始化本地 WebGL2 超采着色器...';
+      await new Promise(r => setTimeout(r, 35));
+      glSupersampler = createWebGL2Supersampler();
+      scoreOverlayCanvas = document.createElement('canvas');
+      try {
+       localStorage.setItem('openscoreflow_vid_shader_cached_v9', JSON.stringify({
+        cachedAt: Date.now(),
+        float16: Boolean(glSupersampler && glSupersampler.hasFloat16)
+       }));
+      } catch (_) {}
+      state.videoStudioInitialized = true;
+      state.vidUsingSynthetic4K = true;
+      statusTxt.textContent = glSupersampler
+       ? `WebGL2 超采已就绪 (${glSupersampler.hasFloat16 ? '16-bit线性光抖动' : '双通道Lanczos'})`
+       : '本地硬件叠谱已就绪（0上传云端）';
+     }
+     syncVideoStudioDurationToActiveScore(false);
+     applyVideoStudioAspectRatioSync(state.vidAspectMode || 'sync_stage', false);
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    }
+    function getVideoStudioCurrentTime() {
+     if (state.vidElement && !state.vidUsingSynthetic4K && !state.vidLoopBgToFullScore) {
+      return state.vidElement.currentTime || 0;
+     }
+     return state._synthVidTime || 0;
+    }
+    function renderVideoCompositeFrame(vidTimeSec, forceSupersample, outTargetCanvas = null) {
+     const compCanvas = outTargetCanvas || document.getElementById('videoCompositeCanvas');
+     if (!compCanvas) return;
+     const cw = compCanvas.width, ch = compCanvas.height;
+     const targetAspect = cw / Math.max(1, ch);
+     const ctx = compCanvas.getContext('2d');
+     const score = getActiveScore();
+     let srcElem = null, srcW = cw, srcH = ch;
+     if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
+      srcElem = state.vidElement;
+      srcW = state.vidElement.videoWidth || 1920;
+      srcH = state.vidElement.videoHeight || 1080;
+     } else {
+      srcElem = getOrBuildSynthetic4KFrame(vidTimeSec, targetAspect);
+      srcW = srcElem.width;
+      srcH = srcElem.height;
+     }
+     const shouldSupersample = state.vidSupersampleAlgo !== 'bypass' && glSupersampler &&
+      (forceSupersample || state.vidSuperTiming === 'realtime');
+     ctx.save();
+     ctx.clearRect(0, 0, cw, ch);
+     if (shouldSupersample && Math.abs((srcW / Math.max(1, srcH)) - targetAspect) < 0.08) {
+      const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
+      const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, cw, ch, useZscale);
+      ctx.drawImage(glOut, 0, 0, cw, ch);
+     } else {
+      const fit = Math.min(cw / Math.max(1, srcW), ch / Math.max(1, srcH));
+      const dw = srcW * fit, dh = srcH * fit;
+      ctx.fillStyle = '#0B0B0E';
+      ctx.fillRect(0, 0, cw, ch);
+      if (shouldSupersample && glSupersampler) {
+       const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
+       const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, Math.max(2, Math.round(dw)), Math.max(2, Math.round(dh)), useZscale);
+       ctx.drawImage(glOut, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
+      } else {
+       ctx.drawImage(srcElem, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
+      }
+     }
+     const scoreTimeSec = vidTimeSec - (state.vidScoreOffsetSec || 0);
+     const box = state.vidOvBox;
+     const ovKind = state.vidOverlayKind || 'ribbon';
+     const isStandingOv = ovKind === 'standing';
+     const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 94)) / 100;
+     const hPct = Math.max(10, Math.min(85, Number(box.heightPct) || (isStandingOv ? 48 : 26))) / 100;
+     const ovW = Math.max(140, Math.min(cw, Math.round(cw * wPct)));
+     const ovH = Math.max(72, Math.min(ch, Math.round(ch * hPct)));
+     const ovX = Math.round(Math.max(0, Math.min(cw - ovW, box.cx * cw - ovW * 0.5)));
+     const ovY = Math.round(Math.max(0, Math.min(ch - ovH, box.cy * ch - ovH * 0.5)));
+     if (!scoreOverlayCanvas) scoreOverlayCanvas = document.createElement('canvas');
+     if (scoreOverlayCanvas.width !== ovW || scoreOverlayCanvas.height !== ovH) {
+      scoreOverlayCanvas.width = ovW;
+      scoreOverlayCanvas.height = ovH;
+     }
+     const prevTheme = state.theme;
+     const prevCam = state.cameraMode;
+     const prevRenderSrc = state.renderSource;
+     const prevFret = state.showFretboard;
+     const prevZoom = state.origZoomMode;
+     const prevScoreScale = state.scoreScale;
+     const prevStandingScale = state.standingScale;
+     const prevShowChordDiag = state.showChordDiagrams;
+     const prevFlags = state._activeOverlayFlags;
+     const prevPalOverride = state._customPaletteOverride;
+     const prevRawOpts = state._rawOverlayMatteOpts;
+     const contentZoom = Math.max(0.50, Math.min(3.50, Number(box.scale) || 1.15));
+     state.scoreScale = Math.min(3.8, prevScoreScale * contentZoom);
+     state.standingScale = Math.min(4.0, Math.max(0.85, prevStandingScale * contentZoom));
+     const wantWhiteDefault = box.style === 'pure-white' || box.style === 'frosted-dark';
+     const chosenInk = box.customInkActive ? box.inkColor : (wantWhiteDefault ? '#FFFFFF' : '#1D1D1F');
+     const chosenAcc = box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
+     state.theme = (chosenInk.toUpperCase() === '#FFFFFF' || wantWhiteDefault) ? 'alpha-light' : 'alpha-ink';
+     state.showFretboard = false;
+     state.showChordDiagrams = Boolean(state.overlayShowFlags.chordName);
+     state._activeOverlayFlags = state.overlayShowFlags;
+     state._customPaletteOverride = {
+      bg: null,
+      ink: chosenInk,
+      inkSub: hexToRgbaStr(chosenInk, 0.75),
+      staffLine: hexToRgbaStr(chosenInk, 0.38),
+      accent: chosenAcc,
+      cursorFill: hexToRgbaStr(chosenAcc, 0.14),
+      cardBg: box.style === 'frosted-dark' ? 'rgba(18,20,28,0.82)' : 'rgba(255,255,255,0.88)',
+      cardBorder: hexToRgbaStr(chosenInk, 0.16)
+     };
+     const imgsForOv = loadedPageImagesMap.get(score.id) || [];
+     if (ovKind === 'standing') {
+      state.renderSource = 'engraved';
+      state.cameraMode = 'standing';
+     } else if (ovKind === 'orig_alpha' && imgsForOv.length > 0) {
+      state.renderSource = wantWhiteDefault ? 'raw_alpha_white' : 'raw_alpha_dark';
+      state.origZoomMode = 'rowlock';
+      state._rawOverlayMatteOpts = {
+       inkHex: chosenInk,
+       accentHex: chosenAcc,
+       zoomMul: contentZoom,
+       showFlags: state.overlayShowFlags
+      };
+     } else {
+      state.renderSource = 'engraved';
+      state.cameraMode = 'ribbon';
+     }
+     if (!isStandingOv && box.alpha > 0.01 && box.style !== 'pure-white') {
+      ctx.save();
+      ctx.fillStyle = box.style === 'frosted-dark'
+       ? `rgba(18, 20, 28, ${box.alpha.toFixed(2)})`
+       : `rgba(255, 255, 255, ${box.alpha.toFixed(2)})`;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(ovX, ovY, ovW, ovH, Math.round(14 * (Math.min(cw, ch) / 720)));
+      else ctx.rect(ovX, ovY, ovW, ovH);
+      ctx.fill();
+      ctx.strokeStyle = box.style === 'frosted-dark' ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = Math.max(1, cw / 960);
+      ctx.stroke();
+      ctx.restore();
+     }
+     const ovCtx = scoreOverlayCanvas.getContext('2d', { alpha: true });
+     ovCtx.clearRect(0, 0, ovW, ovH);
+     renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx);
+     ctx.save();
+     ctx.globalAlpha = Math.max(0.10, Math.min(1.0, Number(box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0)));
+     ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, ovH);
+     ctx.restore();
+     if (!outTargetCanvas) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 113, 227, 0.62)';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(ovX + 1, ovY + 1, ovW - 2, ovH - 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0071E3';
+      ctx.fillRect(ovX + ovW - 5, ovY + ovH * 0.5 - 12, 6, 24);
+      ctx.fillRect(ovX + ovW * 0.5 - 12, ovY + ovH - 5, 24, 6);
+      ctx.fillRect(ovX + ovW - 8, ovY + ovH - 8, 9, 9);
+      ctx.restore();
+      compCanvas._lastOverlayRect = { ovX, ovY, ovW, ovH, cw, ch };
+     }
+     state.theme = prevTheme;
+     state.cameraMode = prevCam;
+     state.renderSource = prevRenderSrc;
+     state.showFretboard = prevFret;
+     state.origZoomMode = prevZoom;
+     state.scoreScale = prevScoreScale;
+     state.standingScale = prevStandingScale;
+     state.showChordDiagrams = prevShowChordDiag;
+     state._activeOverlayFlags = prevFlags;
+     state._customPaletteOverride = prevPalOverride;
+     state._rawOverlayMatteOpts = prevRawOpts;
+     ctx.restore();
+    }
+    function stepVideoStudioLoop(ts) {
+     if (!isVidPlaying) return;
+     if (!state._lastVidRafTs) state._lastVidRafTs = ts;
+     const dt = Math.min(0.06, (ts - state._lastVidRafTs) / 1000);
+     state._lastVidRafTs = ts;
+     let tNow = state._synthVidTime || 0;
+     if (state.vidUsingSynthetic4K || state.vidLoopBgToFullScore) {
+      tNow += dt;
+      if (tNow >= state.vidTrimOut) {
+       tNow = state.vidTrimIn;
+      }
+      state._synthVidTime = tNow;
+      if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.2) {
+       const loopedVidT = tNow % state.vidElement.duration;
+       if (Math.abs(state.vidElement.currentTime - loopedVidT) > 0.28) {
+        try { state.vidElement.currentTime = loopedVidT; } catch (_) {}
+       }
+      }
+     } else if (state.vidElement) {
+      if (state.vidElement.currentTime >= state.vidTrimOut) {
+       state.vidElement.currentTime = state.vidTrimIn;
+      }
+      tNow = state.vidElement.currentTime;
+      state._synthVidTime = tNow;
+     }
+     const dur = Math.max(1, state.vidTrimOut);
+     document.getElementById('vidCurTimeLabel').textContent = `${tNow.toFixed(1)}s`;
+     document.getElementById('vidTimelineSlider').value = Math.round((tNow / dur) * 1000);
+     renderVideoCompositeFrame(tNow, false);
+     vidRafId = requestAnimationFrame(stepVideoStudioLoop);
+    }
+    function pauseVideoStudioPlayback() {
+     isVidPlaying = false;
+     if (vidRafId) { cancelAnimationFrame(vidRafId); vidRafId = null; }
+     if (state.vidElement) { try { state.vidElement.pause(); } catch (_) {} }
+     const p1 = document.getElementById('vidIconPlay'), p2 = document.getElementById('vidIconPause');
+     if (p1 && p2) { p1.classList.remove('hidden'); p2.classList.add('hidden'); }
+    }
+    function syncVideoOverlayControlsUI() {
+     const box = state.vidOvBox;
+     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+     const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = String(v); };
+     setVal('sliderVidWidthPct', Math.round(box.widthPct || 94));
+     setTxt('vidWidthPctLabel', `${Math.round(box.widthPct || 94)}%`);
+     setVal('sliderVidHeightPct', Math.round(box.heightPct || 26));
+     setTxt('vidHeightPctLabel', `${Math.round(box.heightPct || 26)}%`);
+     setVal('sliderVidOvScale', Math.round((box.scale || 1.15) * 100));
+     setTxt('vidOvScaleLabel', `${Math.round((box.scale || 1.15) * 100)}%`);
+     setVal('sliderVidOvAlpha', Math.round((box.alpha !== undefined ? box.alpha : 0.88) * 100));
+     setTxt('vidOvAlphaLabel', `${Math.round((box.alpha !== undefined ? box.alpha : 0.88) * 100)}%`);
+     setVal('sliderVidScoreOpacity', Math.round((box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0) * 100));
+     setTxt('vidScoreOpacityLabel', `${Math.round((box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0) * 100)}%`);
+     const hp = Math.round((box.cx || 0.5) * 100);
+     const vp = Math.round((box.cy || 0.8) * 100);
+     setVal('sliderVidHorizPos', hp);
+     setTxt('vidHorizPosLabel', `${hp === 50 ? '居中 ' : (hp < 50 ? '偏左 ' : '偏右 ')}${hp}%`);
+     setVal('sliderVidVertPos', vp);
+     setTxt('vidVertPosLabel', `${vp === 50 ? '居中 ' : (vp < 50 ? '偏上 ' : '偏下 ')}${vp}%`);
+     const flagNames = {
+      songTitle: '歌名标题',
+      barNum: '第几小节',
+      tempoTime: '速度拍号',
+      chordName: '和弦指型',
+      lyricsFingering: '歌词指法',
+      playhead: '跟拍指针'
+     };
+     document.querySelectorAll('.vid-ovflag-btn').forEach((b) => {
+      const k = b.dataset.ovflag;
+      const on = Boolean(state.overlayShowFlags[k]);
+      b.textContent = `${flagNames[k] || k}:${on ? '开' : '关'}`;
+      b.className = on
+       ? 'vid-ovflag-btn py-1.5 px-2 rounded-xl bg-[#0071E3] text-white font-semibold shadow-sm'
+       : 'vid-ovflag-btn py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] text-[#6E6E73] font-medium';
+     });
+     const rt = state.rowPadOffsets ? state.rowPadOffsets.top : 3;
+     const rb = state.rowPadOffsets ? state.rowPadOffsets.bottom : 3;
+     setVal('sliderVidRowTop', rt);
+     setTxt('lblVidRowTop', `${rt >= 0 ? '+' : ''}${rt}`);
+     setVal('sliderVidRowBot', rb);
+     setTxt('lblVidRowBot', `${rb >= 0 ? '+' : ''}${rb}`);
+     setVal('sliderVidRowShift', state.rowShiftY || 0);
+     setTxt('lblVidRowShift', `${(state.rowShiftY || 0) >= 0 ? '+' : ''}${state.rowShiftY || 0}`);
+     const isoBtn = document.getElementById('toggleOrigSingleRowIsolate');
+     if (isoBtn) {
+      isoBtn.classList.toggle('active', state.origIsolateSingleRow !== false);
+      isoBtn.setAttribute('aria-checked', String(state.origIsolateSingleRow !== false));
+     }
+     const loopBtn = document.getElementById('toggleVidLoopBg');
+     if (loopBtn) {
+      loopBtn.classList.toggle('active', Boolean(state.vidLoopBgToFullScore));
+      loopBtn.setAttribute('aria-checked', String(Boolean(state.vidLoopBgToFullScore)));
+     }
+    }
+    document.getElementById('btnPickLocalVideo').addEventListener('click', () => document.getElementById('fileInputLocalVideo').click());
+    document.getElementById('fileInputLocalVideo').addEventListener('change', (e) => {
+     const f = e.target.files && e.target.files[0];
+     if (!f) return;
+     pauseVideoStudioPlayback();
+     if (state.vidElement && state.vidElement._blobUrl) {
+      try { URL.revokeObjectURL(state.vidElement._blobUrl); } catch (_) {}
+     }
+     const url = URL.createObjectURL(f);
+     const v = document.createElement('video');
+     v.playsInline = true;
+     v.loop = true;
+     v.preload = 'auto';
+     v.src = url;
+     v._blobUrl = url;
+     v.addEventListener('loadedmetadata', () => {
+      state.vidElement = v;
+      state.vidUsingSynthetic4K = false;
+      state._synthVidTime = 0;
+      state._userManuallyTrimmedOut = false;
+      state.vidTrimIn = 0;
+      const scoreDur = Math.max(4, +getExactScoreDurationSec().toFixed(1));
+      const rawVidDur = +(v.duration || 15).toFixed(2);
+      state.vidTrimOut = state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur) : rawVidDur;
+      applyVideoStudioAspectRatioSync('native_vid', false);
+      syncVideoStudioDurationToActiveScore(false);
+      const vw = v.videoWidth || 1920, vh = v.videoHeight || 1080;
+      const is4K = vw >= 3000 || vh >= 2000;
+      document.getElementById('vidResTag').textContent =
+       `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采已激活)' : ''} · 成片时长 ${state.vidTrimOut.toFixed(1)}s`;
+      v.currentTime = 0;
+     });
+     v.addEventListener('seeked', () => {
+      if (!isVidPlaying) renderVideoCompositeFrame(state._synthVidTime || v.currentTime, false);
+     });
+     e.target.value = '';
+    });
+    document.getElementById('btnGen4KDemoClip').addEventListener('click', () => {
+     pauseVideoStudioPlayback();
+     state.vidUsingSynthetic4K = true;
+     state._synthVidTime = 0;
+     syncVideoStudioDurationToActiveScore(true);
+     applyVideoStudioAspectRatioSync(state.vidAspectMode === 'native_vid' ? 'sync_stage' : state.vidAspectMode, false);
+     document.getElementById('vidResTag').textContent = `4K 高频琴弦测试源 · 已自动匹配当前画幅与整曲 ${state.vidTrimOut.toFixed(1)}s`;
+     renderVideoCompositeFrame(0, true);
+     showToast(`已生成 4K 测试画面并同步整曲总时长 ${state.vidTrimOut.toFixed(1)}s`);
+    });
+    document.querySelectorAll('.vid-aspect-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      applyVideoStudioAspectRatioSync(b.dataset.vidaspect, true);
+      showToast(`剪辑画幅已切换为：${b.textContent.trim()}`);
+     });
+    });
+    document.getElementById('btnSyncFullScoreDur').addEventListener('click', () => {
+     syncVideoStudioDurationToActiveScore(true);
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     showToast(`已同步整首曲谱完整时长：${state.vidTrimOut.toFixed(1)} 秒`);
+    });
+    document.getElementById('btnApplyCustomDur').addEventListener('click', () => {
+     const val = Math.max(2, Math.min(900, Number(document.getElementById('vidCustomDurInput').value) || 15));
+     state.vidTrimOut = +val.toFixed(1);
+     state._userManuallyTrimmedOut = true;
+     document.getElementById('vidDurTimeLabel').textContent = `${state.vidTrimOut.toFixed(1)}s`;
+     document.getElementById('trimOutReadout').textContent = `${state.vidTrimOut.toFixed(1)}s`;
+     showToast(`已将剪辑/导出总时长设为 ${state.vidTrimOut.toFixed(1)}s`);
+    });
+    document.getElementById('toggleVidLoopBg').addEventListener('click', () => {
+     state.vidLoopBgToFullScore = !state.vidLoopBgToFullScore;
+     syncVideoOverlayControlsUI();
+     syncVideoStudioDurationToActiveScore(false);
+    });
+    document.getElementById('btnVidPlayPause').addEventListener('click', async () => {
+     if (isVidPlaying) {
+      pauseVideoStudioPlayback();
+     } else {
+      isVidPlaying = true;
+      state._lastVidRafTs = 0;
+      document.getElementById('vidIconPlay').classList.add('hidden');
+      document.getElementById('vidIconPause').classList.remove('hidden');
+      if (state.vidElement && !state.vidUsingSynthetic4K) {
+       state.vidElement.loop = Boolean(state.vidLoopBgToFullScore);
+       try { await state.vidElement.play(); } catch (_) {}
+      }
+      vidRafId = requestAnimationFrame(stepVideoStudioLoop);
+     }
+    });
+    document.getElementById('vidTimelineSlider').addEventListener('input', (e) => {
+     const dur = Math.max(1, state.vidTrimOut);
+     const t = (Number(e.target.value) / 1000) * dur;
+     state._synthVidTime = t;
+     if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.2) {
+      state.vidElement.currentTime = state.vidLoopBgToFullScore ? (t % state.vidElement.duration) : Math.min(state.vidElement.duration, t);
+     } else {
+      renderVideoCompositeFrame(t, false);
+     }
+     document.getElementById('vidCurTimeLabel').textContent = `${t.toFixed(1)}s`;
+    });
+    document.getElementById('btnSetTrimIn').addEventListener('click', () => {
+     const t = getVideoStudioCurrentTime();
+     state.vidTrimIn = Math.max(0, Math.min(state.vidTrimOut - 0.5, +t.toFixed(2)));
+     document.getElementById('trimInReadout').textContent = `${state.vidTrimIn.toFixed(1)}s`;
+     showToast(`已设剪辑入点：${state.vidTrimIn.toFixed(2)}s`);
+    });
+    document.getElementById('btnSetTrimOut').addEventListener('click', () => {
+     const t = getVideoStudioCurrentTime();
+     if (t > state.vidTrimIn + 0.4) {
+      state.vidTrimOut = +t.toFixed(2);
+      state._userManuallyTrimmedOut = true;
+      document.getElementById('vidDurTimeLabel').textContent = `${state.vidTrimOut.toFixed(1)}s`;
+      document.getElementById('trimOutReadout').textContent = `${state.vidTrimOut.toFixed(1)}s`;
+      document.getElementById('vidCustomDurInput').value = state.vidTrimOut.toFixed(1);
+      showToast(`已设剪辑出点：${state.vidTrimOut.toFixed(2)}s`);
+     }
+    });
+    document.getElementById('btnResetTrim').addEventListener('click', () => {
+     syncVideoStudioDurationToActiveScore(true);
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     showToast(`已重置入出点并恢复整曲时长 ${state.vidTrimOut.toFixed(1)}s`);
+    });
+    function adjustVideoScoreBpm(delta) {
+     const s = getActiveScore();
+     s.bpm = Math.max(35, Math.min(240, +(s.bpm + delta).toFixed(1)));
+     document.getElementById('vidBpmReadout').textContent = `${s.bpm} BPM`;
+     document.getElementById('headerTempoBadge').textContent = String(Math.round(s.bpm));
+     document.getElementById('bpmBigReadout').textContent = `${s.bpm} BPM`;
+     persistScoreToBrowserCache(s);
+     syncVideoStudioDurationToActiveScore(false);
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    }
+    document.getElementById('btnVidBpmMinus1').addEventListener('click', () => adjustVideoScoreBpm(-1));
+    document.getElementById('btnVidBpmMinusHalf').addEventListener('click', () => adjustVideoScoreBpm(-0.5));
+    document.getElementById('btnVidBpmPlusHalf').addEventListener('click', () => adjustVideoScoreBpm(0.5));
+    document.getElementById('btnVidBpmPlus1').addEventListener('click', () => adjustVideoScoreBpm(1));
+    document.getElementById('btnSyncBeat1Now').addEventListener('click', () => {
+     state.vidScoreOffsetSec = +getVideoStudioCurrentTime().toFixed(3);
+     renderVideoCompositeFrame(state.vidScoreOffsetSec, false);
+     showToast(`已将视频 ${state.vidScoreOffsetSec.toFixed(2)}s 对齐为曲谱第 1 小节第 1 拍！`);
+    });
+    (() => {
+     const vc = document.getElementById('videoCompositeCanvas');
+     let dragMode = null; // 'move' | 'resize-w' | 'resize-h' | 'resize-wh'
+     let startPt = null, startBox = null;
+     const getPt = (e) => {
+      const r = vc.getBoundingClientRect();
+      const touch = e.touches && e.touches[0];
+      const clientX = touch ? touch.clientX : e.clientX;
+      const clientY = touch ? touch.clientY : e.clientY;
+      return {
+       nx: (clientX - r.left) / Math.max(1, r.width),
+       ny: (clientY - r.top) / Math.max(1, r.height)
+      };
+     };
+     const onDown = (e) => {
+      const pt = getPt(e);
+      startPt = pt;
+      startBox = { ...state.vidOvBox };
+      const lr = vc._lastOverlayRect;
+      if (lr && lr.cw > 0 && lr.ch > 0) {
+       const px = pt.nx * lr.cw, py = pt.ny * lr.ch;
+       const nearRight = Math.abs(px - (lr.ovX + lr.ovW)) <= Math.max(18, lr.cw * 0.035) && py >= lr.ovY - 12 && py <= lr.ovY + lr.ovH + 12;
+       const nearBottom = Math.abs(py - (lr.ovY + lr.ovH)) <= Math.max(18, lr.ch * 0.035) && px >= lr.ovX - 12 && px <= lr.ovX + lr.ovW + 12;
+       if (nearRight && nearBottom) dragMode = 'resize-wh';
+       else if (nearRight) dragMode = 'resize-w';
+       else if (nearBottom) dragMode = 'resize-h';
+       else dragMode = 'move';
+      } else {
+       dragMode = 'move';
+      }
+     };
+     const onMove = (e) => {
+      if (!dragMode || !startPt || !startBox) return;
+      if (e.cancelable) e.preventDefault();
+      const pt = getPt(e);
+      const dx = pt.nx - startPt.nx;
+      const dy = pt.ny - startPt.ny;
+      if (dragMode === 'move') {
+       state.vidOvBox.cx = Math.max(0.05, Math.min(0.95, startBox.cx + dx));
+       state.vidOvBox.cy = Math.max(0.06, Math.min(0.94, startBox.cy + dy));
+      } else {
+       if (dragMode === 'resize-w' || dragMode === 'resize-wh') {
+        state.vidOvBox.widthPct = Math.max(25, Math.min(100, Math.round(startBox.widthPct + dx * 200)));
+       }
+       if (dragMode === 'resize-h' || dragMode === 'resize-wh') {
+        state.vidOvBox.heightPct = Math.max(10, Math.min(85, Math.round(startBox.heightPct + dy * 200)));
+       }
+      }
+      syncVideoOverlayControlsUI();
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     };
+     const onUp = () => { dragMode = null; };
+     vc.addEventListener('mousedown', onDown);
+     window.addEventListener('mousemove', onMove);
+     window.addEventListener('mouseup', onUp);
+     vc.addEventListener('touchstart', onDown, { passive: true });
+     vc.addEventListener('touchmove', onMove, { passive: false });
+     window.addEventListener('touchend', onUp);
+    })();
+    document.querySelectorAll('.vid-ovpos-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      const p = b.dataset.ovpos;
+      if (p === 'bottom') { state.vidOvBox.cx = 0.50; state.vidOvBox.cy = 0.80; state.vidOvBox.widthPct = 94; state.vidOvBox.heightPct = 26; }
+      else if (p === 'top') { state.vidOvBox.cx = 0.50; state.vidOvBox.cy = 0.16; state.vidOvBox.widthPct = 94; state.vidOvBox.heightPct = 26; }
+      else { state.vidOvBox.cx = 0.72; state.vidOvBox.cy = 0.76; state.vidOvBox.widthPct = 52; state.vidOvBox.heightPct = 36; }
+      document.querySelectorAll('.vid-ovpos-btn').forEach(x => {
+       x.className = x === b
+        ? 'vid-ovpos-btn py-1.5 rounded-xl bg-[#1D1D1F] text-white text-[11px] font-semibold'
+        : 'vid-ovpos-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium';
+      });
+      syncVideoOverlayControlsUI();
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });
+    document.querySelectorAll('.vid-ovstyle-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      state.vidOvBox.style = b.dataset.ovstyle;
+      if (b.dataset.ovstyle === 'pure-white') {
+       state.vidOvBox.inkColor = '#FFFFFF';
+       state.vidOvBox.customInkActive = true;
+       document.getElementById('pickerVidInkColor').value = '#FFFFFF';
+      } else if (b.dataset.ovstyle === 'frosted-light') {
+       state.vidOvBox.inkColor = '#1D1D1F';
+       state.vidOvBox.customInkActive = false;
+       document.getElementById('pickerVidInkColor').value = '#1D1D1F';
+      } else if (b.dataset.ovstyle === 'frosted-dark') {
+       state.vidOvBox.inkColor = '#FFFFFF';
+       state.vidOvBox.customInkActive = true;
+       document.getElementById('pickerVidInkColor').value = '#FFFFFF';
+      }
+      document.querySelectorAll('.vid-ovstyle-btn').forEach(x => {
+       x.className = x === b
+        ? 'vid-ovstyle-btn py-1.5 rounded-xl bg-[#0071E3] text-white text-[11px] font-semibold'
+        : 'vid-ovstyle-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium';
+      });
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });
+    document.querySelectorAll('.vid-ovflag-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      const k = b.dataset.ovflag;
+      state.overlayShowFlags[k] = !state.overlayShowFlags[k];
+      syncVideoOverlayControlsUI();
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });
+    document.querySelectorAll('.vid-ink-swatch').forEach((sw) => {
+     sw.addEventListener('click', () => {
+      state.vidOvBox.inkColor = sw.dataset.inkhex;
+      state.vidOvBox.customInkActive = true;
+      document.getElementById('pickerVidInkColor').value = sw.dataset.inkhex;
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });
+    document.getElementById('pickerVidInkColor').addEventListener('input', (e) => {
+     state.vidOvBox.inkColor = e.target.value;
+     state.vidOvBox.customInkActive = true;
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.querySelectorAll('.vid-acc-swatch').forEach((sw) => {
+     sw.addEventListener('click', () => {
+      state.vidOvBox.accentColor = sw.dataset.acchex;
+      document.getElementById('pickerVidAccentColor').value = sw.dataset.acchex;
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });
+    document.getElementById('pickerVidAccentColor').addEventListener('input', (e) => {
+     state.vidOvBox.accentColor = e.target.value;
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidWidthPct').addEventListener('input', (e) => {
+     state.vidOvBox.widthPct = Number(e.target.value);
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidHeightPct').addEventListener('input', (e) => {
+     state.vidOvBox.heightPct = Number(e.target.value);
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidOvScale').addEventListener('input', (e) => {
+     state.vidOvBox.scale = Number(e.target.value) / 100;
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidOvAlpha').addEventListener('input', (e) => {
+     state.vidOvBox.alpha = Number(e.target.value) / 100;
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidScoreOpacity').addEventListener('input', (e) => {
+     state.vidOvBox.scoreOpacity = Number(e.target.value) / 100;
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidHorizPos').addEventListener('input', (e) => {
+     state.vidOvBox.cx = Number(e.target.value) / 100;
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidVertPos').addEventListener('input', (e) => {
+     state.vidOvBox.cy = Number(e.target.value) / 100;
+     syncVideoOverlayControlsUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('toggleOrigSingleRowIsolate').addEventListener('click', () => {
+     state.origIsolateSingleRow = !(state.origIsolateSingleRow !== false);
+     syncVideoOverlayControlsUI();
+     syncTransportUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('selectVidLockRow').addEventListener('change', (e) => {
+     state.origLockedRowIndex = Number(e.target.value);
+     state.origSmoothedCamY = null;
+     syncTransportUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidRowTop').addEventListener('input', (e) => {
+     state.rowPadOffsets.top = Number(e.target.value);
+     const s1 = document.getElementById('sliderRowPadTop');
+     const l1 = document.getElementById('lblRowPadTop');
+     if (s1) s1.value = e.target.value;
+     if (l1) l1.textContent = `${Number(e.target.value) >= 0 ? '+' : ''}${e.target.value}%`;
+     syncVideoOverlayControlsUI();
+     syncTransportUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidRowBot').addEventListener('input', (e) => {
+     state.rowPadOffsets.bottom = Number(e.target.value);
+     const s2 = document.getElementById('sliderRowPadBot');
+     const l2 = document.getElementById('lblRowPadBot');
+     if (s2) s2.value = e.target.value;
+     if (l2) l2.textContent = `${Number(e.target.value) >= 0 ? '+' : ''}${e.target.value}%`;
+     syncVideoOverlayControlsUI();
+     syncTransportUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('sliderVidRowShift').addEventListener('input', (e) => {
+     state.rowShiftY = Number(e.target.value);
+     syncVideoOverlayControlsUI();
+     syncTransportUI();
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    function syncPianoFlowButtonsUI() {
+     document.querySelectorAll('.piano-flow-btn').forEach((b) => {
+      const on = b.dataset.pflow === (state.pianoFlowDirection || 'down');
+      b.className = on
+       ? 'piano-flow-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold shadow-sm'
+       : 'piano-flow-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium';
+     });
+    }
+    document.querySelectorAll('.piano-flow-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      state.pianoFlowDirection = b.dataset.pflow;
+      syncPianoFlowButtonsUI();
+      syncTransportUI();
+      if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+      showToast(state.pianoFlowDirection === 'up' ? '已切换为：上引浮升瀑布流（琴键置顶，光块向上触键）' : '已切换为：下引落键瀑布流（琴键置底，光块向下落键）');
+     });
+    });
+    const selPLook = document.getElementById('selPianoLookahead');
+    if (selPLook) selPLook.addEventListener('change', (e) => {
+     state.pianoLookaheadBeats = Number(e.target.value) || 4;
+     syncTransportUI();
+     if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    const selPRange = document.getElementById('selPianoKeyRange');
+    if (selPRange) selPRange.addEventListener('change', (e) => {
+     state.pianoKeyRangeMode = e.target.value;
+     syncTransportUI();
+     if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    const selPLbl = document.getElementById('selPianoNoteLabel');
+    if (selPLbl) selPLbl.addEventListener('change', (e) => {
+     state.pianoNoteLabelMode = e.target.value;
+     syncTransportUI();
+     if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.querySelectorAll('.ss-algo-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      state.vidSupersampleAlgo = b.dataset.ssalgo;
+      document.querySelectorAll('.ss-algo-btn').forEach(x => {
+       x.className = x === b
+        ? 'ss-algo-btn w-full p-2.5 rounded-xl border border-[#0071E3] bg-white text-left shadow-sm'
+        : 'ss-algo-btn w-full p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left';
+      });
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), true);
+     });
+    });
+    document.getElementById('vidOutResSelect').addEventListener('change', e => { state.vidOutRes = Number(e.target.value) || 1080; });
+    document.getElementById('vidSuperTimingSelect').addEventListener('change', e => {
+     state.vidSuperTiming = e.target.value;
+     renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+    });
+    document.getElementById('btnCancelCompExport').addEventListener('click', () => { state.vidCancelExport = true; });
+    document.getElementById('btnExportCompositeVideo').addEventListener('click', async () => {
+     if (state.isExporting) return;
+     pauseVideoStudioPlayback();
+     const hw = state.hwProfile || detectSmartHardwareProfile();
+     const score = getActiveScore();
+     const fps = 30;
+     const trimDur = Math.max(1.0, state.vidTrimOut - state.vidTrimIn);
+     const srcAspect = getEffectiveVideoStudioAspect();
+     const shortEdge = Number(state.vidOutRes) || 1080;
+     let outW, outH;
+     if (srcAspect < 1.0) {
+      outW = Math.round(shortEdge / 2) * 2;
+      outH = Math.round((shortEdge / srcAspect) / 2) * 2;
+     } else {
+      outH = Math.round(shortEdge / 2) * 2;
+      outW = Math.round((shortEdge * srcAspect) / 2) * 2;
+     }
+     if (hw.isIOS && Math.max(outW, outH) > 1920) {
+      const sc = 1920 / Math.max(outW, outH);
+      outW = Math.round((outW * sc) / 2) * 2;
+      outH = Math.round((outH * sc) / 2) * 2;
+     }
+     const outCnv = document.createElement('canvas');
+     outCnv.width = outW; outCnv.height = outH;
+     const pBox = document.getElementById('compExportProgressBox');
+     const pBar = document.getElementById('compExportBarFill');
+     const pPct = document.getElementById('compExportPctText');
+     const pTxt = document.getElementById('compExportStatusText');
+     const btnCancel = document.getElementById('btnCancelCompExport');
+     const btnRunTxt = document.getElementById('btnExportCompText');
+     state.isExporting = true;
+     state.vidCancelExport = false;
+     pBox.classList.remove('hidden');
+     btnCancel.classList.remove('hidden');
+     btnRunTxt.textContent = `正在合成全片 (${trimDur.toFixed(1)}s)...`;
+     const algoLabel = state.vidSupersampleAlgo === 'zscale_dither'
+      ? 'zscale线性光+抖动'
+      : (state.vidSupersampleAlgo === 'lanczos_std' ? 'Lanczos超采' : '直出');
+     try {
+      const totalFrames = Math.max(15, Math.round(trimDur * fps));
+      if (('VideoEncoder' in window) && window.Mp4Muxer) {
+       const avcList = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
+       let chosenCfg = null;
+       const br = hw.isIOS ? 5_500_000 : 8_500_000;
+       for (const cStr of avcList) {
+        try {
+         const cand = { codec: cStr, width: outW, height: outH, bitrate: br, framerate: fps };
+         const sup = await VideoEncoder.isConfigSupported(cand);
+         if (sup && sup.supported) { chosenCfg = cand; break; }
+        } catch (_) {}
+       }
+       if (!chosenCfg) throw new Error('FALLBACK_COMP_REC');
+       const muxer = new window.Mp4Muxer.Muxer({
+        target: new window.Mp4Muxer.ArrayBufferTarget(),
+        video: { codec: 'avc', width: outW, height: outH },
+        fastStart: 'in-memory'
+       });
+       let encErr = null;
+       const encoder = new VideoEncoder({
+        output: (ch, meta) => { try { muxer.addVideoChunk(ch, meta); } catch (e) { encErr = e; } },
+        error: (e) => { encErr = e; }
+       });
+       encoder.configure(chosenCfg);
+       const seekVideoExact = (v, targetSec) => new Promise((res) => {
+        const effSec = (state.vidLoopBgToFullScore && v.duration > 0.2) ? (targetSec % v.duration) : Math.min(v.duration || targetSec, targetSec);
+        if (Math.abs(v.currentTime - effSec) < 0.008) { res(); return; }
+        const done = () => { v.removeEventListener('seeked', done); res(); };
+        v.addEventListener('seeked', done);
+        v.currentTime = effSec;
+        setTimeout(done, 180);
+       });
+       const frameDurUs = Math.round(1_000_000 / fps);
+       for (let i = 0; i < totalFrames; i++) {
+        if (state.vidCancelExport || encErr) break;
+        let wCnt = 0;
+        while (encoder.encodeQueueSize > hw.maxSafeQueue && wCnt < 150) {
+         await new Promise(r => setTimeout(r, 8));
+         wCnt++;
+        }
+        const tSec = state.vidTrimIn + (i / fps);
+        if (state.vidElement && !state.vidUsingSynthetic4K) {
+         await seekVideoExact(state.vidElement, tSec);
+        }
+        renderVideoCompositeFrame(tSec, true, outCnv);
+        const vf = new VideoFrame(outCnv, { timestamp: Math.round(i * (1_000_000 / fps)), duration: frameDurUs });
+        encoder.encode(vf, { keyFrame: i % fps === 0 });
+        vf.close();
+        if (i % 4 === 0 || i === totalFrames - 1) {
+         const pct = Math.min(99, Math.max(1, Math.round(((i + 1) / totalFrames) * 100)));
+         pBar.style.width = `${pct}%`;
+         pPct.textContent = `${pct}%`;
+         pTxt.textContent = `[${algoLabel}] 已合成 ${i + 1}/${totalFrames} 帧 (${outW}×${outH} · 共 ${trimDur.toFixed(1)}s)...`;
+         await new Promise(r => setTimeout(r, hw.isMobile ? 4 : 0));
+        }
+       }
+       if (!state.vidCancelExport && !encErr) {
+        await encoder.flush();
+        encoder.close();
+        muxer.finalize();
+        const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
+        pBar.style.width = '100%'; pPct.textContent = '100%';
+        triggerDownloadOrShare(blob, `${score.title}_${algoLabel}_${trimDur.toFixed(0)}s.mp4`, 'video/mp4');
+        showToast(`导出成功！已完成 ${trimDur.toFixed(1)}s 全片合成 (${outW}×${outH})`);
+       } else {
+        try { encoder.close(); } catch (_) {}
+        if (state.vidCancelExport) showToast('已取消叠谱视频导出');
+       }
+      } else {
+       const stream = outCnv.captureStream(fps);
+       const chunks = [];
+       const rec = new MediaRecorder(stream);
+       rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+       await new Promise((resolve) => {
+        rec.onstop = resolve;
+        rec.start(200);
+        const t0 = performance.now();
+        const iv = setInterval(() => {
+         const el = (performance.now() - t0) / 1000;
+         if (state.vidCancelExport || el >= trimDur) {
+          clearInterval(iv); rec.stop(); return;
+         }
+         renderVideoCompositeFrame(state.vidTrimIn + el, true, outCnv);
+         const pct = Math.min(99, Math.round((el / trimDur) * 100));
+         pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
+        }, 33);
+       });
+       if (!state.vidCancelExport && chunks.length) {
+        triggerDownloadOrShare(new Blob(chunks, { type: 'video/webm' }), `${score.title}_${algoLabel}.webm`, 'video/webm');
+       }
+      }
+     } finally {
+      outCnv.width = 0; outCnv.height = 0;
+      state.isExporting = false;
+      btnCancel.classList.add('hidden');
+      btnRunTxt.textContent = '一键超采合成并导出叠谱视频';
+      setTimeout(() => { pBox.classList.add('hidden'); pBar.style.width = '0%'; }, 1400);
+     }
+    });
+    const FX_MODE_LABELS = {
+     combo_cinema: '特效:全开',
+     condense:     '特效:凝结',
+     shatter:      '特效:碎裂',
+     glow:         '特效:流光',
+     fade_ripple:  '特效:淡入',
+     off:          '特效:关闭'
+    };
+    const FX_FULL_NAMES = {
+     combo_cinema: '全套大片光效（拍前星尘凝结 + 击弦流光 + 晶格碎裂）',
+     condense:     '星尘凝结特效（拍前微粒向把位向心聚拢成音）',
+     shatter:      '晶格碎裂特效（击弦瞬间迸裂几何晶屑并消散）',
+     glow:         '呼吸流光特效（柔和光晕脉冲 + 竖弦驻波振动）',
+     fade_ripple:  '水波涟漪淡入淡出（极简温润呼吸过渡）',
+     off:          '已关闭全部光效（纯净极简矢量模式）'
+    };
+    function syncStandingAndFxUI() {
+     const isSt = state.cameraMode === 'standing';
+     const stBtn = document.getElementById('btnToggleStandingMode');
+     if (stBtn) {
+      stBtn.className = isSt
+       ? 'h-6 px-2.5 rounded-full bg-[#0071E3] text-white text-[10.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition'
+       : 'h-6 px-2.5 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10.5px] font-semibold flex items-center gap-1 apple-transition';
+     }
+     const fxLbl = document.getElementById('fxModeShortLabel');
+     const fxBtn = document.getElementById('btnCycleVisualFX');
+     if (fxLbl) fxLbl.textContent = FX_MODE_LABELS[state.standingFxMode] || '特效:全开';
+     if (fxBtn) {
+      fxBtn.className = state.standingFxMode === 'off'
+       ? 'h-6 px-2 rounded-full bg-black/[0.05] text-[#6E6E73] text-[10px] font-medium flex items-center gap-0.5 apple-transition'
+       : 'h-6 px-2 rounded-full bg-[#0071E3]/12 text-[#0071E3] text-[10px] font-semibold flex items-center gap-0.5 apple-transition';
+     }
+     document.querySelectorAll('.camera-mode-btn').forEach((x) => {
+      const on = x.dataset.camera === state.cameraMode;
+      if (x.dataset.camera === 'standing') {
+       x.className = on
+        ? 'camera-mode-btn col-span-2 p-2.5 rounded-xl border-2 border-[#0071E3] bg-[#0071E3]/[0.09] text-left shadow-sm'
+        : 'camera-mode-btn col-span-2 p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left';
+      } else {
+       x.className = on
+        ? 'camera-mode-btn p-2 rounded-xl border border-[#1D1D1F] bg-white text-left'
+        : 'camera-mode-btn p-2 rounded-xl border border-black/[0.08] bg-white/70 text-left';
+      }
+     });
+     document.querySelectorAll('.st-style-btn').forEach((b) => {
+      const on = b.dataset.ststyle === state.standingStyle;
+      b.className = on
+       ? 'st-style-btn py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold'
+       : 'st-style-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium';
+     });
+     document.querySelectorAll('.fx-mode-btn').forEach((b) => {
+      const on = b.dataset.fxmode === state.standingFxMode;
+      b.className = on
+       ? 'fx-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold shadow-sm'
+       : 'fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium';
+     });
+     const isAlphaRaw = state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white';
+     const alphaBtn = document.getElementById('btnToggleOrigTransparent');
+     const alphaTxt = document.getElementById('origAlphaBtnText');
+     if (alphaBtn) {
+      alphaBtn.className = isAlphaRaw
+       ? 'h-7 px-2.5 rounded-full bg-[#0071E3] text-white text-[10.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0'
+       : 'h-7 px-2.5 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[10.5px] font-semibold text-[#1D1D1F] flex items-center gap-1 shadow-sm apple-transition shrink-0';
+     }
+     if (alphaTxt) {
+      alphaTxt.textContent = state.renderSource === 'raw_alpha_white' ? '原谱白墨透' : (state.renderSource === 'raw_alpha_dark' ? '原谱黑墨透' : '原谱抠透');
+     }
+    }
+    document.getElementById('btnToggleStandingMode').addEventListener('click', () => {
+     if (state.cameraMode === 'standing') {
+      state.cameraMode = 'page';
+      showToast('已切回标准横向动态谱视图');
+     } else {
+      state.renderSource = 'engraved';
+      state.cameraMode = 'standing';
+      syncRenderSourceButtons();
+      showToast('已开启「立式和弦把位印记谱」：进小节先印底印，弹到哪颗亮哪颗！');
+     }
+     syncStandingAndFxUI();
+     resizeStage();
+    });
+    document.getElementById('btnCycleVisualFX').addEventListener('click', () => {
+     const order = ['combo_cinema', 'condense', 'shatter', 'glow', 'fade_ripple', 'off'];
+     const idx = order.indexOf(state.standingFxMode || 'combo_cinema');
+     state.standingFxMode = order[(idx + 1) % order.length];
+     if (state.cameraMode !== 'standing' && state.renderSource === 'engraved' && state.standingFxMode !== 'off') {
+      state.cameraMode = 'standing';
+     }
+     syncStandingAndFxUI();
+     syncTransportUI();
+     showToast(FX_FULL_NAMES[state.standingFxMode]);
+    });
+    document.querySelectorAll('.st-style-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      state.standingStyle = b.dataset.ststyle;
+      state.cameraMode = 'standing';
+      state.renderSource = 'engraved';
+      syncRenderSourceButtons();
+      syncStandingAndFxUI();
+      syncTransportUI();
+     });
+    });
+    document.querySelectorAll('.fx-mode-btn').forEach((b) => {
+     b.addEventListener('click', () => {
+      state.standingFxMode = b.dataset.fxmode;
+      syncStandingAndFxUI();
+      syncTransportUI();
+      showToast(FX_FULL_NAMES[state.standingFxMode]);
+     });
+    });
+    document.getElementById('btnToggleOrigTransparent').addEventListener('click', async () => {
+     const s = getActiveScore();
+     const imgs = await hydrateScoreImages(s);
+     if (!imgs.length) {
+      showToast('请先导入 JPG 图片或 PDF 曲谱，即可一键剥离白底转为超清透明谱！');
+      return;
+     }
+     if (state.renderSource === 'raw_alpha_dark') {
+      state.renderSource = 'raw_alpha_white';
+      state.theme = 'alpha-light';
+      showToast('已切换为「原谱纯白亮墨 · 全透明底」（可直接叠在暗场实拍视频上）');
+     } else if (state.renderSource === 'raw_alpha_white') {
+      state.renderSource = 'engraved';
+      state.theme = 'paper-white';
+      showToast('已切回「路一：AI 识谱重构高清矢量谱」');
+     } else {
+      state.renderSource = 'raw_alpha_dark';
+      state.theme = 'alpha-ink';
+      showToast('已开启「原谱智能抠底透明化」：已自动剥离白底与浅水印，保留清晰墨迹！');
+     }
+     syncRenderSourceButtons();
+     syncStandingAndFxUI();
+     resizeStage();
+    });
+    document.getElementById('sliderMatteClean').addEventListener('input', (e) => {
+     state.matteCleanStrength = Number(e.target.value) || 42;
+     syncTransportUI();
+     if (state.activeWorkspace === 'videostudio') {
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     }
+    });
+    document.querySelectorAll('.vid-kind-btn').forEach((b) => {
+     b.addEventListener('click', async () => {
+      const k = b.dataset.vidkind;
+      if (k === 'orig_alpha') {
+       const imgs = await hydrateScoreImages(getActiveScore());
+       if (!imgs.length) {
+        showToast('当前为内置数字谱无原图，导入 JPG 或超清 PDF 后即可直接抠透叠进视频！');
+        return;
+       }
+      }
+      state.vidOverlayKind = k;
+      if (k === 'standing' && state.vidOvBox.heightPct < 38) {
+       state.vidOvBox.heightPct = 52;
+       state.vidOvBox.widthPct = Math.min(82, state.vidOvBox.widthPct);
+      } else if (k !== 'standing' && state.vidOvBox.heightPct > 42) {
+       state.vidOvBox.heightPct = 26;
+       state.vidOvBox.widthPct = 94;
+      }
+      syncVideoOverlayControlsUI();
+      if (k === 'standing') {
+       state.vidOvBox.cx = 0.80;
+       state.vidOvBox.cy = 0.54;
+      } else if (state.vidOvBox.cx > 0.72) {
+       state.vidOvBox.cx = 0.50;
+       state.vidOvBox.cy = 0.82;
+      }
+      document.querySelectorAll('.vid-kind-btn').forEach((x) => {
+       x.className = x === b
+        ? 'vid-kind-btn h-7 px-2.5 rounded-full bg-[#1D1D1F] text-white text-[11px] font-semibold'
+        : 'vid-kind-btn h-7 px-2.5 rounded-full text-[#1D1D1F] text-[11px] font-medium';
+      });
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     });
+    });

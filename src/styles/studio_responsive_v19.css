@@ -1,0 +1,555 @@
+    :root {
+     --bg-studio: #F5F5F7;
+     --surface-glass: rgba(255, 255, 255, 0.92);
+     --ink-primary: #1D1D1F;
+     --ink-secondary: #6E6E73;
+     --ink-muted: #86868B;
+     --accent-blue: #0071E3;
+     --border-hairline: rgba(0, 0, 0, 0.08);
+     --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    *, *::before, *::after {
+     box-sizing: border-box;
+     -webkit-tap-highlight-color: transparent;
+    }
+    /* =====================================================================
+     v15.0 ZERO-OVERFLOW MULTI-POSTURE VIEWPORT ARCHITECTURE
+     Supports: 9:16 Phone Portrait | 16:9 Phone Landscape | 3:4 Portrait
+          4:3 Portrait & Landscape | 16:9 & 16:10 Desktop Widescreen
+     ===================================================================== */
+    html, body {
+     margin: 0;
+     padding: 0;
+     width: 100%;
+     max-width: 100vw;
+     height: 100%;
+     height: 100dvh;
+     overflow: hidden !important;
+     overscroll-behavior: none;
+     background-color: var(--bg-studio);
+     color: var(--ink-primary);
+     font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+     font-size: 14px;
+     -webkit-font-smoothing: antialiased;
+    }
+    #appShell {
+     width: 100%;
+     max-width: 100vw;
+     height: 100%;
+     display: flex;
+     flex-direction: column;
+     overflow: hidden !important;
+     position: relative;
+     background: var(--bg-studio);
+    }
+    .apple-glass {
+     background: var(--surface-glass);
+     backdrop-filter: blur(22px) saturate(180%);
+     -webkit-backdrop-filter: blur(22px) saturate(180%);
+     border-color: var(--border-hairline);
+    }
+    .apple-shadow {
+     box-shadow: 0 6px 22px -6px rgba(0, 0, 0, 0.065), 0 2px 6px rgba(0, 0, 0, 0.025);
+    }
+    .apple-shadow-lg {
+     box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.13), 0 4px 12px rgba(0, 0, 0, 0.04);
+    }
+    .apple-transition {
+     transition: all 0.22s var(--ease-apple);
+    }
+    .alpha-checkerboard {
+     background-color: #EFEFF4;
+     background-image:
+      linear-gradient(45deg, #E2E2E9 25%, transparent 25%),
+      linear-gradient(-45deg, #E2E2E9 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #E2E2E9 75%),
+      linear-gradient(-45deg, transparent 75%, #E2E2E9 75%);
+     background-size: 18px 18px;
+     background-position: 0 0, 0 9px, 9px -9px, -9px 0px;
+    }
+    .simulated-video-backdrop {
+     background: radial-gradient(circle at 40% 35%, #2B2B33 0%, #17171C 68%, #0E0E11 100%);
+    }
+    .studio-card {
+     background: #FFFFFF;
+     border: 1px solid rgba(0, 0, 0, 0.085);
+     border-radius: 16px;
+     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.025);
+    }
+    .studio-subcard {
+     background: #F5F5F7;
+     border: 1px solid rgba(0, 0, 0, 0.055);
+     border-radius: 13px;
+    }
+    input[type="range"].apple-slider {
+     -webkit-appearance: none;
+     appearance: none;
+     width: 100%;
+     min-width: 0;
+     height: 4px;
+     background: rgba(0, 0, 0, 0.11);
+     border-radius: 999px;
+     outline: none;
+    }
+    input[type="range"].apple-slider::-webkit-slider-thumb {
+     -webkit-appearance: none;
+     appearance: none;
+     width: 16px;
+     height: 16px;
+     border-radius: 50%;
+     background: #FFFFFF;
+     border: 0.5px solid rgba(0, 0, 0, 0.2);
+     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+     cursor: pointer;
+    }
+    .clean-scroll {
+     scrollbar-width: thin;
+     scrollbar-color: rgba(0, 0, 0, 0.14) transparent;
+    }
+    .clean-scroll::-webkit-scrollbar {
+     width: 4px;
+     height: 3px;
+    }
+    .clean-scroll::-webkit-scrollbar-track { background: transparent; }
+    .clean-scroll::-webkit-scrollbar-thumb {
+     background: rgba(0, 0, 0, 0.14);
+     border-radius: 999px;
+    }
+    .apple-switch {
+     position: relative;
+     width: 38px;
+     height: 22px;
+     border-radius: 999px;
+     background: #E5E5EA;
+     transition: background-color 0.22s var(--ease-apple);
+     cursor: pointer;
+     flex-shrink: 0;
+     border: 0;
+    }
+    .apple-switch.active { background: #1D1D1F; }
+    .apple-switch::after {
+     content: '';
+     position: absolute;
+     top: 2px;
+     left: 2px;
+     width: 18px;
+     height: 18px;
+     border-radius: 50%;
+     background: #FFFFFF;
+     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+     transition: transform 0.22s var(--ease-apple);
+    }
+    .apple-switch.active::after { transform: translateX(16px); }
+    .sec-dropdown-panel {
+     transform-origin: top right;
+     animation: applePopIn 0.15s var(--ease-apple);
+    }
+    @keyframes applePopIn {
+     from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+     to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .numpad-key {
+     min-width: 27px;
+     height: 27px;
+     border-radius: 7px;
+     font-family: 'JetBrains Mono', ui-monospace, monospace;
+     font-weight: 700;
+     font-size: 12px;
+     display: inline-flex;
+     align-items: center;
+     justify-content: center;
+     transition: all 0.12s ease;
+     user-select: none;
+    }
+    .numpad-key:active { transform: scale(0.92); }
+    .split-drag-handle { touch-action: none; cursor: row-resize; }
+    /* =====================================================================
+     UNIFIED STUDIO HEADER & NAVIGATIONVISIBILITY RULES
+     ===================================================================== */
+    .osf-header {
+     height: 46px;
+     padding: 0 10px;
+     display: flex;
+     align-items: center;
+     justify-content: space-between;
+     gap: 6px;
+     width: 100%;
+     max-width: 100vw;
+     min-width: 0;
+     flex-shrink: 0;
+     z-index: 40;
+     border-bottom: 1px solid var(--border-hairline);
+    }
+    .osf-header-ws-tabs {
+     display: none;
+     align-items: center;
+     background: rgba(229, 229, 234, 0.88);
+     padding: 2px;
+     border-radius: 999px;
+     border: 1px solid rgba(0, 0, 0, 0.05);
+     flex-shrink: 0;
+    }
+    .osf-mobile-bottom-nav {
+     height: 50px;
+     padding: 0 4px;
+     display: flex;
+     align-items: center;
+     justify-content: space-around;
+     width: 100%;
+     max-width: 100vw;
+     flex-shrink: 0;
+     z-index: 40;
+     border-top: 1px solid var(--border-hairline);
+    }
+    @media (min-width: 700px) {
+     .osf-header { height: 48px; padding: 0 14px; }
+     .osf-header-ws-tabs { display: flex; }
+     .osf-mobile-bottom-nav { display: none !important; }
+    }
+    /* =====================================================================
+     MAIN WORKSPACE CONTAINER & UNIFIED 3-REGION STAGE GRID
+     (Shared identically by Workspaces 1/2 AND Workspace 3 Video Studio!)
+     ===================================================================== */
+    .osf-main {
+     flex: 1 1 0%;
+     width: 100%;
+     max-width: 100vw;
+     min-width: 0;
+     min-height: 0;
+     display: flex;
+     flex-direction: column;
+     position: relative;
+     overflow: hidden !important;
+    }
+    @media (min-width: 1024px) and (min-height: 541px) {
+     .osf-main { flex-direction: row; }
+    }
+    /* Primary Stage Column (Workspaces 1 & 2) */
+    .osf-stage-workspace {
+     flex: 1 1 0%;
+     width: 100%;
+     min-width: 0;
+     min-height: 0;
+     padding: 6px 8px;
+     display: grid;
+     grid-template-columns: minmax(0, 1fr);
+     grid-template-rows: auto minmax(0, 1fr) auto;
+     grid-template-areas:
+      "topbar"
+      "stage"
+      "dock";
+     gap: 6px;
+     overflow: hidden !important;
+     position: relative;
+    }
+    @media (min-width: 640px) {
+     .osf-stage-workspace { padding: 8px 14px; gap: 7px; }
+    }
+    /* Workspace 3 Video Overlay Studio Wrapper */
+    .osf-video-workspace {
+     flex: 1 1 0%;
+     width: 100%;
+     min-width: 0;
+     min-height: 0;
+     display: flex;
+     flex-direction: column;
+     overflow: hidden !important;
+     position: relative;
+     background: var(--bg-studio);
+    }
+    .osf-video-workspace.hidden { display: none !important; }
+    @media (min-width: 1024px) and (min-height: 541px) {
+     .osf-video-workspace { flex-direction: row; }
+    }
+    .osf-vid-stage-col {
+     flex: 1 1 0%;
+     width: 100%;
+     min-width: 0;
+     min-height: 0;
+     padding: 6px 8px;
+     display: grid;
+     grid-template-columns: minmax(0, 1fr);
+     grid-template-rows: auto minmax(0, 1fr) auto;
+     grid-template-areas:
+      "topbar"
+      "stage"
+      "dock";
+     gap: 6px;
+     overflow: hidden !important;
+    }
+    @media (min-width: 640px) {
+     .osf-vid-stage-col { padding: 8px 14px; gap: 8px; }
+    }
+    /* Grid Regions — Zero-Hidden-Scroll Multi-Row Wrap on Phones & Tablets! */
+    .osf-region-topbar {
+     grid-area: topbar;
+     width: 100%;
+     max-width: 1160px;
+     margin: 0 auto;
+     min-width: 0;
+     display: flex;
+     flex-wrap: wrap;
+     align-items: center;
+     justify-content: space-between;
+     gap: 4px 6px;
+     overflow: visible;
+    }
+    .osf-pill-scroller {
+     flex: 1 1 auto;
+     min-width: 0;
+     display: flex;
+     flex-wrap: wrap;
+     align-items: center;
+     gap: 4px;
+     overflow-x: visible !important;
+     overflow-y: visible !important;
+    }
+    @media (max-width: 639px) {
+     .osf-pill-scroller {
+      flex: 1 1 100%;
+      gap: 3px 4px;
+     }
+     .osf-pill-scroller button,
+     .osf-wrap-toolbar button {
+      font-size: 10px !important;
+      padding-left: 6px !important;
+      padding-right: 6px !important;
+     }
+    }
+    @media (min-width: 1120px) {
+     .osf-region-topbar { flex-wrap: nowrap; }
+     .osf-pill-scroller { flex: 1 1 0%; justify-content: flex-end; }
+    }
+    .osf-pill-scroller > * { flex-shrink: 0; max-width: 100%; }
+    .osf-wrap-toolbar {
+     display: flex;
+     flex-wrap: wrap;
+     align-items: center;
+     justify-content: space-between;
+     gap: 4px 6px;
+     min-width: 0;
+     overflow: visible !important;
+    }
+    .osf-region-stage {
+     grid-area: stage;
+     width: 100%;
+     min-width: 0;
+     min-height: 0;
+     display: flex;
+     flex-direction: column;
+     align-items: center;
+     justify-content: center;
+     overflow: visible !important;
+     position: relative;
+    }
+    #canvasFrame, #vidStageFrame {
+     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+     will-change: transform;
+    }
+    #canvasFrame.osf-dragging-now, #vidStageFrame.osf-dragging-now {
+     transition: none !important;
+    }
+    .osf-win-drag-bar {
+     position: absolute;
+     top: 6px;
+     left: 50%;
+     transform: translateX(-50%);
+     z-index: 26;
+     display: inline-flex;
+     align-items: center;
+     gap: 4px;
+     padding: 2px 8px;
+     border-radius: 999px;
+     background: rgba(20, 22, 30, 0.56);
+     backdrop-filter: blur(10px);
+     -webkit-backdrop-filter: blur(10px);
+     color: #FFFFFF;
+     font-size: 10px;
+     font-weight: 600;
+     cursor: grab;
+     touch-action: none;
+     user-select: none;
+     border: 1px solid rgba(255,255,255,0.18);
+    }
+    .osf-win-drag-bar:active { cursor: grabbing; }
+    .bg-\[\#0071E3\] { background-color: #0071E3; }
+    .bg-\[\#1D1D1F\] { background-color: #1D1D1F; }
+    .bg-\[\#0071E3\]\/10 { background-color: rgba(0, 113, 227, 0.10); }
+    .text-white { color: #FFFFFF; }
+    .text-\[\#0071E3\] { color: #0071E3; }
+    .osf-region-dock {
+     grid-area: dock;
+     width: 100%;
+     max-width: 880px;
+     margin: 0 auto;
+     min-width: 0;
+     display: flex;
+     flex-direction: column;
+     gap: 5px;
+     overflow: hidden;
+    }
+    /* =====================================================================
+     v17.0 ZERO-COMPRESSION TRANSLUCENT FLOATING GLASS HUD SHEETS
+     (#inspectorDrawer, #vidInspectorAside & #onScoreQuickPad)
+     - 100% Out-of-Flow (`position: fixed`): Opening/closing NEVER shrinks
+      the score stage or video canvas by even 1 pixel!
+     - Supports Standard Frosted (70%), Ultra-Sheer See-Through (34%),
+      and 44px Folded Mini-Capsule (`.osf-drawer-minimized`)!
+     ===================================================================== */
+    .osf-inspector-drawer {
+     position: fixed !important;
+     left: 8px;
+     right: 8px;
+     bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+     width: auto;
+     max-width: calc(100vw - 16px);
+     height: var(--osf-sheet-h, 46vh);
+     max-height: 74vh;
+     background: rgba(255, 255, 255, 0.70) !important;
+     backdrop-filter: blur(20px) saturate(185%) !important;
+     -webkit-backdrop-filter: blur(20px) saturate(185%) !important;
+     border: 1px solid rgba(255, 255, 255, 0.65) !important;
+     border-radius: 22px !important;
+     box-shadow: 0 14px 44px rgba(15, 18, 28, 0.18), 0 2px 10px rgba(0, 0, 0, 0.06) !important;
+     display: flex;
+     flex-direction: column;
+     min-height: 0;
+     min-width: 0;
+     z-index: 46;
+     transition: background-color 0.18s ease, height 0.18s ease, max-height 0.18s ease, opacity 0.18s ease;
+    }
+    .osf-inspector-drawer.hidden { display: none !important; }
+    /* Translucent inner cards so underlying live score/video shines gently through */
+    .osf-inspector-drawer .studio-subcard,
+    .osf-inspector-drawer .bg-\[\#F5F5F7\] {
+     background-color: rgba(245, 246, 250, 0.50) !important;
+     border: 1px solid rgba(0, 0, 0, 0.055);
+    }
+    .osf-inspector-drawer .bg-white {
+     background-color: rgba(255, 255, 255, 0.60) !important;
+    }
+    /* Ultra-Sheer See-Through Mode ('透视' toggle ON -> 34% glass for live visual tuning!) */
+    .osf-inspector-drawer.osf-glass-sheer {
+     background: rgba(255, 255, 255, 0.34) !important;
+     backdrop-filter: blur(8px) saturate(150%) !important;
+     -webkit-backdrop-filter: blur(8px) saturate(150%) !important;
+    }
+    .osf-inspector-drawer.osf-glass-sheer .studio-subcard,
+    .osf-inspector-drawer.osf-glass-sheer .bg-\[\#F5F5F7\],
+    .osf-inspector-drawer.osf-glass-sheer .bg-white {
+     background-color: rgba(255, 255, 255, 0.30) !important;
+    }
+    /* Folded 46px Mini-Capsule Peek Mode ('折小条' -> 96% unobstructed stage!) */
+    .osf-inspector-drawer.osf-drawer-minimized {
+     height: 46px !important;
+     max-height: 46px !important;
+     overflow: hidden !important;
+    }
+    .osf-inspector-drawer.osf-drawer-minimized .osf-drawer-body {
+     display: none !important;
+    }
+    /* Floating Direct On-Score Quick-Edit Pad (Also Zero Stage Compression!) */
+    #onScoreQuickPad {
+     position: fixed !important;
+     left: 8px;
+     right: 8px;
+     bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+     max-width: 860px;
+     margin: 0 auto;
+     background: rgba(255, 255, 255, 0.74) !important;
+     backdrop-filter: blur(18px) saturate(180%) !important;
+     -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+     border: 1px solid rgba(0, 113, 227, 0.28) !important;
+     box-shadow: 0 12px 34px rgba(15, 18, 28, 0.14) !important;
+     z-index: 43;
+    }
+    @media (min-width: 768px) and (max-width: 1023px) {
+     .osf-inspector-drawer {
+      left: auto;
+      right: 14px;
+      bottom: 16px;
+      width: min(430px, calc(100vw - 28px));
+      height: min(64vh, 620px);
+     }
+     #onScoreQuickPad { bottom: 112px; }
+    }
+    @media (min-width: 1024px) and (min-height: 541px) {
+     .osf-inspector-drawer {
+      top: 52px;
+      right: 14px;
+      bottom: 14px;
+      left: auto;
+      width: 368px;
+      max-width: 40vw;
+      height: auto;
+      max-height: calc(100vh - 68px);
+     }
+     .osf-inspector-drawer.osf-drawer-minimized {
+      top: auto;
+      bottom: 16px;
+      height: 46px !important;
+     }
+     #onScoreQuickPad { bottom: 108px; left: 16px; right: 408px; max-width: none; margin: 0; }
+    }
+    @media (min-width: 1280px) and (min-height: 541px) {
+     .osf-inspector-drawer { width: 386px; }
+    }
+    /* =====================================================================
+     PHONE & COMPACT LANDSCAPE COCKPIT MODE (16:9 / 19.5:9 横屏手机适配)
+     Activates automatically when height <= 540px and width >= 540px!
+     Eliminates vertical stage crushing: Stage gets full left column,
+     Transport + QuickPad dock cleanly in a 272px right column!
+     ===================================================================== */
+    @media (max-height: 540px) and (min-width: 540px) {
+     .osf-header {
+      height: 38px;
+      padding: 0 10px;
+     }
+     .osf-header-ws-tabs { display: flex !important; }
+     .osf-mobile-bottom-nav { display: none !important; }
+     .osf-hide-short-landscape { display: none !important; }
+     .osf-stage-workspace,
+     .osf-vid-stage-col {
+      padding: 4px 8px;
+      grid-template-columns: minmax(0, 1fr) 272px;
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-areas:
+       "topbar topbar"
+       "stage  dock";
+      gap: 5px 8px;
+     }
+     .osf-region-dock {
+      max-width: none;
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      justify-content: center;
+     }
+     /* Drawers float cleanly on right side in short landscape with zero stage compression */
+     .osf-inspector-drawer {
+      position: fixed !important;
+      top: 42px;
+      right: 8px;
+      bottom: 8px;
+      left: auto;
+      width: min(340px, 48vw);
+      height: auto;
+      max-height: calc(100vh - 50px);
+      border-radius: 18px !important;
+     }
+     #onScoreQuickPad {
+      left: auto;
+      right: 8px;
+      bottom: 8px;
+      width: 272px;
+     }
+    }
+    /* =====================================================================
+     PORTRAIT NARROW PHONE COMPACT REFINEMENTS (< 480px, e.g. 390x844)
+     ===================================================================== */
+    @media (max-width: 480px) {
+     .osf-hide-xs { display: none !important; }
+     .numpad-key { min-width: 24px; height: 26px; font-size: 11.5px; }
+     #onScoreQuickPad { padding: 5px 7px !important; }
+     #mainTransportCard, #vidTransportCard { padding: 6px 9px !important; }
+    }

@@ -1,0 +1,1806 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <title>OpenScoreFlow Studio v19.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    if (!window.tailwind) {
+     const st = document.createElement('style');
+     st.id = 'twOfflineFallback';
+     st.textContent = `
+      .hidden { display: none !important; }
+      .flex { display: flex; } .inline-flex { display: inline-flex; } .grid { display: grid; } .block { display: block; }
+      .flex-col { flex-direction: column; } .flex-row { flex-direction: row; } .flex-wrap { flex-wrap: wrap; }
+      .flex-1 { flex: 1 1 0%; } .shrink-0 { flex-shrink: 0; } .min-h-0 { min-height: 0; } .min-w-0 { min-width: 0; }
+      .items-center { align-items: center; } .justify-between { justify-content: space-between; } .justify-center { justify-content: center; } .justify-around { justify-content: space-around; }
+      .w-full { width: 100%; } .h-full { height: 100%; } .max-w-full { max-width: 100%; } .max-h-full { max-height: 100%; }
+      .relative { position: relative; } .absolute { position: absolute; } .fixed { position: fixed; } .inset-0 { inset: 0; }
+      .overflow-hidden { overflow: hidden; } .overflow-x-auto { overflow-x: auto; } .overflow-y-auto { overflow-y: auto; }
+      .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .whitespace-nowrap { white-space: nowrap; }
+      .gap-0\.5 { gap: 2px; } .gap-1 { gap: 4px; } .gap-1\.5 { gap: 6px; } .gap-2 { gap: 8px; } .gap-2\.5 { gap: 10px; } .gap-3 { gap: 12px; }
+      .p-0\.5 { padding: 2px; } .p-1 { padding: 4px; } .p-1\.5 { padding: 6px; } .p-2 { padding: 8px; } .p-2\.5 { padding: 10px; } .p-3 { padding: 12px; } .p-3\.5 { padding: 14px; } .p-4 { padding: 16px; } .p-5 { padding: 20px; }
+      .px-1\.5 { padding-left: 6px; padding-right: 6px; } .px-2 { padding-left: 8px; padding-right: 8px; } .px-2\.5 { padding-left: 10px; padding-right: 10px; } .px-3 { padding-left: 12px; padding-right: 12px; } .px-3\.5 { padding-left: 14px; padding-right: 14px; }
+      .py-0\.5 { padding-top: 2px; padding-bottom: 2px; } .py-1 { padding-top: 4px; padding-bottom: 4px; } .py-1\.5 { padding-top: 6px; padding-bottom: 6px; } .py-2 { padding-top: 8px; padding-bottom: 8px; }
+      .h-12 { height: 48px; } .h-11 { height: 44px; } .h-10 { height: 40px; } .h-9 { height: 36px; } .h-8 { height: 32px; } .h-7 { height: 28px; } .h-6 { height: 24px; }
+      .w-12 { width: 48px; } .w-10 { width: 40px; } .w-9 { width: 36px; } .w-8 { width: 32px; } .w-7 { width: 28px; } .w-6 { width: 24px; }
+      .rounded-full { border-radius: 9999px; } .rounded-3xl { border-radius: 24px; } .rounded-2xl { border-radius: 16px; } .rounded-xl { border-radius: 12px; } .rounded-lg { border-radius: 8px; } .rounded-md { border-radius: 6px; }
+      .border { border: 1px solid rgba(0,0,0,0.08); } .bg-white { background-color: #FFFFFF; } .bg-\[\#F5F5F7\] { background-color: #F5F5F7; } .bg-\[\#1D1D1F\] { background-color: #1D1D1F; } .bg-\[\#0071E3\] { background-color: #0071E3; }
+      .text-white { color: #FFFFFF; } .text-\[\#1D1D1F\] { color: #1D1D1F; } .text-\[\#6E6E73\] { color: #6E6E73; } .text-\[\#0071E3\] { color: #0071E3; }
+      .font-bold { font-weight: 700; } .font-semibold { font-weight: 600; } .font-medium { font-weight: 500; } .font-mono { font-family: 'JetBrains Mono', monospace; }
+      .text-center { text-align: center; } .text-left { text-align: left; } .text-right { text-align: right; }
+      .pointer-events-none { pointer-events: none; } .cursor-pointer { cursor: pointer; } .select-none { user-select: none; }
+      .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .col-span-2 { grid-column: span 2 / span 2; }
+      .w-5 { width: 20px; } .h-5 { height: 20px; } .w-11 { width: 44px; } .w-16 { width: 64px; } .space-y-2 > * + * { margin-top: 8px; } .space-y-2\.5 > * + * { margin-top: 10px; } .space-y-3 > * + * { margin-top: 12px; } .bg-\[\#FFFFFF\] { background-color: #FFFFFF; } .bg-\[\#FBBF24\] { background-color: #FBBF24; } .bg-\[\#38BDF8\] { background-color: #38BDF8; } .bg-\[\#34D399\] { background-color: #34D399; } .bg-\[\#F59E0B\] { background-color: #F59E0B; } .bg-\[\#F43F5E\] { background-color: #F43F5E; } .bg-\[\#A855F7\] { background-color: #A855F7; } svg { width: 14px; height: 14px; flex-shrink: 0; }
+     `;
+     document.head.appendChild(st);
+    }
+  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/build/webm-muxer.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,500;0,700;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+/* {{OSF_STYLES_CSS}} */  </style>
+</head>
+<body class="w-full h-full select-none overflow-hidden">
+  <div id="appShell">
+    <div id="topUpdateProgressTrack" class="hidden w-full h-[3px] bg-black/[0.06] shrink-0 z-50 overflow-hidden">
+     <div id="topUpdateProgressFill" class="h-full bg-[#0071E3] w-0 transition-all duration-200"></div>
+    </div>
+    <div id="topUpdateStatusBanner" class="hidden px-3 py-1 bg-[#0071E3] text-white text-[12px] font-medium items-center justify-between gap-2 shrink-0 z-40">
+     <span id="topUpdateBannerText" class="truncate">发现云端新版本，点击即可热更新工作台</span>
+     <div class="flex items-center gap-2 shrink-0">
+      <button id="btnApplyCloudReload" type="button" class="px-2.5 py-0.5 rounded-full bg-white text-[#0071E3] font-semibold text-[11px]">立即更新</button>
+      <button id="btnDismissUpdateBanner" type="button" class="text-white/80 hover:text-white px-1">×</button>
+     </div>
+    </div>
+    <header class="osf-header apple-glass relative">
+     <div class="flex items-center gap-1.5 min-w-0 shrink-0">
+      <div class="w-7 h-7 rounded-lg bg-[#1D1D1F] text-white flex items-center justify-center shrink-0 shadow-sm">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 18V5l12-2v13"></path>
+        <circle cx="6" cy="18" r="3"></circle>
+        <circle cx="18" cy="16" r="3"></circle>
+       </svg>
+      </div>
+      <div class="hidden xl:flex flex-col leading-none mr-0.5">
+       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v19.0</span></span>
+       <span class="text-[9.5px] text-[#6E6E73] mt-0.5">全比例自适应 · 16分与小打精校 · 零溢出工作台</span>
+      </div>
+      <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 5v14M5 12h14"></path>
+       </svg>
+       <span>导入曲谱</span>
+      </button>
+      <button id="btnAppendScorePages" type="button" class="h-7 sm:h-8 px-2 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[#1D1D1F] text-[11px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="向当前曲谱追加后续图片页，按起始小节号自动排序合并">
+       <svg class="w-3.5 h-3.5 text-[#0071E3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="13" height="16" rx="2"></rect>
+        <path d="M19 8v8M15 12h8"></path>
+       </svg>
+       <span class="osf-hide-xs">追加页</span>
+      </button>
+      <input id="fileInputScore" type="file" multiple class="hidden" />
+      <input id="fileInputAppendPages" type="file" multiple class="hidden" />
+      <button id="btnToggleVaultBar" type="button" class="h-7 sm:h-8 px-2 rounded-full bg-black/[0.045] hover:bg-black/[0.08] text-[#1D1D1F] text-[11px] font-medium flex items-center gap-1 apple-transition shrink-0" title="展开或收起本地缓存谱库">
+       <svg class="w-3.5 h-3.5 text-[#6E6E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+       </svg>
+       <span class="hidden sm:inline">谱库</span>
+       <span id="vaultCountPill" class="px-1.5 rounded-full bg-black/[0.07] font-mono text-[10px] font-semibold">1</span>
+      </button>
+      <button id="btnDeviceProfile" type="button" class="hidden 2xl:inline-flex h-7 px-2.5 rounded-full bg-black/[0.04] hover:bg-black/[0.08] border border-black/[0.06] text-[10.5px] font-medium text-[#1D1D1F] items-center gap-1.5 apple-transition" title="查看智能识别的机型、GPU与硬件自适应加速策略">
+       <svg class="w-3 h-3 text-[#0071E3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+        <rect x="9" y="9" width="6" height="6" rx="1"></rect>
+       </svg>
+       <span id="headerDeviceBadgeText" class="truncate max-w-[140px]">硬件自适应</span>
+      </button>
+     </div>
+     <div class="osf-header-ws-tabs">
+      <button type="button" data-workspace="recognize" class="ws-switch-btn h-7 px-2.5 lg:px-3 rounded-full bg-white text-[#1D1D1F] shadow-sm text-[11px] lg:text-[11.5px] font-semibold flex items-center gap-1 apple-transition">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"></path>
+        <line x1="7" y1="12" x2="17" y2="12"></line>
+       </svg>
+       <span>1. 识谱校对</span>
+      </button>
+      <button type="button" data-workspace="editor" class="ws-switch-btn h-7 px-2.5 lg:px-3 rounded-full text-[#6E6E73] hover:text-[#1D1D1F] text-[11px] lg:text-[11.5px] font-medium flex items-center gap-1 apple-transition">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9"></path>
+        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+       </svg>
+       <span>2. 谱面直改</span>
+      </button>
+      <button type="button" data-workspace="videostudio" class="ws-switch-btn h-7 px-2.5 lg:px-3 rounded-full text-[#6E6E73] hover:text-[#1D1D1F] text-[11px] lg:text-[11.5px] font-medium flex items-center gap-1 apple-transition">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+        <polygon points="10 9 15 12 10 15 10 9"></polygon>
+       </svg>
+       <span>3. 视频叠谱</span>
+      </button>
+     </div>
+     <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      <button id="btnQuickMetronome" type="button" class="h-7 sm:h-8 px-2 rounded-full bg-black/[0.045] hover:bg-black/[0.08] text-[#1D1D1F] text-[11px] font-medium flex items-center gap-1 apple-transition" title="点击开关节拍器">
+       <span id="metroHeaderDot" class="w-2 h-2 rounded-full bg-[#0071E3]"></span>
+       <span id="headerTempoBadge" class="font-mono font-semibold">96</span>
+       <span class="text-[#6E6E73] text-[10px] osf-hide-xs" id="headerMeterBadge">3/4</span>
+      </button>
+      <div class="relative">
+       <button id="btnSecondaryMenuToggle" type="button" class="h-7 sm:h-8 px-2 sm:px-2.5 rounded-full bg-white hover:bg-black/[0.03] border border-black/[0.08] text-[#1D1D1F] text-[11px] font-semibold flex items-center gap-1 shadow-sm apple-transition" title="打开二级功能设置菜单">
+        <svg class="w-3.5 h-3.5 text-[#1D1D1F]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+         <line x1="4" y1="6" x2="20" y2="6"></line>
+         <line x1="4" y1="12" x2="20" y2="12"></line>
+         <line x1="4" y1="18" x2="14" y2="18"></line>
+        </svg>
+        <span class="hidden sm:inline">选项设置</span>
+        <svg class="w-3 h-3 text-[#6E6E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"></polyline></svg>
+       </button>
+       <div id="secondaryDropdownPopover" class="hidden sec-dropdown-panel absolute right-0 top-9 w-56 bg-white/98 backdrop-blur-2xl rounded-2xl apple-shadow-lg border border-black/[0.08] p-1.5 z-50 space-y-0.5">
+        <div class="px-2.5 py-1 text-[10px] font-semibold text-[#86868B] uppercase tracking-wider">二级工作台菜单</div>
+        <button type="button" data-secopen="recognize" class="sec-menu-item w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#1D1D1F] flex items-center justify-between">
+         <span>画幅比例与走谱运镜</span>
+         <span class="text-[10.5px] text-[#6E6E73]" id="secMenuRatioHint">16:9</span>
+        </button>
+        <button type="button" data-secopen="typography" class="sec-menu-item w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#1D1D1F] flex items-center justify-between">
+         <span>商用字体与谱面配色</span>
+         <span class="text-[10.5px] text-[#6E6E73]">6套主题</span>
+        </button>
+        <button type="button" data-secopen="tuning" class="sec-menu-item w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#1D1D1F] flex items-center justify-between">
+         <span>特殊调弦 · 音色 · 节拍器</span>
+         <span class="text-[10.5px] text-[#6E6E73]">Capo/特调</span>
+        </button>
+        <button type="button" data-secopen="editor" class="sec-menu-item w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#1D1D1F] flex items-center justify-between">
+         <span>手工精修 · 批量查找替换</span>
+         <span class="text-[10.5px] text-[#0071E3] font-semibold">扫弦清洗</span>
+        </button>
+        <div class="my-1 border-t border-black/[0.06]"></div>
+        <button id="btnOpenCalibration" type="button" class="w-full px-2.5 py-2 rounded-xl hover:bg-[#0071E3]/[0.08] text-left text-[12px] font-semibold text-[#0071E3] flex items-center justify-between">
+         <span>四阶识谱与音高对账台</span>
+         <span>›</span>
+        </button>
+        <button id="btnSaveToHistory" type="button" class="w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#1D1D1F] flex items-center justify-between">
+         <span>保存当前曲谱到本地库</span>
+         <span class="text-[10.5px] text-[#6E6E73]">缓存</span>
+        </button>
+        <button id="btnCacheModal" type="button" class="w-full px-2.5 py-2 rounded-xl hover:bg-black/[0.05] text-left text-[12px] font-medium text-[#6E6E73] flex items-center justify-between">
+         <span>硬件算力诊断与版本更新</span>
+         <span class="font-mono text-[10px]">v14.0</span>
+        </button>
+       </div>
+      </div>
+      <button id="btnHeaderExport" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#0071E3] hover:bg-[#0077ED] active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition" title="打开导出面板">
+       <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+       </svg>
+       <span>导出</span>
+      </button>
+     </div>
+    </header>
+    <div id="vaultCollapsibleBar" class="hidden h-9 px-3 sm:px-4 bg-white/95 backdrop-blur-md border-b border-black/[0.07] items-center justify-between gap-2 overflow-x-auto clean-scroll shrink-0 z-30">
+     <div class="flex items-center gap-2 min-w-0">
+      <span class="text-[11px] font-semibold text-[#86868B] shrink-0">本地谱库:</span>
+      <div id="historyVaultStrip" class="flex items-center gap-1.5 shrink-0"></div>
+     </div>
+     <div class="flex items-center gap-2 shrink-0">
+      <span id="mobileDeviceChipText" class="text-[10px] font-mono text-[#6E6E73] shrink-0">自适应加速</span>
+      <button id="btnCloseVaultBar" type="button" class="w-6 h-6 rounded-full bg-black/[0.05] text-[#6E6E73] hover:text-[#1D1D1F] text-[12px] flex items-center justify-center">×</button>
+     </div>
+    </div>
+    <div id="liveImportBanner" class="hidden fixed top-12 left-1/2 -translate-x-1/2 w-[92vw] max-w-lg bg-white/96 backdrop-blur-xl rounded-2xl apple-shadow-lg border border-black/[0.08] p-3.5 z-50 space-y-2">
+     <div class="flex items-center justify-between text-[12px] font-semibold text-[#1D1D1F]">
+      <span id="liveImportStageText">1. 正在剥离谱头信息区与谱面系统区...</span>
+      <span id="liveImportPctText" class="font-mono text-[#0071E3]">25%</span>
+     </div>
+     <div class="w-full h-1.5 rounded-full bg-black/[0.08] overflow-hidden">
+      <div id="liveImportProgressBar" class="h-full bg-[#0071E3] w-1/4 transition-all duration-150"></div>
+     </div>
+    </div>
+    <main class="osf-main">
+     <section id="stageViewportArea" class="osf-stage-workspace">
+      <div class="osf-region-topbar z-10">
+       <div class="flex items-center gap-1.5 min-w-0 shrink">
+        <div class="flex items-center gap-1.5 min-w-0 bg-white/92 px-2.5 py-1 rounded-full border border-black/[0.07] shadow-sm">
+         <span id="statusDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+         <span id="activeScoreSummary" class="text-[11px] font-medium text-[#1D1D1F] truncate max-w-[115px] sm:max-w-[230px] xl:max-w-[320px]">爱的罗曼史 · ♩=96</span>
+        </div>
+        <button id="btnLiveChordHud" type="button" class="h-7 px-2 rounded-full bg-[#0071E3]/10 hover:bg-[#0071E3]/18 border border-[#0071E3]/20 text-[#0071E3] text-[11px] font-bold flex items-center gap-1 shrink-0 apple-transition" title="当前小节智能识别和弦（点击可展开或修改本小节和弦与指型图）">
+         <span id="stageTopChordName">Em</span>
+         <span class="text-[9.5px] font-medium text-[#0071E3]/80 hidden md:inline">和弦</span>
+        </button>
+       </div>
+       <div class="osf-pill-scroller clean-scroll">
+        <div class="inline-flex items-center rounded-full bg-white border border-black/[0.08] shadow-sm p-0.5">
+         <button id="btnAutoMatchScreenRatio" type="button" class="h-6 px-2 rounded-full bg-[#0071E3]/10 hover:bg-[#0071E3]/18 text-[#0071E3] text-[10px] font-semibold apple-transition" title="根据当前手机或电脑横竖屏窗口比例一键自动匹配最佳画幅">随屏比例</button>
+         <button type="button" data-ratio="16:9" class="ratio-stage-pill h-6 px-2 rounded-full bg-[#1D1D1F] text-white text-[10px] font-mono font-semibold apple-transition">16:9</button>
+         <button type="button" data-ratio="9:16" class="ratio-stage-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-mono font-medium apple-transition">9:16</button>
+         <button type="button" data-ratio="3:4" class="ratio-stage-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-mono font-medium apple-transition">3:4竖</button>
+         <button type="button" data-ratio="4:3" class="ratio-stage-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-mono font-medium apple-transition">4:3</button>
+        </div>
+        <div class="inline-flex items-center rounded-full bg-white border border-black/[0.08] shadow-sm p-0.5">
+         <button id="btnToggleStandingMode" type="button" class="h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10.5px] font-semibold flex items-center gap-1 apple-transition" title="切换立式/图形化动态追踪谱">
+          <svg class="w-3 h-3 text-[#0071E3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+           <rect x="4" y="2" width="16" height="20" rx="3"></rect>
+           <line x1="9" y1="14" x2="9" y2="22"></line>
+           <line x1="15" y1="14" x2="15" y2="22"></line>
+          </svg>
+          <span id="standingModeBtnText">立式/图形谱</span>
+         </button>
+         <button id="btnCycleStandingInstrument" type="button" class="h-6 px-2 rounded-full bg-[#F5F5F7] hover:bg-black/[0.06] text-[#1D1D1F] text-[10px] font-semibold apple-transition" title="切换立式形态：随谱 / 钢琴落帧 / 定格琴键 / 立式鼓组 / 吉他把位">
+          <span id="standingInstShortLabel">形态:随谱</span>
+         </button>
+         <button id="btnCycleVisualFX" type="button" class="h-6 px-2 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-[10px] font-semibold apple-transition" title="切换或关闭粒子光效">
+          <span id="fxModeShortLabel">特效:全开</span>
+         </button>
+        </div>
+        <div class="inline-flex items-center p-0.5 rounded-full bg-white border border-black/[0.08] shadow-sm gap-0.5" title="一键切换五线谱、简谱、六线谱及多谱同显表达形式">
+         <button type="button" data-staff="both" class="staff-top-pill h-6 px-2 rounded-full bg-[#1D1D1F] text-white text-[10px] font-semibold apple-transition">五+六</button>
+         <button type="button" data-staff="all3" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">五+六+简</button>
+         <button type="button" data-staff="jianpu" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">简谱</button>
+         <button type="button" data-staff="standard" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">五线谱</button>
+         <button type="button" data-staff="tab_jianpu" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">六+简</button>
+         <button type="button" data-staff="std_jianpu" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">五+简</button>
+         <button type="button" data-staff="tab" class="staff-top-pill h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">纯六线</button>
+        </div>
+        <button id="btnCycleVoiceMode" type="button" class="h-7 px-2.5 rounded-full bg-[#0071E3]/10 hover:bg-[#0071E3]/18 border border-[#0071E3]/22 text-[10.5px] font-semibold text-[#0071E3] flex items-center gap-1 shadow-sm apple-transition" title="切换多声部/多音轨呈现：单谱融合 / 上下双行分声部 / 左右双谱并排">
+         <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h18M3 17h18M7 3v8M17 13v8"></path></svg>
+         <span id="voiceModeShortLabel">声部:单谱融合</span>
+        </button>
+        <button id="btnToggleGiant1Bar" type="button" class="h-7 px-2.5 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[10.5px] font-semibold text-[#1D1D1F] flex items-center gap-1 shadow-sm apple-transition" title="单小节撑满 100% 画面宽度巨幅模式">
+         <svg class="w-3 h-3 text-[#0071E3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9"></polyline>
+          <polyline points="9 21 3 21 3 15"></polyline>
+          <line x1="21" y1="3" x2="14" y2="10"></line>
+          <line x1="3" y1="21" x2="10" y2="14"></line>
+         </svg>
+         <span id="giant1BarBtnText">1小节巨幅</span>
+        </button>
+        <button id="btnToggleOrigTransparent" type="button" class="h-7 px-2.5 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[10.5px] font-semibold text-[#1D1D1F] flex items-center gap-1 shadow-sm apple-transition" title="原谱一键智能抠除白底转为透明曲谱">
+         <svg class="w-3 h-3 text-[#0071E3]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 3"></rect>
+          <path d="M9 12l2 2 4-4"></path>
+         </svg>
+         <span id="origAlphaBtnText">原谱抠透</span>
+        </button>
+        <button id="btnToggleChordDiagrams" type="button" class="h-7 px-2.5 rounded-full bg-[#1D1D1F] text-white text-[10.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition" title="开关每小节智能和弦指型图">
+         <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="3" width="16" height="18" rx="2"></rect>
+          <line x1="9" y1="3" x2="9" y2="21"></line>
+          <line x1="15" y1="3" x2="15" y2="21"></line>
+         </svg>
+         <span>和弦图</span>
+        </button>
+        <div class="inline-flex items-center rounded-full bg-white border border-black/[0.08] shadow-sm p-0.5">
+         <button id="btnToggleFretVisible" type="button" class="h-6 px-2 rounded-full bg-[#1D1D1F] text-white text-[10px] font-semibold apple-transition">
+          <span id="fretVisibleLabel">指板:开</span>
+         </button>
+         <button id="btnCycleNeck3D" type="button" class="h-6 px-2 rounded-full text-[#1D1D1F] hover:bg-black/[0.05] text-[10px] font-medium apple-transition">
+          <span id="neck3DModeLabel">3D</span>
+         </button>
+        </div>
+        <button id="btnToggleTapEdit" type="button" class="h-7 px-2.5 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[10.5px] font-semibold text-[#1D1D1F] flex items-center gap-1 shadow-sm apple-transition" title="直接点击谱面数字或和弦原位修改">
+         <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+         </svg>
+         <span>直点改谱</span>
+        </button>
+        <button id="btnToggleCompareSplit" type="button" class="h-7 px-2.5 rounded-full bg-white hover:bg-black/[0.04] border border-black/[0.08] text-[10.5px] font-medium text-[#1D1D1F] flex items-center gap-1 shadow-sm apple-transition" title="开启上下原谱同步对照窗">
+         <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+         </svg>
+         <span>对照</span>
+        </button>
+        <button id="btnMobileCalibration" type="button" class="h-7 px-2 rounded-full bg-white border border-black/[0.08] text-[10.5px] font-semibold text-[#0071E3]">对账</button>
+       </div>
+      </div>
+      <div id="stageCenterStack" class="osf-region-stage">
+       <div id="crossStaffAlertBanner" class="hidden w-full max-w-5xl mb-1 px-3 py-1 rounded-xl bg-amber-50/95 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 shrink-0 z-10">
+        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+         <span class="text-[11.5px] font-bold text-amber-700 shrink-0">!</span>
+         <span id="crossStaffAlertText" class="text-[11px] font-medium text-amber-950 truncate">检测到五线谱与六线谱存在音程偏移，疑似特殊调弦或变调夹。</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+         <button id="btnApplyInferredTuning" type="button" class="hidden px-2 py-0.5 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-semibold">套用特调</button>
+         <button id="btnPreferTab6" type="button" class="px-2 py-0.5 rounded-full bg-white border border-amber-500/30 text-[10px] font-semibold text-[#1D1D1F]">依六线</button>
+         <button id="btnPreferStaff5" type="button" class="px-2 py-0.5 rounded-full bg-white border border-amber-500/30 text-[10px] font-semibold text-[#0071E3]">依五线</button>
+        </div>
+       </div>
+       <div id="liveOriginalCompareBar" class="hidden w-full max-w-5xl bg-white rounded-2xl border border-black/[0.08] apple-shadow flex flex-col overflow-hidden shrink-0 mb-1" style="height: 30%;">
+        <div class="h-7 px-2.5 bg-[#F5F5F7]/95 border-b border-black/[0.05] flex items-center justify-between shrink-0 gap-1.5 min-w-0">
+         <div class="flex items-center gap-1.5 min-w-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-[#0071E3] shrink-0"></span>
+          <span id="origPaneTitle" class="text-[11px] font-semibold text-[#1D1D1F] truncate">原谱当前行同步对照</span>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <button id="btnSplitRatioPreset" type="button" class="px-2 py-0.5 rounded bg-black/[0.05] hover:bg-black/[0.09] text-[10px] font-semibold text-[#1D1D1F]">比例 3:7</button>
+          <button id="btnToggleOrigZoom" type="button" class="px-2 py-0.5 rounded bg-[#0071E3]/10 border border-[#0071E3]/25 text-[10px] font-semibold text-[#0071E3]">单行锁定</button>
+          <button id="btnToggleLaserLines" type="button" class="px-2 py-0.5 rounded bg-white border border-black/[0.08] text-[10px] font-medium text-[#6E6E73]">寻线</button>
+          <button id="btnOpenCalibInline" type="button" class="px-1.5 text-[10px] font-semibold text-[#0071E3] hover:underline">对账›</button>
+          <button id="btnCloseCompareInline" type="button" class="w-5 h-5 rounded-full hover:bg-black/[0.08] text-[#6E6E73] text-[12px] flex items-center justify-center">×</button>
+         </div>
+        </div>
+        <div id="origCanvasContainer" class="flex-1 w-full min-h-0 relative bg-white overflow-hidden">
+         <canvas id="origPointerCanvas" class="w-full h-full block cursor-pointer"></canvas>
+        </div>
+        <div id="compareSplitDragHandle" class="split-drag-handle h-2.5 w-full bg-[#F5F5F7] hover:bg-[#E5E5EA] border-t border-black/[0.05] flex items-center justify-center shrink-0">
+         <span class="w-8 h-1 rounded-full bg-black/20"></span>
+        </div>
+       </div>
+       <div id="canvasOuterBounds" class="flex-1 w-full min-w-0 min-h-0 flex flex-col items-center justify-center relative overflow-hidden">
+        <div id="canvasFrame" class="relative rounded-2xl overflow-hidden apple-shadow-lg border border-black/[0.08] bg-white flex items-center justify-center max-w-full max-h-full" style="width: 640px; height: 360px;">
+         <div id="stageWinDragHandle" class="osf-win-drag-bar" style="top:auto;bottom:6px;left:auto;right:10px;transform:none;" title="按住可上下左右自由拖动整个谱面窗口位置">
+          <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg><span>移画面</span>
+          <button id="btnResetStageWinPan" type="button" class="hidden px-1.5 py-0.2 rounded-full bg-[#0071E3] text-white text-[9.5px]">归位</button>
+         </div>
+         <canvas id="scoreCanvas" class="block w-full h-full cursor-pointer touch-none"></canvas>
+         <div id="floatingChordCard" class="hidden absolute top-2 right-2 bg-white/96 backdrop-blur-xl rounded-2xl apple-shadow-lg border border-black/[0.08] p-2.5 z-20 w-44 space-y-1.5">
+          <div class="flex items-center justify-between">
+           <span id="floatingChordTitle" class="text-[12px] font-bold text-[#1D1D1F]">第 1 小节和弦</span>
+           <button id="btnCloseFloatingChord" type="button" class="w-5 h-5 rounded-full bg-black/[0.05] text-[11px] text-[#6E6E73] flex items-center justify-center">×</button>
+          </div>
+          <div class="flex items-center justify-center bg-[#F5F5F7] rounded-xl py-1">
+           <canvas id="liveSingleChordCanvas" width="110" height="118" class="w-[88px] h-[94px] block"></canvas>
+          </div>
+          <div class="flex items-center gap-1">
+           <input id="quickBarChordInput" type="text" placeholder="改和弦如 Amaj7" class="flex-1 min-w-0 h-7 px-2 rounded-lg bg-[#F5F5F7] text-[11.5px] font-semibold text-[#1D1D1F] border border-black/[0.06] outline-none" />
+           <button id="btnAutoInferBarChord" type="button" class="h-7 px-2 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold shrink-0">重算</button>
+          </div>
+         </div>
+         <div id="dropZoneOverlay" class="pointer-events-none absolute inset-2 rounded-xl border-2 border-dashed border-[#0071E3] bg-white/94 backdrop-blur-sm hidden items-center justify-center flex-col gap-1 z-30">
+          <div class="text-[13.5px] font-semibold text-[#0071E3]">松手启动四阶识别：信息区剥离 → 连谱切分 → 双层节拍守恒</div>
+          <div class="text-[11px] text-[#6E6E73]">支持图片、PDF、GP3-GP8、MusicXML、架子鼓谱、双层钢琴简谱（或 Ctrl+V 粘贴）</div>
+         </div>
+         <div id="safeZoneOverlay" class="pointer-events-none absolute inset-0 hidden">
+          <div class="absolute top-2.5 left-3 right-3 h-7 rounded border border-dashed border-amber-500/70 bg-amber-500/5 flex items-center justify-center text-[10px] font-medium text-amber-700">顶部状态栏避让</div>
+          <div class="absolute right-2 bottom-16 w-9 h-28 rounded border border-dashed border-amber-500/70 bg-amber-500/5 flex items-center justify-center text-[10px] font-medium text-amber-700 [writing-mode:vertical-rl]">右侧点赞区</div>
+          <div class="absolute left-3 right-12 bottom-2 h-11 rounded border border-dashed border-amber-500/70 bg-amber-500/5 flex items-center justify-center text-[10px] font-medium text-amber-700">底部文案字幕避让</div>
+         </div>
+        </div>
+        <div class="mt-0.5 hidden sm:flex osf-hide-short-landscape items-center gap-2 text-[10px] text-[#86868B] shrink-0 max-w-full truncate">
+         <span id="hudRatioText">16:9 · 1920×1080</span>
+         <span>·</span>
+         <span id="hudFontText">开源商用字体: EB Garamond + Inter</span>
+         <span>·</span>
+         <span id="hudDurationText">精确总长 07.50s</span>
+        </div>
+       </div>
+      </div>
+      <div id="stageControlDockCol" class="osf-region-dock clean-scroll z-10">
+       <div id="onScoreQuickPad" class="hidden w-full bg-white/96 backdrop-blur-2xl rounded-2xl apple-shadow border border-[#0071E3]/25 px-2.5 py-1.5 shrink-0 space-y-1 min-w-0 overflow-hidden">
+        <div class="osf-wrap-toolbar pb-1 border-b border-black/[0.06]">
+         <span class="text-[10px] font-bold text-[#0071E3] shrink-0">同拍多音并排槽:</span>
+         <div id="quickSimultaneousChordSlots" class="flex flex-wrap items-center gap-1"></div>
+         <button id="btnQuickAddChordNote" type="button" class="h-6 px-2 rounded-lg bg-[#0071E3]/12 hover:bg-[#0071E3]/20 text-[#0071E3] text-[10px] font-bold shrink-0" title="在当前同一拍叠加第2/3/4/5/6个同时发音的音符">＋同拍叠音</button>
+         <div class="inline-flex items-center gap-0.5 bg-[#F5F5F7] rounded-lg p-0.5 text-[9.5px] shrink-0">
+          <button type="button" data-qinputmode="fret" class="q-inmode-btn px-1.5 py-0.5 rounded bg-[#1D1D1F] text-white font-semibold">按弦品改</button>
+          <button type="button" data-qinputmode="jianpu" class="q-inmode-btn px-1.5 py-0.5 rounded text-[#6E6E73] font-medium">按简谱1-7改</button>
+         </div>
+         <div id="quickJianpuOctBar" class="hidden items-center gap-0.5 text-[9.5px] shrink-0">
+          <button type="button" id="btnQuickOctDown" class="px-1.5 py-0.5 rounded bg-[#F5F5F7] hover:bg-black/[0.08] font-bold text-[#1D1D1F]">低八度·</button>
+          <button type="button" id="btnQuickSharpToggle" class="px-1.5 py-0.5 rounded bg-[#F5F5F7] hover:bg-black/[0.08] font-bold text-[#1D1D1F]">♯半音</button>
+          <button type="button" id="btnQuickOctUp" class="px-1.5 py-0.5 rounded bg-[#F5F5F7] hover:bg-black/[0.08] font-bold text-[#1D1D1F]">高八度·</button>
+         </div>
+        </div>
+        <div class="osf-wrap-toolbar">
+         <div class="flex items-center gap-1 shrink-0">
+          <span id="quickPadCellBadge" class="px-2 py-0.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-bold whitespace-nowrap">第1小节 · 1弦</span>
+          <button id="btnQuickPlus10" type="button" class="h-6 px-1.5 rounded-lg bg-[#F5F5F7] hover:bg-black/[0.07] text-[#1D1D1F] text-[10.5px] font-mono font-bold shrink-0">+10品</button>
+         </div>
+         <div id="quickDigitButtonsWrap" class="flex items-center gap-0.5 shrink-0">
+          <button type="button" data-qdigit="0" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">0</button>
+          <button type="button" data-qdigit="1" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">1</button>
+          <button type="button" data-qdigit="2" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">2</button>
+          <button type="button" data-qdigit="3" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">3</button>
+          <button type="button" data-qdigit="4" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">4</button>
+          <button type="button" data-qdigit="5" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">5</button>
+          <button type="button" data-qdigit="6" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">6</button>
+          <button type="button" data-qdigit="7" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">7</button>
+          <button type="button" data-qdigit="8" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">8</button>
+          <button type="button" data-qdigit="9" class="numpad-key bg-[#F5F5F7] hover:bg-[#0071E3] hover:text-white text-[#1D1D1F]">9</button>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <button id="btnQuickDeadX" type="button" class="h-6 px-1.5 rounded-lg bg-[#F5F5F7] hover:bg-black/[0.08] text-[10.5px] font-bold text-[#1D1D1F]">×闷</button>
+          <button id="btnQuickClearStr" type="button" class="h-6 px-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-[10.5px] font-semibold text-rose-600">删音</button>
+          <button id="btnQuickUndo" type="button" class="h-6 px-1.5 rounded-lg bg-[#F5F5F7] hover:bg-black/[0.08] text-[10.5px] font-semibold text-[#1D1D1F]">撤销</button>
+          <button id="btnCloseQuickPad" type="button" class="w-6 h-6 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-[#6E6E73] text-[12px] flex items-center justify-center">×</button>
+         </div>
+        </div>
+        <div class="osf-wrap-toolbar text-[10px] pt-0.5 border-t border-black/[0.05]">
+         <div class="flex items-center gap-1 shrink-0">
+          <span class="text-[#86868B]">换弦:</span>
+          <div id="quickStrSelectorRow" class="flex items-center gap-0.5"></div>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <span class="text-[#86868B]">技法:</span>
+          <button type="button" data-qtech="" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#1D1D1F] text-white font-medium">无</button>
+          <button type="button" data-qtech="hammer" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">H击</button>
+          <button type="button" data-qtech="pull" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">P勾</button>
+          <button type="button" data-qtech="slide_up" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">/滑</button>
+          <button type="button" data-qtech="bend_full" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">推弦</button>
+          <button type="button" data-qtech="harmonic" class="q-tech-pill px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">&lt;&gt;泛</button>
+          <button id="btnQuickArpToggle" type="button" class="px-1.5 py-0.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-medium">琶音</button>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <button id="btnQuickAddBeat" type="button" class="px-2 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] font-semibold">+插一拍</button>
+          <button id="btnQuickOpenFullEditor" type="button" class="px-2 py-0.5 rounded bg-black/[0.05] text-[#1D1D1F] font-medium">批量替换/技法 ›</button>
+         </div>
+        </div>
+        <div class="flex items-center gap-1 pt-0.5 border-t border-black/[0.05] text-[10.5px] min-w-0">
+         <span class="text-[#6E6E73] font-medium shrink-0">唱词:</span>
+         <input id="quickEvLyricInput" type="text" placeholder="当前字" class="w-16 sm:w-20 h-6 px-1.5 rounded-md bg-[#F5F5F7] text-[#1D1D1F] text-[10.5px] border border-black/[0.06] outline-none shrink-0" />
+         <input id="quickBarLyricsInput" type="text" placeholder="本小节整句歌词（逐拍分配）" class="flex-1 min-w-0 h-6 px-1.5 rounded-md bg-[#F5F5F7] text-[#1D1D1F] text-[10.5px] border border-black/[0.06] outline-none" />
+         <button id="btnApplyBarLyrics" type="button" class="h-6 px-2 rounded-md bg-[#0071E3] text-white text-[10px] font-semibold shrink-0">填入本小节</button>
+        </div>
+       </div>
+       <div id="mainTransportCard" class="w-full apple-glass apple-shadow rounded-2xl px-3 py-1.5 flex flex-col gap-1 shrink-0 border min-w-0 overflow-hidden">
+        <div class="flex items-center gap-2 min-w-0">
+         <span id="timeCurrentLabel" class="text-[10.5px] font-mono font-medium text-[#1D1D1F] w-9 text-right shrink-0">00.0s</span>
+         <input id="timelineScrubber" type="range" min="0" max="1000" value="0" class="apple-slider flex-1 min-w-0" aria-label="播放进度条" />
+         <span id="timeTotalLabel" class="text-[10.5px] font-mono text-[#6E6E73] w-9 shrink-0">07.5s</span>
+        </div>
+        <div class="flex items-center justify-between gap-1 min-w-0">
+         <div class="flex items-center gap-1 min-w-0 shrink">
+          <span id="liveBarBadge" class="px-1.5 py-0.5 rounded-md bg-black/[0.05] text-[10px] font-medium text-[#1D1D1F] shrink-0">第 1 / 4 小节</span>
+          <span id="liveChordBadge" class="px-1.5 py-0.5 rounded-md bg-[#0071E3]/10 text-[#0071E3] text-[10px] font-semibold truncate max-w-[86px] sm:max-w-[120px]">Em</span>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <button id="btnRestart" type="button" class="w-7 h-7 rounded-full hover:bg-black/[0.06] flex items-center justify-center text-[#1D1D1F] apple-transition" title="回到开头">
+           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="19 20 9 12 19 4 19 20"></polygon>
+            <line x1="5" y1="19" x2="5" y2="5"></line>
+           </svg>
+          </button>
+          <button id="btnPlayPause" type="button" class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#1D1D1F] hover:scale-105 active:scale-95 text-white flex items-center justify-center shadow-md apple-transition" title="播放 / 暂停 (空格键)">
+           <svg id="iconPlay" class="w-3.5 h-3.5 ml-0.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+           <svg id="iconPause" class="w-3.5 h-3.5 hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+          </button>
+          <button id="btnLoopToggle" type="button" class="w-7 h-7 rounded-full bg-[#1D1D1F] text-white flex items-center justify-center apple-transition" title="循环播放">
+           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="17 1 21 5 17 9"></polyline>
+            <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+            <polyline points="7 23 3 19 7 15"></polyline>
+            <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+           </svg>
+          </button>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <button id="btnMetronomeToggle" type="button" class="h-7 px-2 rounded-lg bg-[#0071E3] text-white text-[10px] font-semibold flex items-center gap-1 shadow-sm apple-transition" title="开关节拍器滴答声">
+           <svg class="w-3 h-3 text-current" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 5 22 19 22 12 2"></polygon>
+            <line x1="12" y1="18" x2="18" y2="7"></line>
+           </svg>
+           <span id="metronomeBtnLabel" class="osf-hide-xs">节拍器:开</span>
+          </button>
+          <select id="speedSelect" aria-label="播放倍速" class="h-7 px-1 rounded-lg bg-black/[0.05] text-[10px] font-medium text-[#1D1D1F] border-0 outline-none cursor-pointer">
+           <option value="0.5">0.5x</option>
+           <option value="0.75">0.75x</option>
+           <option value="1" selected>1.0x</option>
+           <option value="1.25">1.25x</option>
+          </select>
+          <button id="btnAudioToggle" type="button" class="w-7 h-7 rounded-lg bg-black/[0.05] hover:bg-black/[0.09] flex items-center justify-center text-[#1D1D1F] apple-transition" title="原声合成试听开关">
+           <svg id="iconAudioOn" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+           </svg>
+           <svg id="iconAudioOff" class="w-3.5 h-3.5 text-[#86868B] hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+           </svg>
+          </button>
+         </div>
+        </div>
+        <div class="osf-wrap-toolbar pt-1 border-t border-black/[0.05] text-[10px]">
+         <div class="flex items-center gap-1 shrink-0">
+          <span class="text-[#6E6E73] font-medium">♩=</span>
+          <button id="btnStageBpmMinus5" type="button" class="h-6 px-1.5 rounded bg-black/[0.05] hover:bg-black/[0.09] font-mono font-semibold text-[#1D1D1F]">-5</button>
+          <input id="stageBpmDirectInput" type="number" min="30" max="240" step="1" value="96" aria-label="自定义节拍器速度 BPM" class="w-11 h-6 px-1 rounded bg-white border border-black/[0.10] text-center font-mono font-bold text-[#0071E3] text-[10.5px] outline-none" />
+          <button id="btnStageBpmPlus5" type="button" class="h-6 px-1.5 rounded bg-black/[0.05] hover:bg-black/[0.09] font-mono font-semibold text-[#1D1D1F]">+5</button>
+          <button type="button" data-quickbpm="60" class="stage-bpm-preset h-6 px-1.5 rounded bg-[#F5F5F7] hover:bg-[#0071E3]/12 text-[#1D1D1F] font-mono font-semibold">60</button>
+          <button type="button" data-quickbpm="80" class="stage-bpm-preset h-6 px-1.5 rounded bg-[#F5F5F7] hover:bg-[#0071E3]/12 text-[#1D1D1F] font-mono font-semibold">80</button>
+          <button type="button" data-quickbpm="100" class="stage-bpm-preset h-6 px-1.5 rounded bg-[#F5F5F7] hover:bg-[#0071E3]/12 text-[#1D1D1F] font-mono font-semibold">100</button>
+          <button type="button" data-quickbpm="120" class="stage-bpm-preset h-6 px-1.5 rounded bg-[#F5F5F7] hover:bg-[#0071E3]/12 text-[#1D1D1F] font-mono font-semibold">120</button>
+          <button id="btnStageTapTempo" type="button" class="h-6 px-2 rounded bg-[#0071E3]/10 hover:bg-[#0071E3]/18 text-[#0071E3] font-semibold">点按测速</button>
+         </div>
+         <div class="flex items-center gap-1 shrink-0">
+          <span class="text-[#6E6E73] font-medium">篇幅:</span>
+          <button type="button" data-quickgiant="100" class="stage-giant-preset h-6 px-1.5 rounded bg-[#0071E3] text-white font-mono font-bold">100%</button>
+          <button type="button" data-quickgiant="200" class="stage-giant-preset h-6 px-1.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-mono font-medium">200%</button>
+          <button type="button" data-quickgiant="300" class="stage-giant-preset h-6 px-1.5 rounded bg-[#F5F5F7] text-[#1D1D1F] font-mono font-medium">300%</button>
+          <button type="button" data-quickgiant="350" class="stage-giant-preset h-6 px-1.5 rounded bg-[#F5F5F7] text-[#0071E3] font-mono font-bold">350%</button>
+         </div>
+        </div>
+       </div>
+      </div>
+     </section>
+     <aside id="inspectorDrawer" class="osf-inspector-drawer hidden">
+      <div class="osf-sheet-grabber w-full pt-1.5 pb-0.5 flex items-center justify-center cursor-ns-resize shrink-0 touch-none" title="上下拖动可自由调节悬浮窗高度">
+       <span class="w-9 h-1 rounded-full bg-black/20"></span>
+      </div>
+      <div class="flex items-center justify-between px-2.5 py-1.5 border-b border-black/[0.06] shrink-0 gap-1.5 min-w-0">
+       <div class="flex items-center bg-black/[0.06] p-0.5 rounded-xl gap-0.5 overflow-x-auto clean-scroll flex-1 min-w-0">
+        <button type="button" data-tab="recognize" class="inspector-tab-btn px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-white text-[#1D1D1F] shadow-sm whitespace-nowrap apple-transition">比例运镜</button>
+        <button type="button" data-tab="typography" class="inspector-tab-btn px-2 py-1 rounded-lg text-[10.5px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap apple-transition">字体主题</button>
+        <button type="button" data-tab="tuning" class="inspector-tab-btn px-2 py-1 rounded-lg text-[10.5px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap apple-transition">调弦音色</button>
+        <button type="button" data-tab="editor" class="inspector-tab-btn px-2 py-1 rounded-lg text-[10.5px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap apple-transition">列表精修</button>
+        <button type="button" data-tab="export" class="inspector-tab-btn px-2 py-1 rounded-lg text-[10.5px] font-medium text-[#6E6E73] hover:text-[#1D1D1F] whitespace-nowrap apple-transition">导出视频</button>
+       </div>
+       <span id="mobileDrawerTitle" class="hidden">二级选项面板</span>
+       <div class="flex items-center gap-1 shrink-0">
+        <button type="button" data-targetdrawer="inspectorDrawer" class="btn-toggle-drawer-sheer h-6 px-2 rounded-full bg-white/80 border border-black/[0.08] text-[10px] font-semibold text-[#0071E3]" title="切换高透视模式，边调参数边透看底层谱面">透视</button>
+        <button type="button" data-targetdrawer="inspectorDrawer" class="btn-toggle-drawer-min h-6 px-2 rounded-full bg-white/80 border border-black/[0.08] text-[10px] font-semibold text-[#1D1D1F]" title="折叠为迷你悬浮小条，不挡画面">折小条</button>
+        <button id="btnCollapseDrawer" type="button" class="h-6 px-2 rounded-full bg-[#1D1D1F]/90 text-white text-[10.5px] font-semibold shrink-0">收起 ×</button>
+       </div>
+      </div>
+      <div class="osf-drawer-body flex-1 overflow-y-auto clean-scroll p-3 space-y-3 min-w-0">
+       <div id="tabPanel-recognize" class="inspector-panel space-y-3">
+        <div id="btnDropCard" class="p-3 rounded-2xl border border-dashed border-black/20 hover:border-[#0071E3] bg-[#F5F5F7]/80 hover:bg-[#0071E3]/[0.04] cursor-pointer text-center space-y-1 apple-transition">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">+ 全格式无限制导入：PDF / GP3-GP8 / XML / MIDI / ZIP / 图片</div>
+         <div class="text-[10.5px] text-[#6E6E73]">三重耦合互证 · 双层节拍守恒 · 16分与鼓谱小打精分</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white border border-black/[0.07] space-y-1.5 text-[11px]">
+         <div class="flex items-center justify-between">
+          <span class="font-semibold text-[#1D1D1F]">当前四阶识别流水线状态</span>
+          <button id="btnOpenCalibFromPanel" type="button" class="font-semibold text-[#0071E3] hover:underline">展开对账台 ›</button>
+         </div>
+         <div id="pipelineStep1Label" class="text-[#6E6E73]">1. 信息区：等待导入原谱提取调弦 / Capo / 速度</div>
+         <div id="pipelineStep2Label" class="text-[#6E6E73]">2. 谱面区：连谱左竖线配对 + 共同小节切分就绪</div>
+         <div id="pipelineStep3Label" class="text-[#6E6E73]">3. 三引擎：五线/鼓组 + 六线/简谱减时线 + 节拍守恒并行</div>
+         <div id="pipelineStep4Label" class="text-emerald-700 font-medium">4. 对账器：双层节拍守恒锁死与五六线音高裁决</div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-semibold text-[#1D1D1F]">双路画面源（AI重构谱 vs 原谱透明抠底）</span>
+          <span class="text-[10px] text-[#0071E3] font-semibold">PDF保超清矢量</span>
+         </div>
+         <div class="grid grid-cols-2 gap-1 bg-black/[0.05] p-1 rounded-xl">
+          <button type="button" data-render="engraved" class="render-source-btn py-1.5 rounded-lg text-[11px] font-semibold bg-white text-[#1D1D1F] shadow-sm apple-transition">路一：AI重构可改谱</button>
+          <button type="button" data-render="raw_alpha_dark" class="render-source-btn py-1.5 rounded-lg text-[11px] font-medium text-[#6E6E73] apple-transition">路二：原谱抠透(深色墨)</button>
+          <button type="button" data-render="raw_alpha_white" class="render-source-btn py-1.5 rounded-lg text-[11px] font-medium text-[#6E6E73] apple-transition">路二：原谱抠透(纯白墨)</button>
+          <button type="button" data-render="rawslice" class="render-source-btn py-1.5 rounded-lg text-[11px] font-medium text-[#6E6E73] apple-transition">原谱白底 + 同步指针</button>
+         </div>
+         <div class="flex items-center justify-between gap-2 pt-0.5">
+          <button type="button" data-render="dualsplit" class="render-source-btn px-2.5 py-1 rounded-lg text-[10.5px] font-medium text-[#6E6E73] bg-white/80 border border-black/[0.06]">上下同框双轨对照</button>
+          <div class="flex items-center gap-1.5 flex-1 max-w-[175px]">
+           <span class="text-[10px] text-[#6E6E73] shrink-0">抠底净度</span>
+           <input id="sliderMatteClean" type="range" min="10" max="90" value="42" class="apple-slider flex-1" />
+          </div>
+         </div>
+         <div class="pt-2 border-t border-black/[0.06] space-y-2">
+          <div class="flex items-center justify-between">
+           <span class="text-[11px] font-semibold text-[#1D1D1F]">原谱四边透明裁切 · 去红章与联谱微调</span>
+           <button id="btnResetCropMargins" type="button" class="text-[10px] text-[#0071E3] font-semibold hover:underline">重置裁切</button>
+          </div>
+          <div class="flex items-center justify-between text-[11px] bg-white/80 px-2.5 py-1.5 rounded-xl border border-black/[0.05]">
+           <span class="text-[#1D1D1F] font-medium">自动剥离黑边 + 消除红橙印章水印</span>
+           <button id="toggleEraseColorStamps" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[10.5px]">
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>上边裁切</span><span id="lblCropTop" class="font-mono text-[#1D1D1F]">自动</span></div>
+            <input id="sliderCropTop" type="range" min="0" max="35" step="1" value="0" class="apple-slider" />
+           </div>
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>下边裁切</span><span id="lblCropBot" class="font-mono text-[#1D1D1F]">自动</span></div>
+            <input id="sliderCropBot" type="range" min="0" max="35" step="1" value="0" class="apple-slider" />
+           </div>
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>左边裁切</span><span id="lblCropLeft" class="font-mono text-[#1D1D1F]">0%</span></div>
+            <input id="sliderCropLeft" type="range" min="0" max="25" step="1" value="0" class="apple-slider" />
+           </div>
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>右边裁切</span><span id="lblCropRight" class="font-mono text-[#1D1D1F]">0%</span></div>
+            <input id="sliderCropRight" type="range" min="0" max="25" step="1" value="0" class="apple-slider" />
+           </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[10.5px] pt-0.5">
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>单行上扩(保和弦图)</span><span id="lblRowPadTop" class="font-mono text-[#1D1D1F]">+4%</span></div>
+            <input id="sliderRowPadTop" type="range" min="-6" max="18" step="1" value="4" class="apple-slider" />
+           </div>
+           <div>
+            <div class="flex justify-between text-[#6E6E73]"><span>单行下扩(保简谱词)</span><span id="lblRowPadBot" class="font-mono text-[#1D1D1F]">+4%</span></div>
+            <input id="sliderRowPadBot" type="range" min="-6" max="20" step="1" value="4" class="apple-slider" />
+           </div>
+          </div>
+         </div>
+         <div class="grid grid-cols-4 gap-1 pt-1">
+          <button type="button" data-staff="both" class="staff-mode-btn py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-medium">五线+六线</button>
+          <button type="button" data-staff="all3" class="staff-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[10.5px] font-medium border border-black/[0.06]">五+六+简谱</button>
+          <button type="button" data-staff="jianpu" class="staff-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[10.5px] font-medium border border-black/[0.06]">数字简谱</button>
+          <button type="button" data-staff="standard" class="staff-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[10.5px] font-medium border border-black/[0.06]">纯五线谱</button>
+         </div>
+         <div class="grid grid-cols-3 gap-1">
+          <button type="button" data-staff="tab_jianpu" class="staff-mode-btn py-1 rounded-lg bg-white text-[#1D1D1F] text-[10px] font-medium border border-black/[0.06]">六线+简谱对照</button>
+          <button type="button" data-staff="std_jianpu" class="staff-mode-btn py-1 rounded-lg bg-white text-[#1D1D1F] text-[10px] font-medium border border-black/[0.06]">五线+简谱对照</button>
+          <button type="button" data-staff="tab" class="staff-mode-btn py-1 rounded-lg bg-white text-[#1D1D1F] text-[10px] font-medium border border-black/[0.06]">纯六线 TAB</button>
+         </div>
+         <div class="grid grid-cols-3 gap-1.5 pt-1 text-[10px]">
+          <div>
+           <div class="text-[#6E6E73] mb-0.5">简谱调号/唱名</div>
+           <select id="selectJianpuKeyMode" class="w-full h-7 px-1.5 rounded-lg bg-white border border-black/[0.08] text-[10.5px] font-medium text-[#1D1D1F] outline-none">
+            <option value="auto_movable">首调自动(推荐)</option>
+            <option value="fixed_c">固定调 1=C</option>
+            <option value="0">手动选调 1=C</option>
+            <option value="2">手动选调 1=D</option>
+            <option value="4">手动选调 1=E</option>
+            <option value="5">手动选调 1=F</option>
+            <option value="7">手动选调 1=G</option>
+            <option value="9">手动选调 1=A</option>
+            <option value="10">手动选调 1=Bb</option>
+            <option value="11">手动选调 1=B</option>
+           </select>
+          </div>
+          <div>
+           <div class="text-[#6E6E73] mb-0.5">五线谱音头助记</div>
+           <select id="selectStaff5NoteHelper" class="w-full h-7 px-1.5 rounded-lg bg-white border border-black/[0.08] text-[10.5px] font-medium text-[#1D1D1F] outline-none">
+            <option value="off">标准纯音头</option>
+            <option value="jianpu">音头旁标简谱1-7</option>
+            <option value="pitch">音头旁标音名C-B</option>
+           </select>
+          </div>
+          <div>
+           <div class="text-[#6E6E73] mb-0.5">变调夹记谱基准</div>
+           <select id="selectCapoPitchBasis" class="w-full h-7 px-1.5 rounded-lg bg-white border border-black/[0.08] text-[10.5px] font-medium text-[#1D1D1F] outline-none">
+            <option value="written">选调把位记谱(标准)</option>
+            <option value="concert">实音移调记谱</option>
+           </select>
+          </div>
+         </div>
+         <div class="pt-2 border-t border-black/[0.06] space-y-2">
+          <div class="flex items-center justify-between">
+           <span class="text-[11px] font-semibold text-[#1D1D1F]">多声部 / 多音轨融合与双谱并排设置</span>
+           <span id="multiVoiceCountBadge" class="text-[10px] font-mono text-[#0071E3] font-semibold">自动识别声部</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+           <button type="button" data-vmode="merged" class="voice-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">单谱融合(推荐)</button>
+           <button type="button" data-vmode="dual_row" class="voice-mode-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">上下双行分声部</button>
+           <button type="button" data-vmode="side_by_side" class="voice-mode-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">左右并排对照</button>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+           <button type="button" data-vmode="v1_only" class="voice-mode-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#6E6E73] text-[10px] font-medium">仅看第 1 声部</button>
+           <button type="button" data-vmode="v2_only" class="voice-mode-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#6E6E73] text-[10px] font-medium">仅看第 2 声部</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-[10px]">
+           <div>
+            <div class="flex justify-between text-[#6E6E73] mb-0.5"><span>双行/并排间距</span><span id="lblVoiceGap" class="font-mono text-[#1D1D1F]">100%</span></div>
+            <input id="sliderVoiceGapScale" type="range" min="65" max="165" step="5" value="100" class="apple-slider" />
+           </div>
+           <div>
+            <div class="flex justify-between text-[#6E6E73] mb-0.5"><span>左右并排主谱宽</span><span id="lblVoiceSplit" class="font-mono text-[#1D1D1F]">50%</span></div>
+            <input id="sliderVoiceSplitPct" type="range" min="35" max="65" step="1" value="50" class="apple-slider" />
+           </div>
+          </div>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">动态走谱与立式把位形态</div>
+         <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-camera="standing" class="camera-mode-btn col-span-2 p-2.5 rounded-xl border border-[#0071E3] bg-[#0071E3]/[0.06] text-left">
+           <div class="flex items-center justify-between">
+            <span class="text-[12px] font-bold text-[#0071E3]">立式和弦把位印记谱（底印预显 + 逐拍点亮特效）</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#0071E3] text-white font-semibold">新玩法</span>
+           </div>
+           <div class="text-[10px] text-[#6E6E73] mt-0.5">竖立和弦图先印整小节手型底印，弹到哪颗亮哪颗，支持凝结/碎裂/流光透明导出</div>
+          </button>
+          <button type="button" data-camera="page" class="camera-mode-btn p-2 rounded-xl border border-[#1D1D1F] bg-white text-left">
+           <div class="text-[11.5px] font-semibold text-[#1D1D1F]">标准双行整谱游标</div>
+           <div class="text-[10px] text-[#6E6E73]">还原标准制谱排版跟走</div>
+          </button>
+          <button type="button" data-camera="ribbon" class="camera-mode-btn p-2 rounded-xl border border-black/[0.08] bg-white/70 text-left">
+           <div class="text-[11.5px] font-semibold text-[#1D1D1F]">无缝长卷丝带横拼</div>
+           <div class="text-[10px] text-[#6E6E73]">首尾相连平滑左移叠谱</div>
+          </button>
+          <button type="button" data-camera="wipe" class="camera-mode-btn p-2 rounded-xl border border-black/[0.08] bg-white/70 text-left">
+           <div class="text-[11.5px] font-semibold text-[#1D1D1F]">双行预读交替接力</div>
+           <div class="text-[10px] text-[#6E6E73]">自动跨行无缝衔接</div>
+          </button>
+          <button type="button" data-camera="dof" class="camera-mode-btn p-2 rounded-xl border border-black/[0.08] bg-white/70 text-left">
+           <div class="text-[11.5px] font-semibold text-[#1D1D1F]">电影景深微距推近</div>
+           <div class="text-[10px] text-[#6E6E73]">聚焦当前小节柔化四周</div>
+          </button>
+         </div>
+         <div class="pt-1.5 border-t border-black/[0.06] space-y-2">
+          <div class="text-[11px] font-semibold text-[#1D1D1F]">立式谱板式与触发光效</div>
+          <div class="grid grid-cols-3 gap-1">
+           <button type="button" data-ststyle="dual_deck" class="st-style-btn py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold">双卡翻牌+连弧</button>
+           <button type="button" data-ststyle="imprint_pure" class="st-style-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">极简底印格</button>
+           <button type="button" data-ststyle="monolith_3d" class="st-style-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">3D微透视立碑</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+           <button type="button" data-fxmode="combo_cinema" class="fx-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">全效(凝+光+碎)</button>
+           <button type="button" data-fxmode="condense" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">星尘凝结</button>
+           <button type="button" data-fxmode="shatter" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">晶格碎裂</button>
+           <button type="button" data-fxmode="glow" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">呼吸流光</button>
+           <button type="button" data-fxmode="fade_ripple" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">水波淡入淡出</button>
+           <button type="button" data-fxmode="off" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#6E6E73] border border-black/[0.06] text-[10.5px] font-medium">关闭特效</button>
+          </div>
+          <div class="pt-1 space-y-1.5">
+           <div class="flex items-center justify-between text-[11px]">
+            <span class="font-medium text-[#1D1D1F]">立式把位 / 鼓垫尺寸倍率（80%–400%）</span>
+            <span id="standingScaleLabel" class="font-mono font-bold text-[#0071E3]">180%</span>
+           </div>
+           <input id="sliderStandingScale" type="range" min="80" max="400" step="10" value="180" class="apple-slider" />
+           <div class="grid grid-cols-4 gap-1 pt-0.5">
+            <button type="button" data-stinst="auto" class="st-inst-btn py-1 rounded-lg bg-[#1D1D1F] text-white text-[10px] font-semibold">智能随谱</button>
+            <button type="button" data-stinst="staff5_stage" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">五线视奏台</button>
+            <button type="button" data-stinst="jianpu_stage" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">简谱视奏台</button>
+            <button type="button" data-stinst="guitar_grid" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">吉他把位</button>
+           </div>
+           <div class="grid grid-cols-3 gap-1 pt-0.5">
+            <button type="button" data-stinst="piano_waterfall" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">钢琴落帧</button>
+            <button type="button" data-stinst="piano_imprint" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">定格琴键</button>
+            <button type="button" data-stinst="drum_pad" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">立式鼓组</button>
+           </div>
+           <div class="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+            <span class="font-medium text-[#1D1D1F]">立式全透明无底框（仅悬浮琴弦与光效）</span>
+            <button id="toggleStandingPureAlpha" type="button" role="switch" aria-checked="false" class="apple-switch"></button>
+           </div>
+           <details class="group bg-white rounded-xl border border-black/[0.07] overflow-hidden text-[11px]" open>
+            <summary class="px-2.5 py-2 cursor-pointer font-semibold text-[#1D1D1F] flex items-center justify-between select-none list-none">
+             <span>钢琴瀑布流高级设置（上引 / 下引方向 · 音域 · 流速）</span>
+             <span class="text-[10px] text-[#0071E3] font-semibold">二级细项 ▾</span>
+            </summary>
+            <div class="px-2.5 pb-2.5 pt-1 border-t border-black/[0.05] space-y-2">
+             <div>
+              <div class="text-[10.5px] text-[#6E6E73] mb-1">瀑布流引导方向（琴键位置与音块运动方向）</div>
+              <div class="grid grid-cols-2 gap-1">
+               <button type="button" data-pflow="down" class="piano-flow-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">下引落键（由上往下落）</button>
+               <button type="button" data-pflow="up" class="piano-flow-btn py-1.5 rounded-lg bg-[#F5F5F7] text-[#1D1D1F] text-[10.5px] font-medium">上引浮升（由下往上引）</button>
+              </div>
+             </div>
+             <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
+              <div>
+               <label class="block text-[#6E6E73] mb-0.5">预读流速窗口</label>
+               <select id="selPianoLookahead" class="w-full h-7 px-1.5 rounded-lg bg-[#F5F5F7] text-[#1D1D1F] font-medium outline-none">
+                <option value="2">2拍 (极速大块)</option>
+                <option value="4" selected>4拍 (标准跟弹)</option>
+                <option value="6">6拍 (从容预读)</option>
+                <option value="8">8拍 (全景长流)</option>
+               </select>
+              </div>
+              <div>
+               <label class="block text-[#6E6E73] mb-0.5">显示琴键范围</label>
+               <select id="selPianoKeyRange" class="w-full h-7 px-1.5 rounded-lg bg-[#F5F5F7] text-[#1D1D1F] font-medium outline-none">
+                <option value="auto" selected>自适应曲谱</option>
+                <option value="36">36键紧凑大键</option>
+                <option value="61">61键标准</option>
+                <option value="88">88键全尺寸</option>
+               </select>
+              </div>
+              <div>
+               <label class="block text-[#6E6E73] mb-0.5">音块唱名标注</label>
+               <select id="selPianoNoteLabel" class="w-full h-7 px-1.5 rounded-lg bg-[#F5F5F7] text-[#1D1D1F] font-medium outline-none">
+                <option value="jianpu" selected>简谱 (1-7)</option>
+                <option value="pitch">音名 (C4)</option>
+                <option value="both">简谱+音名</option>
+                <option value="none">纯光条无字</option>
+               </select>
+              </div>
+             </div>
+            </div>
+           </details>
+          </div>
+         </div>
+         <div class="pt-1">
+          <div class="text-[11px] font-medium text-[#6E6E73] mb-1.5">全形态画幅比例预设（支持横竖屏全比例适配）</div>
+          <div class="grid grid-cols-3 gap-1.5">
+           <button type="button" data-ratio="16:9" class="ratio-card py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-medium">16:9 横屏</button>
+           <button type="button" data-ratio="9:16" class="ratio-card py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">9:16 竖屏</button>
+           <button type="button" data-ratio="3:4" class="ratio-card py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">3:4 竖版谱</button>
+           <button type="button" data-ratio="4:3" class="ratio-card py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">4:3 谱架</button>
+           <button type="button" data-ratio="4.8:1" class="ratio-card py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">4.8:1 悬浮条</button>
+           <button type="button" data-ratio="21:9" class="ratio-card py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">21:9 宽屏</button>
+           <button type="button" data-ratio="1:1" class="ratio-card col-span-3 py-1.5 rounded-lg bg-white text-[#1D1D1F] text-[11px] font-medium border border-black/[0.06]">1:1 方卡</button>
+          </div>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-white border border-black/[0.08] space-y-2 text-[11px]">
+         <div class="flex items-center justify-between">
+          <span class="font-semibold text-[#1D1D1F] text-[12px]">双档位 5MB 内印刷体谱头与歌词识别引擎</span>
+          <span id="ocrGearBadge" class="px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 font-mono text-[10px] font-semibold">一档0MB已就绪</span>
+         </div>
+         <div id="ocrEngineStatusDesc" class="text-[#6E6E73] leading-relaxed">
+          默认运行<strong>一档：系统标准字库矢量网格匹配（0MB 内置 · 2400常用字）</strong>；可按需激活<strong>二档：PP-OCRv6-Tiny 轻量权重（约 3.4MB · Apache-2.0 可商用）</strong>并缓存至本地 IndexedDB。
+         </div>
+         <div class="flex items-center gap-1.5 pt-0.5">
+          <button id="btnReOcrActiveScore" type="button" class="flex-1 h-8 rounded-xl bg-[#1D1D1F] hover:bg-black/85 text-white text-[11px] font-semibold">重跑本谱标题与歌词识别</button>
+          <button id="btnLoadNeuralOcrPlugin" type="button" class="h-8 px-2.5 rounded-xl bg-[#0071E3]/10 hover:bg-[#0071E3]/20 text-[#0071E3] text-[11px] font-semibold shrink-0">缓存3.4M二档模型</button>
+         </div>
+        </div>
+       </div>
+       <div id="tabPanel-editor" class="inspector-panel hidden space-y-3">
+        <div class="p-3 rounded-2xl bg-[#0071E3]/[0.08] border border-[#0071E3]/20 flex items-center justify-between gap-2">
+         <div class="text-[11.5px] text-[#1D1D1F] leading-snug">
+          <strong>可视化手动精修</strong>：直接点谱面任意音符，或在下方切换小节逐拍修改弦品、16分时值与技法。
+         </div>
+         <button id="btnUndoEdit" type="button" class="px-2.5 py-1.5 rounded-xl bg-white border border-black/10 text-[11.5px] font-semibold text-[#1D1D1F] shrink-0 shadow-sm hover:bg-black/[0.03]">↶ 撤销</button>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] border border-black/[0.06] space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">智能批量查找替换与扫弦误识清洗</span>
+          <span id="batchAnomalyBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-[#0071E3]/12 text-[#0071E3] font-semibold">全曲扫描就绪</span>
+         </div>
+         <div id="batchAnomalySummary" class="text-[11px] text-[#6E6E73] leading-snug">
+          可一键将误识多弦列转为真实和弦扫弦，或批量替换弦品与弹唱叉号。
+         </div>
+         <div class="grid grid-cols-2 gap-1.5">
+          <button id="btnBatchFixStrumDown" type="button" class="py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] hover:border-[#0071E3] text-[10.5px] font-semibold text-[#1D1D1F]">多弦误识列 → ↓下扫弦</button>
+          <button id="btnBatchExpandPluckX" type="button" class="py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] hover:border-[#0071E3] text-[10.5px] font-semibold text-[#0071E3]">弹唱 × 叉号 → 展开和弦品位</button>
+         </div>
+         <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+          <div class="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-black/[0.06]">
+           <span class="text-[#6E6E73] shrink-0">小节:</span>
+           <input id="batchFromBar" type="number" min="1" value="1" class="w-10 text-center font-mono font-semibold outline-none bg-transparent" />
+           <span class="text-[#6E6E73]">至</span>
+           <input id="batchToBar" type="number" min="1" value="99" class="w-10 text-center font-mono font-semibold outline-none bg-transparent" />
+          </div>
+          <select id="batchSrcStr" class="h-7 px-2 rounded-lg bg-white text-[11px] font-medium border border-black/[0.06] outline-none">
+           <option value="any">匹配：任意弦</option>
+           <option value="multi4">匹配：同拍 ≥4 弦列</option>
+           <option value="1">匹配：第 1 弦</option>
+           <option value="2">匹配：第 2 弦</option>
+           <option value="3">匹配：第 3 弦</option>
+           <option value="4">匹配：第 4 弦</option>
+           <option value="5">匹配：第 5 弦</option>
+           <option value="6">匹配：第 6 弦</option>
+          </select>
+         </div>
+         <div class="grid grid-cols-3 gap-1.5 text-[11px]">
+          <input id="batchSrcVal" type="text" value="1" placeholder="原值(1/×/*)" class="h-8 px-2 rounded-lg bg-white text-[11px] font-mono border border-black/[0.06] outline-none" />
+          <select id="batchTargetAct" class="h-8 px-1.5 rounded-lg bg-white text-[11px] font-medium border border-black/[0.06] outline-none">
+           <option value="set_fret">改为指定品位</option>
+           <option value="to_strum_down">转为 下扫弦</option>
+           <option value="to_strum_up">转为 上扫弦</option>
+           <option value="to_dead_x">转为 × 拍弦制音</option>
+           <option value="to_harmonic">转为 自然泛音</option>
+           <option value="keep_bass">仅留最低音根音</option>
+           <option value="delete_note">删除匹配音符</option>
+          </select>
+          <div class="flex items-center gap-1">
+           <input id="batchTargetFret" type="number" min="0" max="24" value="0" class="w-11 h-8 px-1 text-center rounded-lg bg-white font-mono text-[11px] border border-black/[0.06] outline-none" />
+           <button id="btnRunBatchReplace" type="button" class="flex-1 h-8 rounded-lg bg-[#0071E3] hover:bg-[#0077ED] text-white text-[11px] font-semibold">执行</button>
+          </div>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="flex items-center gap-1.5">
+          <button id="btnEdPrevBar" type="button" class="w-9 h-8 rounded-xl bg-white border border-black/[0.08] font-bold text-[#1D1D1F]">‹</button>
+          <select id="edBarSelect" aria-label="选择编辑小节" class="flex-1 h-8 px-2.5 rounded-xl bg-white text-[12px] font-semibold text-[#1D1D1F] border border-black/[0.08] outline-none"></select>
+          <button id="btnEdNextBar" type="button" class="w-9 h-8 rounded-xl bg-white border border-black/[0.08] font-bold text-[#1D1D1F]">›</button>
+         </div>
+         <div class="flex items-center gap-1.5">
+          <input id="edBarChordInput" type="text" placeholder="本小节和弦名 (如 Amaj7 / C#m7)" class="flex-1 h-8 px-2.5 rounded-xl bg-white text-[12px] border border-black/[0.08] outline-none" />
+          <button id="btnAddMeasureAfter" type="button" class="px-2.5 h-8 rounded-xl bg-white border border-black/[0.08] text-[11px] font-semibold text-[#0071E3] shrink-0">＋加小节</button>
+          <button id="btnDeleteMeasure" type="button" class="px-2.5 h-8 rounded-xl bg-rose-500/10 text-[11px] font-semibold text-rose-600 shrink-0">删小节</button>
+         </div>
+         <div>
+          <div class="flex items-center justify-between text-[11px] text-[#6E6E73] mb-1">
+           <span id="edMeasureBeatSum">小节内事件流（点击选中修改）</span>
+           <div class="flex items-center gap-1">
+            <button id="btnEdInsertNote" type="button" class="px-2 py-0.5 rounded-md bg-[#0071E3] text-white font-semibold text-[10.5px]">＋插音符</button>
+            <button id="btnEdInsertRest" type="button" class="px-2 py-0.5 rounded-md bg-white border border-black/10 text-[#1D1D1F] font-semibold text-[10.5px]">＋插休止符</button>
+           </div>
+          </div>
+          <div id="edEventChipsRow" class="flex flex-wrap gap-1.5 pt-0.5"></div>
+         </div>
+        </div>
+        <div id="edActiveEventCard" class="p-3 rounded-2xl bg-white border border-black/[0.08] space-y-3 shadow-sm">
+         <div class="flex items-center justify-between gap-2">
+          <span id="edActiveEventTitle" class="text-[12.5px] font-bold text-[#1D1D1F]">第 1 小节 · 第 1 拍事件</span>
+          <div class="flex items-center gap-1">
+           <button id="btnEdToggleRest" type="button" class="px-2.5 py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-semibold text-[#1D1D1F]">𝄽 转为休止符</button>
+           <button id="btnEdDeleteEvent" type="button" class="px-2.5 py-1 rounded-lg bg-rose-500/10 text-[11px] font-semibold text-rose-600">删除</button>
+          </div>
+         </div>
+         <div id="edStringMatrixWrap" class="space-y-2.5">
+          <div class="p-2.5 rounded-xl bg-[#F5F5F7] border border-black/[0.06] space-y-2">
+           <div class="flex flex-wrap items-center justify-between gap-1">
+            <span id="edSimulCountBadge" class="text-[11px] font-bold text-[#1D1D1F]">同拍同时发音列表（共 1 音 · 可逐个精准修改）</span>
+            <button id="btnEdAddSimultaneousNote" type="button" class="px-2 py-0.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold shadow-sm">＋ 同拍叠加新音</button>
+           </div>
+           <div id="edSimultaneousNotesList" class="space-y-1.5"></div>
+           <div class="pt-1 border-t border-black/[0.06] flex flex-wrap items-center gap-1 text-[10px]">
+            <span class="text-[#6E6E73] shrink-0">快捷叠入和弦多音:</span>
+            <button type="button" data-edchordpreset="C" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">C</button>
+            <button type="button" data-edchordpreset="G" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">G</button>
+            <button type="button" data-edchordpreset="Am" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">Am</button>
+            <button type="button" data-edchordpreset="Em" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">Em</button>
+            <button type="button" data-edchordpreset="F" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">F</button>
+            <button type="button" data-edchordpreset="Dm" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">Dm</button>
+            <button type="button" data-edchordpreset="D" class="ed-chord-preset-btn px-1.5 py-0.5 rounded bg-white border border-black/[0.08] font-semibold text-[#1D1D1F]">D</button>
+           </div>
+          </div>
+          <div>
+           <div class="text-[11px] font-semibold text-[#6E6E73] mb-1">全六弦同步并排矩阵（6 条弦同时可见可填 0–24 品或点 × 闷音）</div>
+           <div id="edSixStringGrid" class="grid grid-cols-3 gap-1.5"></div>
+          </div>
+         </div>
+         <div class="space-y-1">
+          <div class="text-[11px] font-semibold text-[#6E6E73]">音符 / 休止符时值</div>
+          <div class="grid grid-cols-4 gap-1" id="edDurGrid">
+           <button type="button" data-eddur="0.25" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">16分</button>
+           <button type="button" data-eddur="0.5" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">8分</button>
+           <button type="button" data-eddur="0.75" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">附点8</button>
+           <button type="button" data-eddur="1" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">4分</button>
+           <button type="button" data-eddur="1.5" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">附点4</button>
+           <button type="button" data-eddur="2" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">2分</button>
+           <button type="button" data-eddur="3" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">附点2</button>
+           <button type="button" data-eddur="4" class="ed-dur-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">全音符</button>
+          </div>
+         </div>
+         <div id="edTechSection" class="space-y-1.5">
+          <div class="text-[11px] font-semibold text-[#6E6E73]">吉他演奏技法</div>
+          <div class="grid grid-cols-3 gap-1" id="edTechGrid">
+           <button type="button" data-tech="" class="ed-tech-btn py-1 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-medium">无技法</button>
+           <button type="button" data-tech="hammer" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">H 击弦</button>
+           <button type="button" data-tech="pull" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">P 勾弦</button>
+           <button type="button" data-tech="slide_up" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">/ 上滑音</button>
+           <button type="button" data-tech="slide_down" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">\ 下滑音</button>
+           <button type="button" data-tech="bend_full" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">↑ 全音推弦</button>
+           <button type="button" data-tech="bend_half" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">½ 半音推弦</button>
+           <button type="button" data-tech="tap" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">T 点弦</button>
+           <button type="button" data-tech="harmonic" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">◇ 泛音</button>
+           <button type="button" data-tech="strum_down" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">↓ 下扫弦</button>
+           <button type="button" data-tech="strum_up" class="ed-tech-btn py-1 rounded-lg bg-[#F5F5F7] text-[11px] font-medium">↑ 上扫弦</button>
+          </div>
+          <div class="grid grid-cols-4 gap-1 pt-1">
+           <button id="btnEdGrace" type="button" class="py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] font-medium text-[#1D1D1F]">前倚音</button>
+           <button id="btnEdVibrato" type="button" class="py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] font-medium text-[#1D1D1F]">~~~ 揉弦</button>
+           <button id="btnEdArpeggio" type="button" class="py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] font-medium text-[#1D1D1F]">↑ 琶音滚弦</button>
+           <button id="btnEdAccent" type="button" class="py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] font-medium text-[#1D1D1F]">&gt; 重音</button>
+          </div>
+         </div>
+         <div class="space-y-1">
+          <div class="text-[11px] font-semibold text-[#6E6E73]">强弱力度表情记号（含鼓谱 p 轻音小打）</div>
+          <div class="grid grid-cols-7 gap-1" id="edDynGrid">
+           <button type="button" data-dyn="" class="ed-dyn-btn py-1 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold">默认</button>
+           <button type="button" data-dyn="pp" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">pp</button>
+           <button type="button" data-dyn="p" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">p</button>
+           <button type="button" data-dyn="mp" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">mp</button>
+           <button type="button" data-dyn="mf" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">mf</button>
+           <button type="button" data-dyn="f" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">f</button>
+           <button type="button" data-dyn="ff" class="ed-dyn-btn py-1 rounded-lg bg-[#F5F5F7] text-[10.5px] italic font-serif">ff</button>
+          </div>
+         </div>
+        </div>
+       </div>
+       <div id="tabPanel-typography" class="inspector-panel hidden space-y-3">
+        <div class="p-3 rounded-2xl bg-emerald-500/[0.08] border border-emerald-600/15 text-[11px] text-emerald-900 leading-relaxed">
+         <strong>开源可商用字体保障</strong>：内置全部字体均采用 <strong>SIL Open Font License 1.1</strong> 国际开源免费商用协议。
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-3">
+         <div>
+          <label for="titleFontSelect" class="block text-[12px] font-semibold text-[#1D1D1F] mb-1">标题、和弦与表情记号开源字体</label>
+          <select id="titleFontSelect" class="w-full h-9 px-2.5 rounded-xl bg-white text-[12px] font-medium text-[#1D1D1F] border border-black/[0.08] outline-none">
+           <option value="garamond" selected>EB Garamond + 思源宋体 (古典出版级衬线 · SIL OFL)</option>
+           <option value="inter">Inter + 思源黑体 (苹果现代极简无衬线 · SIL OFL)</option>
+           <option value="grotesk">Space Grotesk + 思源黑体 (现代醒目几何 · SIL OFL)</option>
+          </select>
+         </div>
+         <div>
+          <label for="tabFontSelect" class="block text-[12px] font-semibold text-[#1D1D1F] mb-1">六线谱品格数字专属开源字体</label>
+          <select id="tabFontSelect" class="w-full h-9 px-2.5 rounded-xl bg-white text-[12px] font-medium text-[#1D1D1F] border border-black/[0.08] outline-none">
+           <option value="inter" selected>Inter SemiBold (标准清晰制谱数字 · SIL OFL)</option>
+           <option value="jetbrains">JetBrains Mono (工业等宽双位数对齐 · SIL OFL)</option>
+           <option value="garamond">EB Garamond Bold (古典雕版印刷数字 · SIL OFL)</option>
+          </select>
+         </div>
+         <div class="space-y-1">
+          <div class="flex justify-between text-[11.5px] font-medium text-[#1D1D1F]">
+           <span>六线谱品格数字字号</span>
+           <span id="tabFontSizeLabel" class="font-mono text-[#6E6E73]">13 px</span>
+          </div>
+          <input id="sliderTabFontSize" type="range" min="10" max="20" step="1" value="13" class="apple-slider" />
+         </div>
+         <div class="space-y-1">
+          <div class="flex justify-between text-[11.5px] font-medium text-[#1D1D1F]">
+           <span>谱面标题与和弦字号倍率</span>
+           <span id="titleSizeLabel" class="font-mono text-[#6E6E73]">100%</span>
+          </div>
+          <input id="sliderTitleScale" type="range" min="75" max="140" step="5" value="100" class="apple-slider" />
+         </div>
+         <div class="space-y-1.5">
+          <div class="flex justify-between text-[11.5px] font-medium text-[#1D1D1F]">
+           <span>整体谱面与立式卡无级缩放（50% – 400%）</span>
+           <span id="scoreScaleLabel" class="font-mono font-bold text-[#0071E3]">100%</span>
+          </div>
+          <input id="sliderScoreScale" type="range" min="50" max="400" step="5" value="100" class="apple-slider" />
+          <div class="grid grid-cols-4 gap-1 pt-0.5">
+           <button type="button" data-zoompreset="100" class="zoom-preset-btn py-1 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold">100%</button>
+           <button type="button" data-zoompreset="200" class="zoom-preset-btn py-1 rounded-lg bg-white border border-black/[0.06] text-[#1D1D1F] text-[10.5px] font-medium">200%</button>
+           <button type="button" data-zoompreset="300" class="zoom-preset-btn py-1 rounded-lg bg-white border border-black/[0.06] text-[#1D1D1F] text-[10.5px] font-semibold">300%</button>
+           <button type="button" data-zoompreset="350" class="zoom-preset-btn py-1 rounded-lg bg-white border border-black/[0.06] text-[#0071E3] text-[10.5px] font-bold">350%霸屏</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1 pt-1">
+           <button type="button" data-barlayout="auto" class="bar-layout-btn py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold">智能多小节</button>
+           <button type="button" data-barlayout="2bar" class="bar-layout-btn py-1.5 rounded-lg bg-white border border-black/[0.06] text-[10.5px] font-medium">每行2小节</button>
+           <button type="button" data-barlayout="1bar" class="bar-layout-btn py-1.5 rounded-lg bg-white border border-black/[0.06] text-[10.5px] font-medium">1小节100%霸屏</button>
+          </div>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">多样化导出谱面主题风格（6种预设）</div>
+         <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-theme="paper-white" class="theme-btn p-2 rounded-xl border border-[#1D1D1F] bg-white text-left text-[11.5px] font-semibold text-[#1D1D1F]">标准纯白出版纸面</button>
+          <button type="button" data-theme="warm-cream" class="theme-btn p-2 rounded-xl border border-black/[0.08] bg-[#FAF6EC] text-left text-[11.5px] font-medium text-[#2C241B]">复古暖米羊皮纸谱</button>
+          <button type="button" data-theme="midnight-gold" class="theme-btn p-2 rounded-xl border border-black/[0.08] bg-[#161822] text-left text-[11.5px] font-medium text-[#F5D98E]">暗夜黑金教学谱面</button>
+          <button type="button" data-theme="screen-black" class="theme-btn p-2 rounded-xl border border-black/[0.08] bg-white/80 text-left text-[11.5px] font-medium text-[#1D1D1F]">剪映秒叠 · 纯黑滤色</button>
+          <button type="button" data-theme="alpha-ink" class="theme-btn p-2 rounded-xl border border-black/[0.08] bg-white/80 text-left text-[11.5px] font-medium text-[#1D1D1F]">真透明 · 深空黑谱</button>
+          <button type="button" data-theme="alpha-light" class="theme-btn p-2 rounded-xl border border-black/[0.08] bg-white/80 text-left text-[11.5px] font-medium text-[#1D1D1F]">真透明 · 纯白亮谱</button>
+         </div>
+        </div>
+       </div>
+       <div id="tabPanel-tuning" class="inspector-panel hidden space-y-3">
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">特殊调弦、变调夹与五六线主从基准</div>
+         <div class="grid grid-cols-2 gap-2">
+          <div>
+           <label for="tuningPresetSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">调弦预设方案</label>
+           <select id="tuningPresetSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="standard" selected>标准调弦 E-A-D-G-B-E</option>
+            <option value="cgdgad">特殊调弦 C-G-D-G-A-D</option>
+            <option value="dropd">Drop D 调弦 D-A-D-G-B-E</option>
+            <option value="dadgad">DADGAD 凯尔特特调</option>
+            <option value="opend">Open D 开放调弦</option>
+            <option value="openg">Open G 开放调弦</option>
+            <option value="halfdown">全弦降半音 Eb标准</option>
+            <option value="ukulele">尤克里里标准 G-C-E-A (4弦)</option>
+            <option value="ukelowg">尤克里里 Low-G 调弦 (4弦)</option>
+            <option value="drum_kit">标准五线架子鼓组 (GM Percussion)</option>
+           </select>
+          </div>
+          <div>
+           <label for="capoSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">变调夹 (Capo)</label>
+           <select id="capoSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="0" selected>不夹变调夹 (Capo 0)</option>
+            <option value="1">Capo. fret 1</option>
+            <option value="2">Capo. fret 2</option>
+            <option value="3">Capo. fret 3</option>
+            <option value="4">Capo. fret 4</option>
+            <option value="5">Capo. fret 5</option>
+            <option value="6">Capo. fret 6</option>
+            <option value="7">Capo. fret 7</option>
+            <option value="8">Capo. fret 8</option>
+            <option value="9">Capo. fret 9</option>
+           </select>
+          </div>
+         </div>
+         <div id="stringTuningPills" class="grid grid-cols-6 gap-1 pt-1 text-center"></div>
+         <div class="pt-1 space-y-1">
+          <div class="text-[10.5px] text-[#6E6E73]">当五线谱与六线谱出现冲突时，全局基准依照：</div>
+          <div class="grid grid-cols-2 gap-1.5">
+           <button id="btnAuthTab6" type="button" class="py-1.5 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-semibold">依照六线谱弦品</button>
+           <button id="btnAuthStaff5" type="button" class="py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium">依照五线谱音高</button>
+          </div>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-semibold text-[#1D1D1F]">精准节拍器</span>
+          <button id="toggleMetronomeSound" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+         </div>
+         <div class="flex items-center gap-2 bg-white p-2 rounded-xl border border-black/[0.06]">
+          <button id="btnBpmMinus" type="button" class="w-8 h-8 rounded-lg bg-[#F5F5F7] font-bold">−</button>
+          <div class="flex-1 text-center">
+           <div class="text-[15px] font-bold font-mono text-[#1D1D1F]" id="bpmBigReadout">96 BPM</div>
+           <input id="sliderBpm" type="range" min="40" max="220" value="96" class="apple-slider mt-1" />
+          </div>
+          <button id="btnBpmPlus" type="button" class="w-8 h-8 rounded-lg bg-[#F5F5F7] font-bold">＋</button>
+          <button id="btnTapTempo" type="button" class="h-8 px-2.5 rounded-lg bg-[#1D1D1F] text-white text-[11px] font-medium">测速</button>
+         </div>
+         <div class="grid grid-cols-2 gap-2">
+          <select id="timeSigSelect" class="h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+           <option value="4/4">4 / 4 拍</option>
+           <option value="3/4" selected>3 / 4 拍</option>
+           <option value="2/4">2 / 4 拍</option>
+           <option value="6/8">6 / 8 拍</option>
+          </select>
+          <select id="metroToneSelect" class="h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+           <option value="wood" selected>清脆原木木鱼</option>
+           <option value="digital">录音棚电子拍</option>
+          </select>
+         </div>
+         <div class="flex items-center justify-between pt-1">
+          <span class="text-[11.5px] text-[#1D1D1F]">同步显示底部六弦动态指板</span>
+          <button id="toggleFretboard" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+         </div>
+         <div class="flex items-center justify-between">
+          <span class="text-[11.5px] text-[#1D1D1F]">显示和弦、变调夹与技法表情记号</span>
+          <button id="toggleAnnotations" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+         </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">试听音色切换与 Swing 律动</div>
+         <div class="grid grid-cols-2 gap-2">
+          <div>
+           <label for="guitarTimbreSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">合成器试听音色</label>
+           <select id="guitarTimbreSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="acoustic" selected>原声木吉他 (指弹清亮)</option>
+            <option value="nylon">古典尼龙弦 (温暖圆润)</option>
+            <option value="ukulele">尤克里里尼龙弦 (轻快清脆)</option>
+            <option value="electric">清音电吉他 (Neo-Soul)</option>
+            <option value="jazz">爵士空心琴 (醇厚箱琴)</option>
+            <option value="bell">教学八音盒 (扒谱辨音)</option>
+           </select>
+          </div>
+          <div>
+           <label for="swingGrooveSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">Swing 摇摆律动感</label>
+           <select id="swingGrooveSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="0" selected>直拍 Straight (50%)</option>
+            <option value="0.16">轻摇摆 Groove (58%)</option>
+            <option value="0.33">爵士三连音 Swing (67%)</option>
+           </select>
+          </div>
+         </div>
+        </div>
+       </div>
+       <div id="tabPanel-export" class="inspector-panel hidden space-y-3">
+        <div class="p-3 rounded-2xl bg-emerald-500/[0.08] border border-emerald-600/20 text-[11px] text-[#1D1D1F] leading-relaxed">
+         <strong>全平台防崩双模导出</strong>：内置硬件编码队列背压限流与单画布复用，手机端与桌面端长曲谱稳态直出。
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2">
+         <div class="text-[12px] font-semibold text-[#1D1D1F]">第一步：选择导出画面来源</div>
+         <div class="grid grid-cols-1 gap-1.5" id="exportModeSourceGroup">
+          <button type="button" data-expsrc="engraved" class="exp-src-btn p-2.5 rounded-xl border border-[#0071E3] bg-white text-left shadow-sm">
+           <div class="flex items-center justify-between">
+            <span class="text-[12px] font-bold text-[#0071E3]">方式一：高清自定义重构谱面导出（含手动精修与技法）</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] font-semibold">推荐</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5">按识别与手动修改结果生成矢量级高清动态谱，支持6种配色、透明通道与商用字体</div>
+          </button>
+          <button type="button" data-expsrc="rawslice" class="exp-src-btn p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left">
+           <div class="flex items-center justify-between">
+            <span class="text-[12px] font-semibold text-[#1D1D1F]">方式二：在原谱图片上叠加同步滑动指针导出</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-black/[0.05] text-[#6E6E73]">100%还原原图</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5">直接在您上传的原谱图像上渲染发光跟拍指针与小节高亮框（支持单行放大跟走）</div>
+          </button>
+          <button type="button" data-expsrc="standing_fx" class="exp-src-btn p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left">
+           <div class="flex items-center justify-between">
+            <span class="text-[12px] font-semibold text-[#1D1D1F]">方式三：立式和弦把位特效谱导出（支持透明底叠视频）</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-[#0071E3]/10 text-[#0071E3] font-semibold">凝结/碎裂</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5">导出竖立把位底印与粒子光效，配 WebM Alpha 或黑底滤色可直接透明叠进实拍视频</div>
+          </button>
+          <button type="button" data-expsrc="raw_alpha_white" class="exp-src-btn p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left">
+           <div class="flex items-center justify-between">
+            <span class="text-[12px] font-semibold text-[#1D1D1F]">方式四：JPG / 超清PDF 原谱智能抠底透明导出</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 font-semibold">原谱透明化</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5">自动剥离原谱白底与浅灰水印（PDF保持矢量超高清），直接生成透明曲谱流</div>
+          </button>
+          <button type="button" data-expsrc="dualsplit" class="exp-src-btn p-2 rounded-xl border border-black/[0.08] bg-white/80 text-left">
+           <div class="text-[11.5px] font-semibold text-[#1D1D1F]">方式五：上下单行 1:1 同框对照导出（教学对比神档）</div>
+          </button>
+         </div>
+        </div>
+        <div class="space-y-1.5">
+         <div class="text-[12px] font-semibold text-[#1D1D1F] px-0.5">第二步：选择封装格式</div>
+         <button type="button" data-export="mp4-h264" class="export-preset-btn w-full p-2.5 rounded-xl border border-[#1D1D1F] bg-[#1D1D1F]/[0.03] text-left">
+          <div class="flex items-center justify-between">
+           <span class="text-[12px] font-semibold text-[#1D1D1F]">全平台标准高清 MP4 (iPhone / 电脑 / 剪映通吃)</span>
+           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700">硬件防崩限流</span>
+          </div>
+          <div class="text-[10.5px] text-[#6E6E73] mt-0.5">支持白底、羊皮纸、原图指针直出，或纯黑底进剪映点“滤色”秒变透明</div>
+         </button>
+         <button type="button" data-export="webm-alpha" class="export-preset-btn w-full p-2.5 rounded-xl border border-black/[0.08] bg-white text-left">
+          <div class="flex items-center justify-between">
+           <span class="text-[12px] font-semibold text-[#1D1D1F]">真透明通道视频 (.WebM VP9 Alpha)</span>
+           <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/[0.05] text-[#6E6E73]">RGBA 透明</span>
+          </div>
+          <div class="text-[10.5px] text-[#6E6E73] mt-0.5">WebCodecs 编码真透明底，适合桌面端 PR / 达芬奇 / 电脑剪映直接叠轨</div>
+         </button>
+         <button type="button" data-export="png-sheet" class="export-preset-btn w-full p-2.5 rounded-xl border border-black/[0.08] bg-white text-left">
+          <div class="flex items-center justify-between">
+           <span class="text-[12px] font-semibold text-[#1D1D1F]">导出高清标准出版曲谱图 (.PNG)</span>
+           <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-black/[0.05] text-[#6E6E73]">印刷级无损</span>
+          </div>
+          <div class="text-[10.5px] text-[#6E6E73] mt-0.5">一键保存当前自定义字体与技法的超清曲谱图片</div>
+         </button>
+        </div>
+        <div class="p-3 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+         <div class="grid grid-cols-2 gap-2">
+          <div>
+           <label for="exportResSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">导出分辨率</label>
+           <select id="exportResSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[12px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="720">720p 手机极速防崩</option>
+            <option value="1080" selected>1080p 标准全高清</option>
+            <option value="1440">2K 桌面超清</option>
+           </select>
+          </div>
+          <div>
+           <label for="exportFpsSelect" class="block text-[10.5px] text-[#6E6E73] mb-1">导出帧率</label>
+           <select id="exportFpsSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[12px] font-medium text-[#1D1D1F] border border-black/[0.06] outline-none">
+            <option value="60">60 FPS 丝滑</option>
+            <option value="30" selected>30 FPS 稳态省内存</option>
+           </select>
+          </div>
+         </div>
+         <div class="flex items-center justify-between pt-1">
+          <span class="text-[11.5px] text-[#1D1D1F]">片头附带 1 小节预备拍倒数</span>
+          <button id="toggleCountIn" type="button" role="switch" aria-checked="false" class="apple-switch"></button>
+         </div>
+        </div>
+        <div class="flex items-center gap-2">
+         <button id="btnRunExport" type="button" class="flex-1 h-11 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-semibold flex items-center justify-center gap-2 shadow-sm apple-transition">
+          <span id="exportBtnText">立即按精确 BPM 导出视频</span>
+         </button>
+         <button id="btnCancelExport" type="button" class="hidden h-11 px-3.5 rounded-xl bg-rose-500/15 text-rose-600 text-[12px] font-semibold">取消</button>
+        </div>
+        <button id="btnShareLastExport" type="button" class="hidden w-full h-10 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold items-center justify-center gap-1.5 shadow-sm">
+         <span>调用手机系统菜单保存 / 分享刚导出的视频</span>
+        </button>
+        <div id="exportProgressBox" class="hidden p-3 rounded-xl bg-[#F5F5F7] space-y-1.5">
+         <div class="flex justify-between text-[11.5px] font-medium text-[#1D1D1F]">
+          <span id="exportStatusText">正在稳态编码...</span>
+          <span id="exportPercentText" class="font-mono font-bold text-[#0071E3]">0%</span>
+         </div>
+         <div class="w-full h-2 rounded-full bg-black/[0.08] overflow-hidden">
+          <div id="exportProgressBar" class="h-full bg-[#0071E3] w-0 transition-all duration-75"></div>
+         </div>
+        </div>
+       </div>
+      </div>
+     </aside>
+     <section id="videoOverlayStudioView" class="osf-video-workspace hidden">
+      <div class="osf-vid-stage-col">
+       <div class="osf-region-topbar z-10">
+        <div class="flex items-center gap-1.5 min-w-0 shrink bg-white/92 px-2 py-0.5 rounded-full border border-black/[0.07] shadow-sm">
+         <span id="vidEngineDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+         <span id="vidEngineStatusText" class="text-[10.5px] font-medium text-[#1D1D1F] truncate max-w-[140px] sm:max-w-[260px] xl:max-w-[360px]">本地 WebGL2 超采合成就绪</span>
+        </div>
+        <div class="osf-pill-scroller">
+         <div class="inline-flex items-center bg-white p-0.5 rounded-full border border-black/[0.08] shadow-sm">
+          <button type="button" data-vidkind="ribbon" class="vid-kind-btn h-6 px-2 rounded-full bg-[#1D1D1F] text-white text-[10.5px] font-semibold apple-transition">AI横卷谱</button>
+          <button type="button" data-vidkind="standing" class="vid-kind-btn h-6 px-2 rounded-full text-[#1D1D1F] text-[10.5px] font-medium apple-transition">立式特效牌</button>
+          <button type="button" data-vidkind="orig_alpha" class="vid-kind-btn h-6 px-2 rounded-full text-[#1D1D1F] text-[10.5px] font-medium apple-transition">原谱PDF/JPG抠透</button>
+         </div>
+         <div class="inline-flex items-center bg-white p-0.5 rounded-full border border-black/[0.08] shadow-sm">
+          <button type="button" data-vidaspect="sync_stage" class="vid-aspect-btn h-6 px-2 rounded-full bg-[#0071E3] text-white text-[10px] font-semibold apple-transition" title="同步主舞台左下角/顶栏所选画幅比例">随主画幅</button>
+          <button type="button" data-vidaspect="9:16" class="vid-aspect-btn h-6 px-1.5 rounded-full text-[#1D1D1F] text-[10px] font-mono font-medium apple-transition">9:16竖</button>
+          <button type="button" data-vidaspect="3:4" class="vid-aspect-btn h-6 px-1.5 rounded-full text-[#1D1D1F] text-[10px] font-mono font-medium apple-transition">3:4竖</button>
+          <button type="button" data-vidaspect="16:9" class="vid-aspect-btn h-6 px-1.5 rounded-full text-[#1D1D1F] text-[10px] font-mono font-medium apple-transition">16:9</button>
+          <button type="button" data-vidaspect="4:3" class="vid-aspect-btn h-6 px-1.5 rounded-full text-[#1D1D1F] text-[10px] font-mono font-medium apple-transition">4:3</button>
+         </div>
+         <button id="btnPickLocalVideo" type="button" class="h-6 sm:h-7 px-2.5 rounded-full bg-[#1D1D1F] hover:bg-black/80 text-white text-[10.5px] font-semibold flex items-center gap-1 shadow-sm">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+           <polygon points="23 7 16 12 23 17 23 7"></polygon>
+           <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span>导入实拍视频</span>
+         </button>
+         <button id="btnGen4KDemoClip" type="button" class="h-6 sm:h-7 px-2 rounded-full bg-white border border-black/[0.08] hover:bg-black/[0.03] text-[#1D1D1F] text-[10.5px] font-medium shadow-sm">
+          生成 4K 测试画面
+         </button>
+         <button id="btnToggleVidAdvancedMob" type="button" class="h-6 sm:h-7 px-2.5 rounded-full bg-[#0071E3]/12 hover:bg-[#0071E3]/20 border border-[#0071E3]/25 text-[#0071E3] text-[10.5px] font-semibold flex items-center gap-1">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line></svg>
+          <span>展开画质与样式设置</span>
+         </button>
+         <input id="fileInputLocalVideo" type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="hidden" />
+        </div>
+       </div>
+       <div id="vidPreviewOuter" class="osf-region-stage">
+        <div id="vidStageFrame" class="relative rounded-2xl overflow-hidden apple-shadow-lg border border-black/15 bg-[#111216] flex items-center justify-center max-w-full max-h-full" style="width: 640px; height: 360px;">
+         <canvas id="videoCompositeCanvas" width="1280" height="720" style="width: 100%; height: 100%; display: block;" class="cursor-move touch-none"></canvas>
+         <div id="vidWinDragHandle" class="osf-win-drag-bar" style="top:6px;z-index:28;" title="按住可上下左右自由拖动整个视频窗口位置（二级菜单展开时横屏画面亦会自动上移避让）">
+          <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"/></svg><span>拖移视频窗</span>
+          <button id="btnResetVidWinPan" type="button" class="hidden px-1.5 py-0.2 rounded-full bg-[#0071E3] text-white text-[9.5px]">归位</button>
+         </div>
+         <div style="position:absolute;top:30px;left:10px;right:10px;pointer-events:none;display:flex;align-items:center;z-index:5;">
+          <span id="vidResTag" style="background:rgba(15,16,22,0.58);color:#FFFFFF;font-size:9.5px;padding:2px 9px;border-radius:999px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">拖顶部「拖移视频窗」移画面 · 拖内部蓝框调叠谱位置与长宽</span>
+         </div>
+        </div>
+       </div>
+       <div class="osf-region-dock clean-scroll z-10">
+        <div id="vidTransportCard" class="w-full apple-glass apple-shadow rounded-2xl px-2.5 py-1.5 flex flex-col gap-1 border min-w-0">
+         <div class="flex items-center gap-1.5 min-w-0">
+          <button id="btnVidPlayPause" type="button" class="w-8 h-8 rounded-full bg-[#1D1D1F] text-white flex items-center justify-center shrink-0 shadow-sm">
+           <svg id="vidIconPlay" class="w-3.5 h-3.5 ml-0.5" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+           <svg id="vidIconPause" class="w-3.5 h-3.5 hidden" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+          </button>
+          <span id="vidCurTimeLabel" class="font-mono text-[10.5px] font-semibold text-[#1D1D1F] w-10 text-right shrink-0">00.0s</span>
+          <input id="vidTimelineSlider" type="range" min="0" max="1000" value="0" class="apple-slider flex-1 min-w-0" aria-label="实拍视频时间轴" />
+          <span id="vidDurTimeLabel" class="font-mono text-[10.5px] font-semibold text-[#0071E3] w-11 shrink-0">15.0s</span>
+          <button id="btnQuickExportCompInline" type="button" class="h-7 px-2.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] text-white text-[10.5px] font-semibold shrink-0 shadow-sm">导出成片</button>
+         </div>
+         <div class="osf-wrap-toolbar pt-1 border-t border-black/[0.05] text-[10px]">
+          <div class="flex flex-wrap items-center gap-1">
+           <span class="font-semibold text-[#6E6E73]">时长:</span>
+           <button id="btnSetTrimIn" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-medium text-[#1D1D1F]">设入点 <span id="trimInReadout" class="font-mono text-[#0071E3]">0.0s</span></button>
+           <button id="btnSetTrimOut" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-medium text-[#1D1D1F]">设出点 <span id="trimOutReadout" class="font-mono text-[#0071E3]">末尾</span></button>
+           <button id="btnSyncFullScoreDur" type="button" class="h-6 px-1.5 rounded-lg bg-[#0071E3]/10 text-[#0071E3] font-semibold" title="一键同步当前曲谱完整演奏总时长">整曲全长</button>
+           <button id="btnResetTrim" type="button" class="h-6 px-1.5 rounded-lg text-[#6E6E73] hover:text-[#1D1D1F]">重置</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1">
+           <span class="font-semibold text-[#6E6E73]">对拍:</span>
+           <button id="btnVidBpmMinus1" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-mono font-bold text-[#1D1D1F]">-1</button>
+           <button id="btnVidBpmMinusHalf" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-mono text-[#1D1D1F]">-0.5</button>
+           <span id="vidBpmReadout" class="px-1 font-mono font-bold text-[#0071E3] text-[11px]">96 BPM</span>
+           <button id="btnVidBpmPlusHalf" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-mono text-[#1D1D1F]">+0.5</button>
+           <button id="btnVidBpmPlus1" type="button" class="h-6 px-1.5 rounded-lg bg-white border border-black/[0.08] font-mono font-bold text-[#1D1D1F]">+1</button>
+           <button id="btnSyncBeat1Now" type="button" class="h-6 px-2 rounded-lg bg-[#0071E3] text-white font-semibold" title="将当前视频时刻设为曲谱第1小节第1拍起点">定第1拍</button>
+          </div>
+         </div>
+        </div>
+       </div>
+      </div>
+      <aside id="vidInspectorAside" class="osf-inspector-drawer hidden">
+       <div class="osf-sheet-grabber w-full pt-1.5 pb-0.5 flex items-center justify-center cursor-ns-resize shrink-0 touch-none" title="上下拖动可自由调节悬浮窗高度">
+        <span class="w-9 h-1 rounded-full bg-black/20"></span>
+       </div>
+       <div class="flex items-center justify-between px-3 py-1.5 border-b border-black/[0.06] shrink-0 gap-1.5">
+        <span class="text-[11.5px] font-bold text-[#1D1D1F] truncate">叠谱样式 · 单行裁切 · 4K超采</span>
+        <div class="flex items-center gap-1 shrink-0">
+         <button type="button" data-targetdrawer="vidInspectorAside" class="btn-toggle-drawer-sheer h-6 px-2 rounded-full bg-white/80 border border-black/[0.08] text-[10px] font-semibold text-[#0071E3]" title="切换高透视模式，边调边透看底下视频与谱框">透视</button>
+         <button type="button" data-targetdrawer="vidInspectorAside" class="btn-toggle-drawer-min h-6 px-2 rounded-full bg-white/80 border border-black/[0.08] text-[10px] font-semibold text-[#1D1D1F]" title="折叠成悬浮小横条，瞬间露出全屏视频">折小条</button>
+         <button id="btnCloseVidDrawer" type="button" class="h-6 px-2 rounded-full bg-[#1D1D1F]/90 text-white text-[10.5px] font-semibold">收起 ×</button>
+        </div>
+       </div>
+       <div id="vidAdvancedSecondaryWrap" class="osf-drawer-body flex-1 overflow-y-auto clean-scroll p-3 space-y-3 min-w-0">
+        <div class="studio-subcard p-3 space-y-2">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">一、成片画幅比例与整曲时长同步</span>
+          <span id="vidFullScoreDurBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] font-semibold">整曲自动同步</span>
+         </div>
+         <div class="grid grid-cols-3 gap-1">
+          <button type="button" data-vidaspect="sync_stage" class="vid-aspect-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">随主舞台比例</button>
+          <button type="button" data-vidaspect="9:16" class="vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">9:16 竖屏</button>
+          <button type="button" data-vidaspect="3:4" class="vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">3:4 竖屏</button>
+          <button type="button" data-vidaspect="16:9" class="vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">16:9 横屏</button>
+          <button type="button" data-vidaspect="4:3" class="vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">4:3 经典</button>
+          <button type="button" data-vidaspect="native_vid" class="vid-aspect-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">原视频比例</button>
+         </div>
+         <div class="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06] text-[11px]">
+          <span class="text-[#1D1D1F] font-medium">导出/预览总时长(秒)</span>
+          <div class="flex items-center gap-1">
+           <input id="vidCustomDurInput" type="number" min="2" max="900" step="0.5" value="15.0" class="w-16 h-7 px-1.5 rounded-lg bg-[#F5F5F7] text-center font-mono font-bold text-[#0071E3] border border-black/[0.08] outline-none" />
+           <button id="btnApplyCustomDur" type="button" class="h-7 px-2 rounded-lg bg-[#1D1D1F] text-white text-[10.5px] font-semibold">设定</button>
+          </div>
+         </div>
+         <div class="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+          <span class="text-[#1D1D1F] font-medium">实拍视频短于曲谱时无缝循环铺满整曲</span>
+          <button id="toggleVidLoopBg" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+         </div>
+        </div>
+        <div class="studio-subcard p-3 space-y-2">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">二、叠谱显示内容开关（按需保留或隐藏）</span>
+          <span class="text-[10px] text-[#6E6E73]">点亮即显示</span>
+         </div>
+         <div class="grid grid-cols-3 gap-1.5 text-[10.5px]">
+          <button type="button" data-ovflag="songTitle" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] text-[#6E6E73] font-medium">歌名标题:关</button>
+          <button type="button" data-ovflag="barNum" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-[#0071E3] text-white font-semibold shadow-sm">第几小节:开</button>
+          <button type="button" data-ovflag="tempoTime" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] text-[#6E6E73] font-medium">速度拍号:关</button>
+          <button type="button" data-ovflag="chordName" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-[#0071E3] text-white font-semibold shadow-sm">和弦指型:开</button>
+          <button type="button" data-ovflag="lyricsFingering" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-[#0071E3] text-white font-semibold shadow-sm">歌词指法:开</button>
+          <button type="button" data-ovflag="playhead" class="vid-ovflag-btn py-1.5 px-2 rounded-xl bg-[#0071E3] text-white font-semibold shadow-sm">跟拍指针:开</button>
+         </div>
+        </div>
+        <div class="studio-subcard p-3 space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">三、颜色自定义与透明度调节</span>
+          <span class="text-[10px] text-[#0071E3] font-semibold">原谱抠透亦支持换色</span>
+         </div>
+         <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-ovstyle="frosted-light" class="vid-ovstyle-btn py-1.5 rounded-xl bg-[#0071E3] text-white text-[11px] font-semibold">白底磨砂条</button>
+          <button type="button" data-ovstyle="pure-white" class="vid-ovstyle-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium">全透明白谱</button>
+          <button type="button" data-ovstyle="frosted-dark" class="vid-ovstyle-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium">暗夜半透条</button>
+         </div>
+         <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+          <span class="font-medium text-[#1D1D1F] shrink-0">谱面音符色</span>
+          <div class="flex items-center gap-1.5">
+           <button type="button" data-inkhex="#FFFFFF" class="vid-ink-swatch w-5 h-5 rounded-full border border-black/25 bg-[#FFFFFF]" title="纯白谱面"></button>
+           <button type="button" data-inkhex="#1D1D1F" class="vid-ink-swatch w-5 h-5 rounded-full border border-black/20 bg-[#1D1D1F]" title="深黑墨色"></button>
+           <button type="button" data-inkhex="#FBBF24" class="vid-ink-swatch w-5 h-5 rounded-full border border-black/15 bg-[#FBBF24]" title="暖金亮谱"></button>
+           <button type="button" data-inkhex="#38BDF8" class="vid-ink-swatch w-5 h-5 rounded-full border border-black/15 bg-[#38BDF8]" title="冰川亮青"></button>
+           <button type="button" data-inkhex="#34D399" class="vid-ink-swatch w-5 h-5 rounded-full border border-black/15 bg-[#34D399]" title="荧光翠绿"></button>
+           <input id="pickerVidInkColor" type="color" value="#1D1D1F" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="自选任意谱面颜色" />
+          </div>
+         </div>
+         <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+          <span class="font-medium text-[#1D1D1F] shrink-0">跟拍高亮色</span>
+          <div class="flex items-center gap-1.5">
+           <button type="button" data-acchex="#0071E3" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#0071E3]" title="经典科技蓝"></button>
+           <button type="button" data-acchex="#38BDF8" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#38BDF8]" title="霓虹天青"></button>
+           <button type="button" data-acchex="#F59E0B" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#F59E0B]" title="琥珀流金"></button>
+           <button type="button" data-acchex="#F43F5E" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#F43F5E]" title="珊瑚绯红"></button>
+           <button type="button" data-acchex="#A855F7" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#A855F7]" title="极光幻紫"></button>
+           <input id="pickerVidAccentColor" type="color" value="#0071E3" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="自选跟拍高亮颜色" />
+          </div>
+         </div>
+         <div class="grid grid-cols-2 gap-3 pt-0.5">
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>谱面音符透明度</span>
+            <span id="vidScoreOpacityLabel" class="font-mono text-[#1D1D1F]">100%</span>
+           </div>
+           <input id="sliderVidScoreOpacity" type="range" min="15" max="100" value="100" class="apple-slider" />
+          </div>
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>底衬背景透明度</span>
+            <span id="vidOvAlphaLabel" class="font-mono text-[#1D1D1F]">88%</span>
+           </div>
+           <input id="sliderVidOvAlpha" type="range" min="0" max="100" value="88" class="apple-slider" />
+          </div>
+         </div>
+        </div>
+        <div class="studio-subcard p-3 space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">四、横向长度、上下高度与位置（长宽独立解耦）</span>
+          <span class="text-[10px] text-[#6E6E73]">支持拖边缘改长宽</span>
+         </div>
+         <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-ovpos="bottom" class="vid-ovpos-btn py-1.5 rounded-xl bg-[#1D1D1F] text-white text-[11px] font-semibold">底部黄金条</button>
+          <button type="button" data-ovpos="top" class="vid-ovpos-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium">顶部悬浮条</button>
+          <button type="button" data-ovpos="pip" class="vid-ovpos-btn py-1.5 rounded-xl bg-white border border-black/[0.08] text-[#1D1D1F] text-[11px] font-medium">右下画中画</button>
+         </div>
+         <div class="grid grid-cols-2 gap-3">
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>横向长度占比</span>
+            <span id="vidWidthPctLabel" class="font-mono font-semibold text-[#0071E3]">94%</span>
+           </div>
+           <input id="sliderVidWidthPct" type="range" min="25" max="100" value="94" class="apple-slider" />
+          </div>
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>上下高度占比</span>
+            <span id="vidHeightPctLabel" class="font-mono font-semibold text-[#0071E3]">26%</span>
+           </div>
+           <input id="sliderVidHeightPct" type="range" min="10" max="85" value="26" class="apple-slider" />
+          </div>
+         </div>
+         <div>
+          <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+           <span>谱内音符字号缩放倍率（不改变外框长宽）</span>
+           <span id="vidOvScaleLabel" class="font-mono font-semibold text-[#1D1D1F]">115%</span>
+          </div>
+          <input id="sliderVidOvScale" type="range" min="50" max="350" value="115" class="apple-slider" />
+         </div>
+         <div class="grid grid-cols-2 gap-3">
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>左右位置（左↔右）</span>
+            <span id="vidHorizPosLabel" class="font-mono text-[#1D1D1F]">居中 50%</span>
+           </div>
+           <input id="sliderVidHorizPos" type="range" min="5" max="95" value="50" class="apple-slider" />
+          </div>
+          <div>
+           <div class="flex justify-between text-[10.5px] text-[#6E6E73] mb-1">
+            <span>上下位置（顶↕底）</span>
+            <span id="vidVertPosLabel" class="font-mono text-[#1D1D1F]">靠下 80%</span>
+           </div>
+           <input id="sliderVidVertPos" type="range" min="6" max="94" value="80" class="apple-slider" />
+          </div>
+         </div>
+        </div>
+        <div class="studio-subcard p-3 space-y-2">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">五、按识别谱行单行精准裁切与行内微调</span>
+          <span class="text-[10px] text-emerald-700 font-semibold">自动去标题与邻行</span>
+         </div>
+         <div class="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+          <span class="text-[#1D1D1F] font-medium">仅裁切当前演奏单行（屏蔽歌名与上下邻行）</span>
+          <button id="toggleOrigSingleRowIsolate" type="button" role="switch" aria-checked="true" class="apple-switch active"></button>
+         </div>
+         <div class="flex items-center justify-between gap-2 text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
+          <span class="text-[#1D1D1F] font-medium shrink-0">定位预览谱行</span>
+          <select id="selectVidLockRow" class="h-7 px-2 rounded-lg bg-[#F5F5F7] text-[#1D1D1F] font-medium outline-none">
+           <option value="-1" selected>自动跟拍切换各行</option>
+           <option value="0">手动锁定第 1 行微调</option>
+           <option value="1">手动锁定第 2 行微调</option>
+           <option value="2">手动锁定第 3 行微调</option>
+           <option value="3">手动锁定第 4 行微调</option>
+           <option value="4">手动锁定第 5 行微调</option>
+          </select>
+         </div>
+         <div class="grid grid-cols-3 gap-2 text-[10px]">
+          <div>
+           <div class="flex justify-between text-[#6E6E73] mb-0.5"><span>行上沿扩展</span><span id="lblVidRowTop" class="font-mono text-[#1D1D1F]">+3</span></div>
+           <input id="sliderVidRowTop" type="range" min="-10" max="20" step="1" value="3" class="apple-slider" />
+          </div>
+          <div>
+           <div class="flex justify-between text-[#6E6E73] mb-0.5"><span>行下沿扩展</span><span id="lblVidRowBot" class="font-mono text-[#1D1D1F]">+3</span></div>
+           <input id="sliderVidRowBot" type="range" min="-10" max="22" step="1" value="3" class="apple-slider" />
+          </div>
+          <div>
+           <div class="flex justify-between text-[#6E6E73] mb-0.5"><span>整行上下移</span><span id="lblVidRowShift" class="font-mono text-[#1D1D1F]">0</span></div>
+           <input id="sliderVidRowShift" type="range" min="-15" max="15" step="1" value="0" class="apple-slider" />
+          </div>
+         </div>
+        </div>
+        <details class="studio-subcard p-3 group text-[11px]">
+         <summary class="cursor-pointer font-bold text-[12px] text-[#1D1D1F] flex items-center justify-between select-none list-none">
+          <span>六、钢琴瀑布流方向（上引 / 下引）与立式细项</span>
+          <span class="text-[10px] text-[#0071E3] font-semibold">展开设置 ▾</span>
+         </summary>
+         <div class="pt-2.5 mt-2 border-t border-black/[0.06] space-y-2">
+          <div class="grid grid-cols-2 gap-1.5">
+           <button type="button" data-pflow="down" class="piano-flow-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">下引落键（琴键在下）</button>
+           <button type="button" data-pflow="up" class="piano-flow-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">上引浮升（琴键在上）</button>
+          </div>
+          <div class="text-[10px] text-[#6E6E73] leading-relaxed">
+           切换「立式特效牌」且形态为「钢琴瀑布」时生效：实拍俯拍手部在画面下方时，选「上引浮升」可将虚拟琴键置于上方、光块向上触键，不遮挡真实手指。
+          </div>
+         </div>
+        </details>
+        <div class="studio-subcard p-3 space-y-2.5">
+         <div class="flex items-center justify-between">
+          <span class="text-[12px] font-bold text-[#1D1D1F]">七、4K 视频超采与色深抖动引擎</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] font-semibold">WebGL2 GPU</span>
+         </div>
+         <div class="space-y-1.5" id="supersampleAlgoGroup">
+          <button type="button" data-ssalgo="lanczos_std" class="ss-algo-btn w-full p-2.5 rounded-xl border border-[#0071E3] bg-white text-left shadow-sm">
+           <div class="flex items-center justify-between">
+            <span class="text-[11.5px] font-bold text-[#0071E3]">FFmpeg scale=lanczos 标准超采（默认推荐）</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-700 font-semibold">低耗极速</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5 leading-snug">双通道 3-Lobe Sinc 卷积将 4K 原片超采至 1080p/2K，消除实拍琴弦锯齿与品丝摩尔纹。</div>
+          </button>
+          <button type="button" data-ssalgo="zscale_dither" class="ss-algo-btn w-full p-2.5 rounded-xl border border-black/[0.08] bg-white/80 text-left">
+           <div class="flex items-center justify-between">
+            <span class="text-[11.5px] font-semibold text-[#1D1D1F]">zscale 线性光 Lanczos + 精细色深抖动</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-800 font-semibold">大师高画质</span>
+           </div>
+           <div class="text-[10.5px] text-[#6E6E73] mt-0.5 leading-snug">启用 16-bit 浮点线性光还原高光，并注入 TPDF 误差抖动消除暗部色带断层。</div>
+          </button>
+          <button type="button" data-ssalgo="bypass" class="ss-algo-btn w-full p-2 rounded-xl border border-black/[0.08] bg-white/70 text-left">
+           <div class="text-[11px] font-medium text-[#1D1D1F]">不开启超采（原生双线性快速直出）</div>
+          </button>
+         </div>
+         <div class="grid grid-cols-2 gap-2 pt-1">
+          <div>
+           <label for="vidOutResSelect" class="block text-[10px] text-[#6E6E73] mb-1">成片输出分辨率</label>
+           <select id="vidOutResSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.08] outline-none">
+            <option value="1080" selected>1080p 超采黄金档</option>
+            <option value="1440">2K 超清 (2560×1440)</option>
+            <option value="720">720p 手机极速预览</option>
+           </select>
+          </div>
+          <div>
+           <label for="vidSuperTimingSelect" class="block text-[10px] text-[#6E6E73] mb-1">超采介入时机</label>
+           <select id="vidSuperTimingSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.08] outline-none">
+            <option value="export_only" selected>仅导出成片时超采</option>
+            <option value="realtime">预览与导出全程超采</option>
+           </select>
+          </div>
+         </div>
+        </div>
+        <div class="space-y-2 pt-0.5">
+         <div class="flex items-center gap-2">
+          <button id="btnExportCompositeVideo" type="button" class="flex-1 h-11 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] text-white text-[13px] font-semibold flex items-center justify-center gap-2 shadow-sm apple-transition">
+           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+           </svg>
+           <span id="btnExportCompText">一键超采合成并导出叠谱视频</span>
+          </button>
+          <button id="btnCancelCompExport" type="button" class="hidden h-11 px-3.5 rounded-xl bg-rose-500/15 text-rose-600 text-[12px] font-semibold">取消</button>
+         </div>
+         <div id="compExportProgressBox" class="hidden p-3 rounded-xl bg-[#F5F5F7] space-y-1.5 border border-black/[0.06]">
+          <div class="flex justify-between text-[11.5px] font-medium text-[#1D1D1F]">
+           <span id="compExportStatusText">正在执行 GPU 超采与曲谱叠印...</span>
+           <span id="compExportPctText" class="font-mono font-bold text-[#0071E3]">0%</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-black/[0.08] overflow-hidden">
+           <div id="compExportBarFill" class="h-full bg-[#0071E3] w-0 transition-all duration-75"></div>
+          </div>
+         </div>
+        </div>
+       </div>
+      </aside>
+     </section>
+    </main>
+    <nav id="mobileBottomNav" class="osf-mobile-bottom-nav apple-glass">
+     <button type="button" data-mobaction="ws-recognize" class="mob-v10-btn flex-1 py-1 flex flex-col items-center gap-0.5 text-[#0071E3]">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+       <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"></path>
+       <line x1="7" y1="12" x2="17" y2="12"></line>
+      </svg>
+      <span class="text-[10px] font-semibold">1.识谱校对</span>
+     </button>
+     <button type="button" data-mobaction="ws-editor" class="mob-v10-btn flex-1 py-1 flex flex-col items-center gap-0.5 text-[#6E6E73]">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+       <path d="M12 20h9"></path>
+       <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+      </svg>
+      <span class="text-[10px] font-semibold">2.谱面直改</span>
+     </button>
+     <button type="button" data-mobaction="ws-videostudio" class="mob-v10-btn flex-1 py-1 flex flex-col items-center gap-0.5 text-[#6E6E73]">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+       <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+       <polygon points="10 9 15 12 10 15 10 9"></polygon>
+      </svg>
+      <span class="text-[10px] font-semibold">3.视频叠谱</span>
+     </button>
+     <button type="button" data-mobaction="sec-settings" class="mob-v10-btn flex-1 py-1 flex flex-col items-center gap-0.5 text-[#6E6E73]">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+       <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
+       <line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line>
+       <line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line>
+      </svg>
+      <span class="text-[10px] font-semibold">二级设置</span>
+     </button>
+     <button type="button" data-mobaction="sec-export" class="mob-v10-btn flex-1 py-1 flex flex-col items-center gap-0.5 text-[#6E6E73]">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+       <polyline points="7 10 12 15 17 10"></polyline>
+       <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+      <span class="text-[10px] font-semibold">导出曲谱</span>
+     </button>
+    </nav>
+    <div id="modalCalibration" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 hidden items-center justify-center p-3 sm:p-6">
+     <div class="w-full max-w-5xl max-h-[92vh] bg-white rounded-3xl apple-shadow-lg border border-black/[0.08] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-black/[0.06] flex items-center justify-between shrink-0">
+       <div>
+        <h2 class="text-[15px] font-semibold text-[#1D1D1F]">四阶分区识别报告与五六线音高交叉对账台</h2>
+        <p class="text-[11px] text-[#6E6E73]" id="calibReportSubtitle">1.谱头信息区剥离 → 2.连谱小节切分 → 3.五线+六线双引擎并行 → 4.特调偏移反推与逐音裁决</p>
+       </div>
+       <button id="btnCloseCalibration" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] hover:bg-black/[0.08] flex items-center justify-center text-[#1D1D1F]">×</button>
+      </div>
+      <div class="px-5 py-3 bg-[#F5F5F7] border-b border-black/[0.06] grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+       <div class="bg-white p-2.5 rounded-xl border border-black/[0.06]">
+        <div class="text-[10.5px] text-[#6E6E73]">1. 信息区识别速度</div>
+        <div class="flex items-center gap-1.5 mt-0.5">
+         <input id="calibBpmInput" type="number" min="35" max="240" value="96" class="w-20 font-mono font-bold text-[14px] text-[#1D1D1F] bg-[#F5F5F7] px-2 py-0.5 rounded" />
+         <span class="text-[10.5px] text-emerald-600 font-medium">BPM</span>
+        </div>
+       </div>
+       <div class="bg-white p-2.5 rounded-xl border border-black/[0.06]">
+        <div class="text-[10.5px] text-[#6E6E73]">2. 连谱结构与小节数</div>
+        <div class="font-semibold text-[12.5px] text-[#1D1D1F] mt-1" id="calibStaffTypeReadout">公版数字示例 · 4小节</div>
+       </div>
+       <div class="bg-white p-2.5 rounded-xl border border-black/[0.06]">
+        <div class="text-[10.5px] text-[#6E6E73]">3. 调弦与变调夹</div>
+        <div class="font-semibold text-[12px] text-[#1D1D1F] mt-1 truncate" id="calibTuningReadout">标准调弦 · Capo 0</div>
+       </div>
+       <div class="bg-white p-2.5 rounded-xl border border-black/[0.06]">
+        <div class="text-[10.5px] text-[#6E6E73]">4. 五六线音高吻合度</div>
+        <div class="font-semibold text-[12.5px] text-emerald-600 mt-1" id="calibCrossCheckReadout">双轨对账就绪</div>
+       </div>
+      </div>
+      <div id="modalConflictToolbar" class="hidden px-5 py-2.5 bg-amber-50 border-b border-amber-500/25 flex flex-wrap items-center justify-between gap-2 shrink-0">
+       <span id="modalConflictDesc" class="text-[11.5px] font-medium text-amber-950">发现五线谱与六线谱存在音高差异：</span>
+       <div class="flex items-center gap-1.5">
+        <button id="btnModalApplyInferred" type="button" class="hidden px-3 py-1 rounded-full bg-amber-600 text-white text-[11px] font-semibold">一键套用反推特调与Capo</button>
+        <button id="btnModalUseTab6" type="button" class="px-3 py-1 rounded-full bg-white border border-amber-500/30 text-[11px] font-semibold text-[#1D1D1F]">全部依照六线谱</button>
+        <button id="btnModalUseStaff5" type="button" class="px-3 py-1 rounded-full bg-white border border-amber-500/30 text-[11px] font-semibold text-[#0071E3]">按五线谱修正差异音符</button>
+       </div>
+      </div>
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-2 min-h-0 overflow-hidden">
+       <div class="p-4 overflow-y-auto clean-scroll border-b lg:border-b-0 lg:border-r border-black/[0.06] bg-[#FAFAFC] space-y-2">
+        <div class="flex items-center justify-between">
+         <span class="text-[12px] font-semibold text-[#1D1D1F]">原谱分区图（紫框=信息区 · 绿线=5线谱 · 蓝线=6线TAB · 红线=连谱小节线）</span>
+         <button id="btnTriggerFreshPixelScan" type="button" class="px-2.5 py-1 rounded-lg bg-[#0071E3]/10 text-[#0071E3] text-[11px] font-semibold hover:bg-[#0071E3]/20">重新运行四阶识别</button>
+        </div>
+        <div id="calibEmptyImgHint" class="p-6 rounded-2xl border border-dashed border-black/15 text-center text-[12px] text-[#6E6E73]">
+         导入您的五线+六线吉他谱、纯五线谱或简谱图片后，此处将清晰框出「1.谱头信息区」与「2.五六线共行连谱小节边界」。
+        </div>
+        <canvas id="calibImageCanvas" class="hidden w-full h-auto rounded-xl border border-black/[0.08] bg-white"></canvas>
+        <div id="pixelScanDiffBox" class="p-2.5 rounded-xl bg-white border border-black/[0.06] text-[11px] text-[#6E6E73] leading-relaxed">
+         橙色高亮音符代表五线谱符头与六线谱弦品存在差异，点击音符即可单独选择「依6线」或「依5线音高修正」。
+        </div>
+       </div>
+       <div class="p-4 overflow-y-auto clean-scroll space-y-3 bg-white">
+        <div class="flex items-center justify-between">
+         <span class="text-[12px] font-semibold text-[#1D1D1F]">逐小节双轨音符流（橙色=五六线疑似差异点，点击展开裁决/微调）</span>
+        </div>
+        <div id="calibMeasureCards" class="space-y-2.5"></div>
+       </div>
+      </div>
+      <div class="px-5 py-3 border-t border-black/[0.06] bg-white flex items-center justify-between shrink-0">
+       <span class="text-[11.5px] text-[#6E6E73]">确认后将同步更新重排谱、原图连谱指针轨迹与本地浏览器缓存</span>
+       <button id="btnConfirmCalibration" type="button" class="h-9 px-5 rounded-full bg-[#1D1D1F] hover:bg-black/85 text-white text-[12.5px] font-semibold">应用并保存到本地缓存</button>
+      </div>
+     </div>
+    </div>
+    <div id="modalCacheManager" class="fixed inset-0 bg-black/35 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+     <div class="w-full max-w-lg bg-white rounded-3xl apple-shadow-lg border border-black/[0.06] overflow-hidden">
+      <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
+       <div>
+        <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
+        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v19.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
+       </div>
+       <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
+      </div>
+      <div class="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto clean-scroll">
+       <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+         <div>
+          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v19.0.0</span></div>
+          <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
+         </div>
+         <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>
+        </div>
+        <div id="modalUpdateProgressWrap" class="hidden space-y-1">
+         <div class="flex justify-between text-[11px] text-[#6E6E73]">
+          <span id="modalUpdateStepLabel">正在连接云端 version.json 检索最新版本...</span>
+          <span id="modalUpdatePctLabel" class="font-mono text-[#0071E3]">45%</span>
+         </div>
+         <div class="w-full h-1.5 rounded-full bg-black/[0.08] overflow-hidden">
+          <div id="modalUpdateBarFill" class="h-full bg-[#0071E3] w-0 transition-all duration-150"></div>
+         </div>
+        </div>
+        <div>
+         <label for="cloudUpdateUrlInput" class="block text-[10.5px] text-[#6E6E73] mb-1">云端更新清单地址（部署到 GitHub / Cloudflare 后自动读取同目录 version.json）</label>
+         <input id="cloudUpdateUrlInput" type="text" value="./version.json" class="w-full h-8 px-2.5 rounded-lg bg-white text-[11.5px] font-mono text-[#1D1D1F] border border-black/[0.08] outline-none" />
+        </div>
+        <div id="cloudCheckResultText" class="text-[11.5px] text-emerald-700 font-medium">已就绪：部署至云端后点击上方按钮即可自动比对线上最新版本号</div>
+       </div>
+       <div class="p-3.5 rounded-2xl bg-[#F5F5F7] border border-black/[0.06] space-y-1.5 text-[11.5px]">
+        <div class="font-semibold text-[#1D1D1F] flex items-center justify-between">
+         <span>智能机型、芯片与 GPU 显存自适应策略</span>
+         <span id="hwProfileTierBadge" class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-[#0071E3]/10 text-[#0071E3] font-semibold">自动优化已开启</span>
+        </div>
+        <div id="hwProfileDetailText" class="text-[#6E6E73] leading-relaxed">正在读取本地系统与 WebGL2 GPU 硬件信息...</div>
+       </div>
+       <div class="p-3.5 rounded-2xl bg-white border border-black/[0.08] space-y-2 text-[11.5px]">
+        <div class="font-semibold text-[#1D1D1F] flex items-center justify-between">
+         <span>当前程序体积与免费云部署空余度</span>
+         <span id="liveHtmlSizeBadge" class="font-mono text-[#0071E3] font-bold">~0.38 MB</span>
+        </div>
+        <div class="w-full h-2 rounded-full bg-black/[0.06] overflow-hidden">
+         <div class="h-full bg-emerald-500" style="width: 1.6%"></div>
+        </div>
+        <div class="text-[#6E6E73] leading-relaxed">
+         • Cloudflare Pages 免费单文件上限 <strong>25 MiB (26.2 MB)</strong>：当前仅占 <strong>~1.5%</strong>，剩余超 <strong>24.6 MiB</strong> 可用空间。<br/>
+         • GitHub Pages 免费站点上限 <strong>1 GB (单文件 100 MiB)</strong>：当前仅占 <strong>~0.4%</strong>，剩余超 <strong>99.6 MiB</strong> 单文件余量。
+        </div>
+       </div>
+       <div class="grid grid-cols-2 gap-2">
+        <button id="btnPurgeShellCache" type="button" class="h-9 rounded-xl bg-[#F5F5F7] text-[12px] font-semibold text-[#1D1D1F]">刷新网页静态缓存</button>
+        <button id="btnPurgeAllCache" type="button" class="h-9 rounded-xl bg-rose-500/10 text-[12px] font-semibold text-rose-600">清空全部导入谱库缓存</button>
+       </div>
+      </div>
+     </div>
+    </div>
+    <div id="modalMultiImageRouter" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 hidden items-center justify-center p-3 sm:p-6">
+     <div class="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl apple-shadow-lg border border-black/[0.08] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-black/[0.06] flex items-center justify-between shrink-0">
+       <div>
+        <h2 class="text-[15px] font-semibold text-[#1D1D1F]">多图智能分流与起始小节号自动排序台</h2>
+        <p class="text-[11px] text-[#6E6E73]" id="multiRouterSubtitle">已预扫描每张曲谱的谱种与起始小节号，请选择合并同一首或分拆为多首曲目</p>
+       </div>
+       <button id="btnCloseMultiRouter" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] hover:bg-black/[0.08] flex items-center justify-center text-[#1D1D1F]">×</button>
+      </div>
+      <div class="p-4 space-y-3 overflow-y-auto clean-scroll flex-1 bg-[#FAFAFC]">
+       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <button id="btnRouteMergeSorted" type="button" class="p-3 rounded-2xl border-2 border-[#0071E3] bg-[#0071E3]/[0.06] text-left space-y-0.5 shadow-sm">
+         <div class="text-[12px] font-bold text-[#0071E3]">按小节号排序合并为 1 首</div>
+         <div class="text-[10.5px] text-[#6E6E73]">自动按 1 → 9 → 17 起始小节排好页序无缝连成整曲</div>
+        </button>
+        <button id="btnRouteSplitEach" type="button" class="p-3 rounded-2xl border border-black/[0.08] bg-white hover:border-[#1D1D1F] text-left space-y-0.5">
+         <div class="text-[12px] font-bold text-[#1D1D1F]">每张独立生成 1 首曲目</div>
+         <div class="text-[10.5px] text-[#6E6E73]">适合一次拖入多首不同曲谱（自动逐首存入本地谱库）</div>
+        </button>
+        <button id="btnRouteCustomGroups" type="button" class="p-3 rounded-2xl border border-black/[0.08] bg-white hover:border-[#1D1D1F] text-left space-y-0.5">
+         <div class="text-[12px] font-bold text-[#1D1D1F]">按下方自定义曲目分组执行</div>
+         <div class="text-[10.5px] text-[#6E6E73]">自由指定每张图归属「曲目 1..5」后批量合并导入</div>
+        </button>
+       </div>
+       <div id="multiRouterCardsList" class="space-y-2"></div>
+      </div>
+     </div>
+    </div>
+    <div id="appleToast" class="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#1D1D1F]/92 text-white text-[12px] font-medium shadow-lg opacity-0 -translate-y-2 transition-all duration-300 z-50 whitespace-nowrap max-w-[92vw] truncate">
+     已就绪
+    </div>
+  </div>
+  <script>
+/* {{OSF_BUNDLE_JS}} */  </script>
+</body>
+</html>
