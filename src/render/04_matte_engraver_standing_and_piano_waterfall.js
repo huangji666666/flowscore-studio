@@ -889,13 +889,13 @@
          c.fill();
         }
        }
-       if (!state.isExporting && mainCanvas._currentVirtScale && mIdxForHit >= 0 && tok.nIdx >= 0) {
+       if (!state.isExporting && mainCanvas._currentVirtScale && mIdxForHit >= 0) {
         const vs = mainCanvas._currentVirtScale;
         mainCanvas._hitNotes = mainCanvas._hitNotes || [];
         mainCanvas._hitNotes.push({
          mIdx: mIdxForHit,
          eIdx,
-         nIdx: tok.nIdx,
+         nIdx: tok.nIdx, kind:'jianpu', event:ev, note:tok.nRef,
          str: (tok.nRef && tok.nRef.str) || 1,
          x0: (ex - fontPx * 0.65) * vs,
          x1: (ex + fontPx * 0.65) * vs,
@@ -985,7 +985,7 @@
      const maxChordDepth = (measure.events || []).reduce((mxD, e) => Math.max(mxD, (e.notes || []).length), 1);
      const chordHeadroom = maxChordDepth >= 3 ? (Math.min(4, maxChordDepth - 1) * 11 * uScale) : 0;
      const boxH = (isDualGrand ? jianpuH * 1.95 : jianpuH) + chordHeadroom;
-     const mIdxJianpu = score.measures.indexOf(measure);
+     const mIdxJianpu = score.measures.indexOf(measure.sourceMeasure||measure);
      c.save();
      const isEdBar = (state.tapEditMode || state.activeWorkspace === 'editor') && mIdxJianpu === state.edSelectedBarIdx;
      if (isActiveBar || isEdBar) {
@@ -1099,6 +1099,15 @@
      return { clefPad, usableW, sysBot: my + boxH };
     }
     function drawStandardMeasureEngraving(c, score, measure, mx, my, mw, staff5H, gapMid, tabH, pal, activeBeat, isActiveBar, uScale, showClefAndTime) {
+     if(score.tracks?.some(t=>t.drums) && !measure.projectedTrack){
+      const sourceMeasure=measure.sourceMeasure||measure;
+      const projection=drums=>({...measure,sourceMeasure,projectedTrack:drums?'drums':'pitched',events:measure.events.map(e=>({...e,sourceEvent:e,notes:(e.notes||[]).filter(n=>Boolean(n.drumRole)===drums)})).filter(e=>e.notes.length||e.isRestEvent)});
+      const args=[mw,staff5H,gapMid,tabH,pal,activeBeat,isActiveBar,uScale,showClefAndTime];
+      const main=score.onlyDrums?null:drawStandardMeasureEngraving(c,score,projection(false),mx,my,...args);
+      if(!score.showDrums && main)return main;
+      const original=state.staffMode;state.staffMode='standard';
+      try{return drawStandardMeasureEngraving(c,score,projection(true),mx,main?main.sysBot+28*uScale:my,...args);}finally{state.staffMode=original;}
+     }
      if (state.staffMode === 'jianpu') {
       return drawJianpuMeasureEngraving(c, score, measure, mx, my, mw, staff5H * 1.55, pal, activeBeat, isActiveBar, uScale, showClefAndTime);
      }
@@ -1275,8 +1284,8 @@
      }
      const minSpacingPx = usableW / Math.max(4, measure.events.length + 1);
      const densityFactor = Math.min(1.0, Math.max(0.76, minSpacingPx / (15 * uScale)));
-     const mIdxInScore = score.measures.indexOf(measure);
-     const isDrumScore = score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit';
+     const mIdxInScore = score.measures.indexOf(measure.sourceMeasure||measure);
+     const isDrumScore = measure.projectedTrack==='drums'||score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit';
      if (measure.multiRestBars && measure.multiRestBars > 1 && showStd) {
       const midY5 = s5Top + 2 * s5Gap;
       const barX0 = mx + clefPad + usableW * 0.16;
@@ -1306,7 +1315,7 @@
         maxStep = Math.max(maxStep, n.step);
         const isCym = n.drumRole === 'crash' || n.drumRole === 'hihat' || n.drumRole === 'hihat_open' || n.drumRole === 'ride';
         const isGhost = Boolean(n.ghost || n.drumRole === 'snare_ghost');
-        return { ...n, midi: 0, step: n.step, isSharp: false, isDead: isCym, isGhost, isOpenCym: n.drumRole === 'hihat_open', isCrash: n.drumRole === 'crash' };
+        return { ...n, nIdx, midi: 0, step: n.step, isSharp: false, isDead: isCym, isGhost, isOpenCym: n.drumRole === 'hihat_open', isCrash: n.drumRole === 'crash' };
        }
        if (n.isDead) {
         const resolvedFret = n.isPluckX ? resolveChordFretForString(measure, score, n.str) : -1;
@@ -1315,12 +1324,12 @@
          const infoP = midiToDiatonicStepAndSharp(midiP);
          minStep = Math.min(minStep, infoP.step);
          maxStep = Math.max(maxStep, infoP.step);
-         return { ...n, midi: midiP, step: infoP.step, isSharp: infoP.isSharp, isDead: true, resolvedFret };
+         return { ...n, nIdx, midi: midiP, step: infoP.step, isSharp: infoP.isSharp, isDead: true, resolvedFret };
         }
         const deadStep = 8 - n.str;
         minStep = Math.min(minStep, deadStep);
         maxStep = Math.max(maxStep, deadStep);
-        return { ...n, midi: 0, step: deadStep, isSharp: false, isDead: true };
+        return { ...n, nIdx, midi: 0, step: deadStep, isSharp: false, isDead: true };
        }
        const capOff = state.concertPitchStaff ? (score.capo || 0) : 0;
        const isGtr = score.notationKind !== 'jianpu_grand' && score.notationKind !== 'jianpu' && score.notationKind !== 'staff5_only';
@@ -1439,6 +1448,7 @@
          c.fillText('♯', ex - 5.2 * uScale * densityFactor, ny);
         }
         if (p.isDead) {
+         if(!state.isExporting && mIdxInScore>=0 && c.canvas===mainCanvas){const v=mainCanvas._currentVirtScale;mainCanvas._hitNotes.push({mIdx:mIdxInScore,eIdx:re.eIdx,nIdx:p.nIdx,kind:'staff',event:ev,note:ev.notes[p.nIdx],x0:(ex-6*uScale)*v,x1:(ex+6*uScale)*v,y0:(ny-4*uScale)*v,y1:(ny+4*uScale)*v});}
          c.save();
          c.strokeStyle = isHit ? pal.accent : pal.ink;
          c.lineWidth = 1.5 * uScale;
@@ -1480,7 +1490,7 @@
           const vs5 = mainCanvas._currentVirtScale;
           mainCanvas._hitNotes = mainCanvas._hitNotes || [];
           mainCanvas._hitNotes.push({
-           mIdx: mIdxInScore, eIdx: re.eIdx, nIdx: p.nIdx, str: p.str || 1,
+           mIdx: mIdxInScore, eIdx: re.eIdx, nIdx: p.nIdx, str: p.str || 1, kind:'staff', event:ev, note:ev.notes[p.nIdx],
            x0: (ex - nhRx * 1.8) * vs5, x1: (ex + nhRx * 1.8) * vs5,
            y0: (ny - nhRy * 2.0) * vs5, y1: (ny + nhRy * 2.0) * vs5
           });
@@ -1533,7 +1543,7 @@
          const vsT = mainCanvas._currentVirtScale;
          mainCanvas._hitNotes = mainCanvas._hitNotes || [];
          mainCanvas._hitNotes.push({
-          mIdx: mIdxInScore, eIdx: re.eIdx, nIdx: p.nIdx !== undefined ? p.nIdx : 0, str: p.str || 1,
+          mIdx: mIdxInScore, eIdx: re.eIdx, nIdx: p.nIdx, str: p.str || 1, kind:'tab', event:ev, note:ev.notes[p.nIdx],
           x0: (ex - Math.max(8, maskW * 0.6)) * vsT, x1: (ex + Math.max(8, maskW * 0.6)) * vsT,
           y0: (ty - tabGap * 0.48) * vsT, y1: (ty + tabGap * 0.48) * vsT
          });
@@ -1544,6 +1554,7 @@
        const d = ev.dur;
        if (showStd) {
         const mid5 = s5Top + 2 * s5Gap;
+        if(!state.isExporting && mIdxInScore>=0 && c.canvas===mainCanvas){const v=mainCanvas._currentVirtScale;mainCanvas._hitNotes.push({mIdx:mIdxInScore,eIdx:re.eIdx,nIdx:-1,kind:'staff',event:ev,note:null,x0:(ex-6*uScale)*v,x1:(ex+6*uScale)*v,y0:(mid5-7*uScale)*v,y1:(mid5+7*uScale)*v});}
         c.fillStyle = isHit ? pal.accent : pal.ink;
         c.strokeStyle = isHit ? pal.accent : pal.ink;
         if (d >= 1.8) {
@@ -3443,7 +3454,8 @@
       const activeRowIdx = Math.max(0, cleanRows.findIndex(arr => arr.some(x => x.bar === activeM.bar)));
       const isSingleRowLocked = state.barsPerRowMode === '1bar' || topOffsetVirt > 0 || (state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') || (isLiveMobileNarrow && aspect > 0.95);
       const isDualVoiceStack = (state.voiceDisplayMode === 'dual_row') && score.measures.some(m => m.voiceStreams && m.voiceStreams.length >= 2);
-      const effSingleSysH = isDualVoiceStack ? (singleSysH * 1.72 * (state.multiVoiceGapScale || 1.0) + 22 * uScale) : singleSysH;
+      const drumHeight=score.showDrums&&!score.onlyDrums?s5H+40*uScale:0;
+      const effSingleSysH = (isDualVoiceStack ? (singleSysH * 1.72 * (state.multiVoiceGapScale || 1.0) + 22 * uScale) : singleSysH)+drumHeight;
       const rowPitchEst = effSingleSysH + 50 * uScale;
       const maxRowsCap = aspect <= 0.90 ? 3 : 2;
       const maxRowsFit = isSingleRowLocked ? 1 : Math.min(maxRowsCap, Math.max(1, Math.floor((scoreAreaH + 22 * uScale) / rowPitchEst)));
@@ -3476,8 +3488,8 @@
         const effU = uScale * rowGiantMul;
         const has2Voices = m.voiceStreams && m.voiceStreams.length >= 2;
         if (vMode === 'dual_row' && has2Voices) {
-         const mV1 = { ...m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, chord: '', sectionLabel: '', events: m.voiceStreams[1] };
+         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
+         const mV2 = { ...m, sourceMeasure:m, chord: '', sectionLabel: '', events: m.voiceStreams[1] };
          const subU = effU * 0.84;
          const geom1 = drawStandardMeasureEngraving(c, score, mV1, curX, ry, mw, s5H * 0.82, midG * 0.72, tbH * 0.84, pal, beatInBar, isCur, subU, mInRow === 0);
          const ry2 = geom1.sysBot + 24 * subU * gapMul;
@@ -3504,8 +3516,8 @@
          const gapX = 10 * effU * gapMul;
          const wLeft = (mw - gapX) * splitFrac;
          const wRight = mw - gapX - wLeft;
-         const mV1 = { ...m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, sectionLabel: '声部2', events: m.voiceStreams[1] };
+         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
+         const mV2 = { ...m, sourceMeasure:m, sectionLabel: '声部2', events: m.voiceStreams[1] };
          const gL = drawStandardMeasureEngraving(c, score, mV1, curX, ry, wLeft, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, mInRow === 0);
          const gR = drawStandardMeasureEngraving(c, score, mV2, curX + wLeft + gapX, ry, wRight, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, false);
          if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {

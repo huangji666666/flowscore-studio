@@ -356,7 +356,7 @@
        ctx.drawImage(srcElem, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
       }
      }
-     const scoreTimeSec = vidTimeSec - (state.vidScoreOffsetSec || 0);
+     const scoreTimeSec = alignedScoreTime(vidTimeSec);
      const box = state.vidOvBox;
      const ovKind = state.vidOverlayKind || 'ribbon';
      const isStandingOv = ovKind === 'standing';
@@ -573,10 +573,21 @@
      v.playsInline = true;
      v.loop = true;
      v.preload = 'auto';
+     const wave=document.getElementById('vidWave');
+     const generation=(wave.generation||0)+1;wave.generation=generation;wave.hidden=true;
+     if(f.size<=64*1024*1024){
+      ensureAudio();f.arrayBuffer().then(bytes=>audioCtx.decodeAudioData(bytes)).then(audio=>{
+       if(generation!==wave.generation)return;
+       const samples=audio.getChannelData(0),g=wave.getContext('2d');g.clearRect(0,0,wave.width,wave.height);g.fillStyle='#0071e3';
+       for(let x=0;x<wave.width;x++){const start=Math.floor(x*samples.length/wave.width),end=Math.floor((x+1)*samples.length/wave.width);let peak=0;for(let i=start;i<end;i+=Math.max(1,Math.floor((end-start)/128)))peak=Math.max(peak,Math.abs(samples[i]));const height=Math.max(1,wave.height*peak);g.fillRect(x,(wave.height-height)/2,1,height);}
+       wave.hidden=false;wave.onclick=e=>{const r=wave.getBoundingClientRect();const slider=document.getElementById('vidTimelineSlider');slider.value=Math.round(1000*audio.duration*(e.clientX-r.left)/r.width/Math.max(.01,state.vidTrimOut));slider.dispatchEvent(new Event('input'));};
+      }).catch(()=>{});
+     }
      v.src = url;
      v._blobUrl = url;
      v.addEventListener('loadedmetadata', () => {
       state.vidElement = v;
+      resetVideoAnchors();
       state.vidUsingSynthetic4K = false;
       state._synthVidTime = 0;
       state._userManuallyTrimmedOut = false;
@@ -598,6 +609,7 @@
      e.target.value = '';
     });
     document.getElementById('btnGen4KDemoClip').addEventListener('click', () => {
+     const wave=document.getElementById('vidWave');wave.generation=(wave.generation||0)+1;wave.hidden=true;resetVideoAnchors();
      pauseVideoStudioPlayback();
      state.vidUsingSynthetic4K = true;
      state._synthVidTime = 0;
@@ -695,9 +707,27 @@
     document.getElementById('btnVidBpmPlus1').addEventListener('click', () => adjustVideoScoreBpm(1));
     document.getElementById('btnSyncBeat1Now').addEventListener('click', () => {
      state.vidScoreOffsetSec = +getVideoStudioCurrentTime().toFixed(3);
+     state.videoAnchors=[];renderAnchorList();
      renderVideoCompositeFrame(state.vidScoreOffsetSec, false);
      showToast(`已将视频 ${state.vidScoreOffsetSec.toFixed(2)}s 对齐为曲谱第 1 小节第 1 拍！`);
     });
+    function resetVideoAnchors(){state.vidScoreOffsetSec=0;state.videoAnchors=[];renderAnchorList();}
+    function renderAnchorList(){
+     const list=document.getElementById('vidAnchors');list.replaceChildren();
+     for(const a of state.videoAnchors||[]){const b=document.createElement('button');b.textContent=`第 ${a.bar} 小节 · ${a.time.toFixed(2)}s ×`;b.title='移除此对拍点';b.onclick=()=>{state.videoAnchors=state.videoAnchors.filter(p=>p!==a);renderAnchorList();renderVideoCompositeFrame(getVideoStudioCurrentTime(),false);};list.append(b);}
+    }
+    function alignedScoreTime(time){
+     const s=getActiveScore(),points=[{time:state.vidScoreOffsetSec||0,scoreTime:0},...(state.videoAnchors||[]).filter(p=>p.scoreId===s.id).map(p=>({time:p.time,scoreTime:getMeasureStartBeat(s,p.bar-1)*getSecPerBeat(s)}))];
+     let left=points[0];for(const right of points.slice(1)){if(time<=right.time)return left.scoreTime+(time-left.time)*(right.scoreTime-left.scoreTime)/(right.time-left.time);left=right;}
+     return left.scoreTime+time-left.time;
+    }
+    document.getElementById('addVideoAnchor').onclick=()=>{
+     const s=getActiveScore(),bar=Number(document.getElementById('vidAnchorBar').value),time=getVideoStudioCurrentTime();
+     if(!Number.isInteger(bar)||bar<2||bar>s.measures.length){showToast('请选择工程中的小节');return;}
+     const points=(state.videoAnchors||[]).filter(p=>p.bar!==bar && p.scoreId===s.id).concat({bar,time,scoreId:s.id}).sort((a,b)=>a.bar-b.bar);
+     if(points.some((p,i)=>p.time<=(i?points[i-1].time:state.vidScoreOffsetSec||0))){showToast('视频时间应按小节顺序递增');return;}
+     state.videoAnchors=points;renderAnchorList();renderVideoCompositeFrame(time,false);
+    };
     (() => {
      const vc = document.getElementById('videoCompositeCanvas');
      let dragMode = null; // 'move' | 'resize-w' | 'resize-h' | 'resize-wh'
@@ -959,7 +989,10 @@
      const hw = state.hwProfile || detectSmartHardwareProfile();
      const score = getActiveScore();
      const fps = 30;
-     const trimDur = Math.max(1.0, state.vidTrimOut - state.vidTrimIn);
+     const trimDur = Math.max(1/30, state.vidTrimOut - state.vidTrimIn);
+     const source=state.vidUsingSynthetic4K?null:state.vidElement;
+     const oldTime=source?.currentTime, oldLoop=source?.loop;
+     let outputStream;
      const srcAspect = getEffectiveVideoStudioAspect();
      const shortEdge = Number(state.vidOutRes) || 1080;
      let outW, outH;
@@ -993,7 +1026,7 @@
       : (state.vidSupersampleAlgo === 'lanczos_std' ? 'Lanczos超采' : '直出');
      try {
       const totalFrames = Math.max(15, Math.round(trimDur * fps));
-      if (('VideoEncoder' in window) && window.Mp4Muxer) {
+      if (!source && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
        const avcList = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
        let chosenCfg = null;
        const br = hw.isIOS ? 5_500_000 : 8_500_000;
@@ -1061,12 +1094,23 @@
         if (state.vidCancelExport) showToast('已取消叠谱视频导出');
        }
       } else {
-       const stream = outCnv.captureStream(fps);
+       const stream = outputStream=outCnv.captureStream(fps);
+       if(source){
+        ensureAudio();await audioCtx.resume();
+        if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
+        const bus=audioCtx.createMediaStreamDestination();source._studioAudio.connect(bus);source._recordBus=bus;
+        bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));source.loop=!!state.vidLoopBgToFullScore;
+        const t=isFinite(source.duration)?state.vidTrimIn%source.duration:state.vidTrimIn;
+        if(Math.abs(source.currentTime-t)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=t;});}
+        await source.play();
+       }
+       renderVideoCompositeFrame(state.vidTrimIn,true,outCnv);
        const chunks = [];
        const rec = new MediaRecorder(stream);
        rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-       await new Promise((resolve) => {
+       await new Promise((resolve,reject) => {
         rec.onstop = resolve;
+        rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
         const t0 = performance.now();
         const iv = setInterval(() => {
@@ -1080,10 +1124,12 @@
         }, 33);
        });
        if (!state.vidCancelExport && chunks.length) {
-        triggerDownloadOrShare(new Blob(chunks, { type: 'video/webm' }), `${score.title}_${algoLabel}.webm`, 'video/webm');
+        const type=rec.mimeType.split(';')[0];triggerDownloadOrShare(new Blob(chunks,{type}),`${score.title}_${algoLabel}.${type.includes('mp4')?'mp4':'webm'}`,type);
        }
       }
-     } finally {
+     } catch(error){showToast(`导出失败：${error.message}`);} finally {
+      if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;source.currentTime=oldTime;}
+      outputStream?.getTracks().forEach(t=>t.stop());
       outCnv.width = 0; outCnv.height = 0;
       state.isExporting = false;
       btnCancel.classList.add('hidden');

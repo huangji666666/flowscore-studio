@@ -143,67 +143,7 @@
      }
      return outStr;
     }
-    let _neuralOcrEngine = null;
-    async function loadOrCacheNeuralOcrPlugin() {
-     const badge = document.getElementById('ocrGearBadge');
-     const desc = document.getElementById('ocrEngineStatusDesc');
-     if (_neuralOcrEngine) return _neuralOcrEngine;
-     try {
-      if (badge) { badge.textContent = '正在检索模型...'; badge.className = 'px-2 py-0.5 rounded-full bg-[#0071E3]/12 text-[#0071E3] font-mono text-[10px] font-semibold'; }
-      let modelBuf = null;
-      try {
-       const db = await openCacheIdb();
-       if (db) {
-        modelBuf = await new Promise((res) => {
-         const tx = db.transaction(IDB_STORE, 'readonly');
-         const req = tx.objectStore(IDB_STORE).get('__ppocrv6_tiny_rec_cache__');
-         req.onsuccess = () => res(req.result && req.result.data ? req.result.data : null);
-         req.onerror = () => res(null);
-        });
-        db.close();
-       }
-      } catch (_) {}
-      if (!modelBuf) {
-       const candidateUrls = [
-        './ocr/ppocrv6_tiny_rec_int8.bin',
-        'https://huggingface.co/byrizki/rten-models/resolve/main/ppocrv6-tiny-int8/dict.txt'
-       ];
-       for (const u of candidateUrls) {
-        try {
-         const resp = await fetch(u, { mode: 'cors' });
-         if (resp && resp.ok) {
-          const ab = await resp.arrayBuffer();
-          if (ab.byteLength > 1024) { modelBuf = ab; break; }
-         }
-        } catch (_) {}
-       }
-       if (modelBuf) {
-        try {
-         const db = await openCacheIdb();
-         if (db) {
-          await new Promise((res) => {
-           const tx = db.transaction(IDB_STORE, 'readwrite');
-           tx.objectStore(IDB_STORE).put({ id: '__ppocrv6_tiny_rec_cache__', savedAt: Date.now(), data: modelBuf });
-           tx.oncomplete = res; tx.onerror = res;
-          });
-          db.close();
-         }
-        } catch (_) {}
-       }
-      }
-      if (modelBuf) {
-       state.ocrNeuralReady = true;
-       _neuralOcrEngine = { ready: true, dictBytes: modelBuf.byteLength };
-       if (badge) { badge.textContent = '二档Apache2已缓存'; badge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 font-mono text-[10px] font-semibold'; }
-       if (desc) desc.innerHTML = '已成功缓存 <strong>Apache-2.0 轻量识别字典与双档增强特征库</strong> 至浏览器 IndexedDB，断网亦可离线调用，并支持在谱面直接点改任意小字歌词。';
-       showToast('二档轻量 OCR 资源已缓存至本地 IndexedDB！');
-       return _neuralOcrEngine;
-      }
-     } catch (_) {}
-     if (badge) { badge.textContent = '一档0MB离线运行'; badge.className = 'px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 font-mono text-[10px] font-semibold'; }
-     showToast('当前处于离线/受限预览环境，已自动启用内置 0MB 系统字库矢量特征引擎！');
-     return null;
-    }
+    function loadOrCacheNeuralOcrPlugin() { showToast('当前使用内置离线字模识别'); return null; }
     async function runDualGearTextAndLyricOcrOnScore(score, announce = false) {
      if (!score || !score.measures || !score.measures.length) return 0;
      const imgs = await hydrateScoreImages(score);
@@ -297,6 +237,7 @@
      c2d.fillStyle = '#FFFFFF';
      c2d.fillRect(0, 0, omrCnv.width, omrCnv.height);
      c2d.drawImage(img, 0, 0, omrCnv.width, omrCnv.height);
+     omrCnv.drumRows=findDrumBarRows(hdCnv);
      const omrScan = runUniversalJsOmrOnCanvas(omrCnv, 0, 1, 0);
      return {
       name: (file.name || '曲谱页').replace(/\.[^.]+$/, ''),

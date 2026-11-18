@@ -75,7 +75,7 @@
         req.onerror = () => resolve([]);
        });
        db.close();
-       return items.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+       return items.filter(item=>Array.isArray(item.measures)).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
       } catch (_) {}
      }
      try {
@@ -89,6 +89,7 @@
      if (!score || score.isPublicDemo) return;
      score.savedAt = score.savedAt || Date.now();
      const serializable = {
+      ...Object.fromEntries(Object.entries(score).filter(([key])=>!key.startsWith('_'))),
       id: score.id,
       badge: score.badge,
       title: score.title,
@@ -112,20 +113,21 @@
      const db = await openCacheIdb();
      if (db) {
       try {
-       await new Promise((resolve) => {
+       const saved = await new Promise((resolve) => {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).put(serializable);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
        });
        db.close();
-       return;
+       if(saved) return;
       } catch (_) {}
      }
      try {
-      const list = state.cachedVault.map(s => ({ ...s, pageDataUrls: (s.pageDataUrls || []).slice(0, 1) }));
+      const list = state.cachedVault.map(s => s.id===score.id ? serializable : s);
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(list));
-     } catch (_) {}
+     } catch (_) {showToast('本地存储空间不足，本次修改仅在当前页面保留');}
     }
     async function deleteScoreFromBrowserCache(scoreId) {
      const db = await openCacheIdb();
@@ -466,6 +468,11 @@
      state.activeScoreId = id;
      const s = getActiveScore();
      state.currentTimeSec = 0;
+     if(s.displayMode)state.staffMode=s.displayMode;
+     const backing=document.getElementById('gpBackingAudio');
+     if(s.backing)backing.src=s.backing.data;else backing.removeAttribute('src');
+     document.getElementById('gpBackingControl').hidden=!s.backing;
+     document.getElementById('gpBackingEnabled').checked=!!s.backing&&!s.backing.muted;
      state.triggeredKeys.clear();
      state.lastMetroBeat = -999;
      state.origSmoothedCamY = null;

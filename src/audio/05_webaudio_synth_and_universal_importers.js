@@ -174,9 +174,12 @@
      if (!audioCtx) return;
      const now = audioCtx.currentTime;
      const tuning = getTuningMidiArray(score);
-     const durSec = Math.max(0.28, ev.dur * getSecPerBeat(score) * (score.letRing ? 2.0 : 1.1));
      const dynScaleMap = { pp: 0.38, p: 0.58, mp: 0.78, mf: 1.0, f: 1.28, ff: 1.52 };
      const velMul = (dynScaleMap[ev.dyn] || 1.0) * (ev.accent ? 1.28 : 1.0);
+     if(score.tracks?.length && ev.notes.some(n=>n.drumRole)){
+      playDrumKitEvent({drumVoices:ev.notes.filter(n=>n.drumRole).map(n=>n.drumRole)},velMul);
+      ev={...ev,notes:ev.notes.filter(n=>!n.drumRole)}; if(!ev.notes.length)return;
+     }
      if (score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') {
       try { playDrumKitEvent(ev, velMul); } catch (_) {}
       return;
@@ -200,6 +203,8 @@
      const ownerMeasure = (score.measures || []).find(m => m.events && m.events.includes(ev)) || null;
      const orderedNotes = ev.tech === 'strum_up' ? [...ev.notes].sort((a, b) => a.str - b.str) : ev.notes;
      orderedNotes.forEach((n, idx) => {
+      const tech=n.tech??ev.tech;
+      const durSec=Math.max(.08,(n.noteDur||ev.dur||.5)*getSecPerBeat(score)*((n.letRing??score.letRing)?2:1.1));
       if (n.isRest || n.isTiedDest) return;
       let playFret = n.fret || 0;
       let treatAsDeadSlap = Boolean(n.isDead);
@@ -234,7 +239,8 @@
        thump.start(now); thump.stop(now + 0.065);
        return;
       }
-      const baseMidi = (tuning[n.str - 1] || 52) + (score.capo || 0) + playFret + (ev.tech === 'harmonic' ? 12 : 0);
+      const track=score.tracks?.find(t=>t.id===n.trackId);
+      const baseMidi = (track?.tuning[n.str-1]??tuning[n.str - 1]??52) + (track?.capo??score.capo??0) + playFret + (tech === 'harmonic' ? 12 : 0);
       const freq = 440 * Math.pow(2, (baseMidi - 69) / 12);
       const tStart = now + idx * strumGap + (ev.grace ? 0.042 : 0);
       if (ev.grace && idx === 0) {
@@ -252,7 +258,7 @@
       const g2 = audioCtx.createGain();
       const flt = audioCtx.createBiquadFilter();
       const gain = audioCtx.createGain();
-      osc.type = ev.tech === 'harmonic' ? 'sine' : timbreCfg.w1;
+      osc.type = tech === 'harmonic' ? 'sine' : timbreCfg.w1;
       osc2.type = timbreCfg.w2;
       g2.gain.value = timbreCfg.w2Gain;
       if (ev.tech === 'slide_up') {
@@ -883,19 +889,14 @@
        if (ev.arpeggio) slot.arpeggio = true;
        if (ev.dyn && !slot.dyn) slot.dyn = ev.dyn;
        if (!ev.isRestEvent && ev.notes && ev.notes.length) {
-        ev.notes.forEach((n) => {
+        ev.notes.forEach((n, sourceIndex) => {
          const vTag = n.voiceIdx !== undefined ? n.voiceIdx : streamOrder;
-         const dup = slot.notes.find(x => x.str === n.str && x.fret === n.fret);
-         if (!dup) {
           slot.notes.push({
            ...n,
+           sourceStream: streamOrder, sourceIndex,
            voiceIdx: vTag,
            noteDur: n.noteDur || ev.dur || 0.5
           });
-         } else if ((n.noteDur || ev.dur || 0.5) > (dup.noteDur || 0)) {
-          dup.noteDur = n.noteDur || ev.dur || 0.5;
-          if (!n.isTiedDest) dup.isTiedDest = false;
-         }
         });
        }
       });
@@ -999,12 +1000,14 @@
       return parseStandardMidiBinary(u8, file.name || 'Score.mid');
      }
      let xmlStr = '';
+     let gpArchive=null;
      if (kind === 'gpx') {
       xmlStr = unpackGpxBcfzToGpifXml(u8);
      } else if (kind === 'gp_zip' || kind === 'mxl_zip' || kind === 'zip_any') {
       if (window.JSZip) {
        try {
         const z = await window.JSZip.loadAsync(u8);
+        gpArchive=z;
         const gpif = z.file('Content/score.gpif') || z.file(/\.gpif$/i)[0];
         const mxml = z.file(/^(?!META-INF).*\.(musicxml|xml)$/i)[0];
         if (gpif) xmlStr = await gpif.async('string');
@@ -1052,6 +1055,7 @@
      let detectedCapo = 0;
      let customTuningHighToLow = null;
      let hasMultiVoice = false;
+     let tracks = [];
      let totalRemarkCount = 0;
      const mxmlParts = Array.from(doc.querySelectorAll('part'));
      if (mxmlParts.length > 0 && mxmlParts[0].querySelectorAll('measure').length > 0) {
@@ -1138,6 +1142,8 @@
      }
      if (!measures.length) {
       const gpTracks = Array.from(doc.querySelectorAll('Tracks > Track'));
+      tracks = gpTracks.map((el,index) => ({id:el.id || String(index),name:el.querySelector('Name')?.textContent || `轨 ${index+1}`,drums:el.querySelector('PrimaryChannel')?.textContent.trim()==='9', tuning:(el.querySelector('Property[name="Tuning"] Pitches')?.textContent.trim().split(/\s+/).map(Number)||[]).reverse(), capo:Number(el.querySelector('Property[name="CapoFret"] Fret')?.textContent)||0}));
+      const articulations = gpTracks.map(el=>Array.from(el.querySelectorAll('Articulation')).map(a=>({name:a.querySelector('Name')?.textContent, midi:Number(a.querySelector('OutputMidiNumber')?.textContent), line:Number(a.querySelector('StaffLine')?.textContent)})));
       let numStrings = 6;
       const chordNameMap = new Map();
       gpTracks.forEach((trkEl, tIdx) => {
@@ -1193,11 +1199,12 @@
          tech = tech || 'slide_up';
         } else if (nm === 'Bend') {
          if (p.querySelector('Enable')) tech = 'bend_full';
-        } else if (nm === 'Tapped') {
+        } else if (nm === 'Tapped' || nm === 'LeftHandTapped') {
          if (p.querySelector('Enable')) tech = 'tap';
         }
        });
-       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, tech });
+       const harmonicType=nEl.querySelector('Property[name="HarmonicType"]')?.textContent.trim();
+       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, tech:harmonicType?'harmonic':tech, harmonicType, harmonicFret:nEl.querySelector('Property[name="HarmonicFret"]')?.textContent.trim(), letRing:isLetRing, gpString:Number(nEl.querySelector('Property[name="String"] String')?.textContent||0), articulation:Number(nEl.querySelector('InstrumentArticulation')?.textContent||0) });
       });
       const rhythmMap = new Map();
       const valMap = { Whole: 4, Half: 2, Quarter: 1, Eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
@@ -1280,16 +1287,16 @@
           const voiceTag = trkOrder * 4 + vSlotIdx;
           if (bObj.notes.length > 0) {
            hasAnyNoteOrRemark = true;
-           const clonedNotes = bObj.notes.map(n => ({
-            str: n.str,
-            fret: n.fret,
-            midi: n.midi,
-            isDead: n.isDead,
-            isTiedOrigin: n.isTiedOrigin,
-            isTiedDest: n.isTiedDest,
-            voiceIdx: voiceTag,
-            noteDur: d
-           }));
+           const clonedNotes = bObj.notes.map(n => {
+            const track=tracks[trkOrder];
+            const note={...n,str:(track?.tuning.length||numStrings)-n.gpString,trackId:track?.id,voiceIdx:voiceTag,noteDur:d};
+            if(track?.drums){
+             const a=articulations[trkOrder][n.articulation];
+             const midi=a?.midi || n.midi;
+             Object.assign(note,{midi,step:a?.line,drumName:a?.name,drumRole:gpDrumRole(midi)});
+            }
+            return note;
+           });
            clonedNotes.forEach((cn) => {
             if (cn.isTiedDest && vEvs.length > 0) {
              for (let k = vEvs.length - 1; k >= 0; k--) {
@@ -1367,6 +1374,7 @@
        beatUnit,
        tuningKey: 'standard',
        customTuningMidi: customTuningHighToLow,
+       tracks,
        hasMultiVoice,
        capo: detectedCapo,
        authority: 'tab6',
@@ -1380,17 +1388,23 @@
        measures
       };
       syncScoreActiveVoiceEvents(builtScore);
+      const bt=doc.querySelector('BackingTrack');
+      if(bt&&gpArchive){
+       const asset=Array.from(doc.querySelectorAll('Assets > Asset')).find(a=>a.id===bt.querySelector('AssetId')?.textContent.trim());
+       const filePath=asset?.querySelector('EmbeddedFilePath')?.textContent.trim();
+       const entry=filePath?.startsWith('Content/Assets/') && gpArchive.file(filePath);
+       if(entry && /\.(mp3|wav|ogg|m4a)$/i.test(filePath)){
+        const mime={mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4'}[filePath.split('.').pop().toLowerCase()];
+        builtScore.backing={name:bt.querySelector('Name')?.textContent||'伴奏',muted:bt.querySelector('PlaybackState')?.textContent==='Mute',data:'data:'+mime+';base64,'+await entry.async('base64')};
+       }
+      }
       return builtScore;
      }
      return null;
     }
     async function openPdfDocumentSafe(uint8Buf) {
-     if (!window.pdfjsLib) return null;
-     try {
-      return await window.pdfjsLib.getDocument({ data: uint8Buf }).promise;
-     } catch (_) {
-      return await window.pdfjsLib.getDocument({ data: uint8Buf, disableWorker: true, isEvalSupported: false }).promise;
-     }
+     const pdfjs=await loadOfflinePdf();
+     return pdfjs.getDocument({data:uint8Buf,isEvalSupported:false,useSystemFonts:true}).promise;
     }
     async function handleUserImportedFiles(fileList) {
      let files = Array.from(fileList || []);
@@ -1446,15 +1460,12 @@
        const curFile = files[fIdx];
        const curKind = fIdx === 0 ? kind : await sniffUniversalScoreKind(curFile);
        if (curKind === 'pdf') {
-        if (!window.pdfjsLib) {
-         setLiveImportBanner(false);
-         showToast('当前离线环境尚未加载 PDF.js 渲染核心，请联网打开一次或直接导入曲谱图片/GP/MIDI');
-         return;
-        }
         const buf = new Uint8Array(await curFile.arrayBuffer());
         const pdf = await openPdfDocumentSafe(buf);
         if (!pdf) throw new Error('PDF 解析失败');
-        const maxPages = Math.min(pdf.numPages, 24);
+        if(pdf.numPages>24){await pdf.destroy(); throw Error('此 PDF 超过 24 页，请分段导入');}
+        const maxPages = pdf.numPages;
+        try {
         for (let p = 1; p <= maxPages; p++) {
          setLiveImportBanner(true, 20 + Math.round((p / maxPages) * 26), `1. 正在超清矢量渲染 PDF 第 ${p}/${maxPages} 页...`);
          await nextPaint();
@@ -1482,7 +1493,10 @@
          omrCnv.height = Math.round(hdCnv.height * omrScale);
          omrCnv.getContext('2d').drawImage(hdCnv, 0, 0, omrCnv.width, omrCnv.height);
          pageCanvases.push(omrCnv);
+         omrCnv.drumRows=findDrumBarRows(hdCnv);
+         page.cleanup();
         }
+        } finally { await pdf.destroy(); }
        } else {
         setLiveImportBanner(true, 22 + Math.round(((fIdx + 1) / files.length) * 22), `1. 正在双路解码第 ${fIdx + 1}/${files.length} 个曲谱页面与透明通道...`);
         await nextPaint();
@@ -1534,6 +1548,7 @@
         c2d.fillRect(0, 0, cnv.width, cnv.height);
         c2d.drawImage(img, 0, 0, cnv.width, cnv.height);
         pageCanvases.push(cnv);
+        cnv.drumRows=findDrumBarRows(hdCnv);
        }
       }
       if (!pageCanvases.length) {
@@ -1660,7 +1675,7 @@
      } catch (err) {
       console.error(err);
       setLiveImportBanner(false);
-      showToast('导入解析遇到异常，请检查图片或 PDF 是否清晰可读');
+      showToast(err.name==='PasswordException'?'PDF 已加密，请导入已解锁的副本':`导入失败：${err.message||'文件无法解码'}`);
      }
     }
     async function exportFrameExactVideo() {
@@ -2244,6 +2259,7 @@
     }
     function syncTransportUI() {
      const _scSync = getActiveScore();
+     if(document.readyState!=='loading'){syncNotationLayers();syncBacking(_scSync);}
      const _bpmInp = document.getElementById('stageBpmDirectInput');
      if (_scSync && _bpmInp && document.activeElement !== _bpmInp) {
       _bpmInp.value = String(Math.round(_scSync.bpm || 80));
@@ -2340,6 +2356,7 @@
      state.rafId = requestAnimationFrame(stepPlayback);
     }
     function stopPlayback() {
+     document.getElementById('gpBackingAudio')?.pause();
      state.isPlaying = false;
      if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
      document.getElementById('iconPlay').classList.remove('hidden');
@@ -3034,7 +3051,8 @@
       if (!state.isPlaying || state.tapEditMode || state.activeWorkspace === 'editor') {
        const hitNote = (mainCanvas._hitNotes || []).find(hn => pt.cx >= hn.x0 && pt.cx <= hn.x1 && pt.cy >= hn.y0 && pt.cy <= hn.y1);
        const hitEv = hitNote || (mainCanvas._hitEvents || []).find(h => pt.cx >= h.x0 && pt.cx <= h.x1 && pt.cy >= h.y0 && pt.cy <= h.y1);
-       if (hitEv && (state.tapEditMode || state.activeWorkspace === 'editor' || window.innerWidth >= 768)) {
+      if (hitNote && hitNote.event && openDirectNoteEditor(hitNote)) return;
+      if (hitEv && (state.tapEditMode || state.activeWorkspace === 'editor' || window.innerWidth >= 768)) {
         stopPlayback();
         state.edSelectedBarIdx = hitEv.mIdx;
         state.edSelectedEvIdx = hitEv.eIdx;
@@ -3131,12 +3149,12 @@
     document.getElementById('btnCloseCacheModal').addEventListener('click', () => { mCache.classList.add('hidden'); mCache.classList.remove('flex'); });
     document.getElementById('btnCheckUpdateNow').addEventListener('click', () => runCloudVersionCheck(false));
     document.getElementById('btnPurgeShellCache').addEventListener('click', async () => {
-     try { if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch (_) {}
+     try { await clearStudioStaticCache(); } catch (_) {}
      showToast('已刷新网页静态代码缓存');
     });
     document.getElementById('btnPurgeAllCache').addEventListener('click', async () => {
      try {
-      if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); }
+      await clearStudioStaticCache();
       localStorage.removeItem(LS_FALLBACK_KEY);
       const db = await openCacheIdb();
       if (db) {
@@ -3172,7 +3190,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '12.0.0';
+    const CURRENT_APP_VERSION = '20.0.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
@@ -3196,6 +3214,7 @@
        try {
         const data = JSON.parse(item.snap);
         s.measures = data.measures;
+        syncScoreActiveVoiceEvents(s);delete s._cachedPlayedTonicPc;refreshAllScoreChordsAndDiagrams(s);
         s.bpm = data.bpm;
         s.beatsPerBar = data.beatsPerBar;
         s.beatUnit = data.beatUnit;
@@ -3731,7 +3750,7 @@
      try {
       if (window.location && /^https?:$/.test(window.location.protocol)) {
        const targetUrl = new URL(rawUrl, window.location.href).href;
-       if (/^https?:\/\//i.test(targetUrl) && !/localhost|127\.0\.0\.1|usercontent\.goog/.test(targetUrl)) {
+       if (/^https?:\/\//i.test(targetUrl)) {
         const verEndpoint = targetUrl + (targetUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
         const resp = await window['fetch'](verEndpoint, { cache: 'no-store' });
         if (resp.ok) {
@@ -3739,7 +3758,7 @@
          topFill.style.width = '100%';
          if (!silentOnInit) { modFill.style.width = '100%'; modPct.textContent = '100%'; }
          const remoteVer = String(info.version || CURRENT_APP_VERSION).replace(/^v/i, '');
-         if (remoteVer !== CURRENT_APP_VERSION && remoteVer > CURRENT_APP_VERSION) {
+         if (remoteVer.localeCompare(CURRENT_APP_VERSION,undefined,{numeric:true})>0) {
           const banner = document.getElementById('topUpdateStatusBanner');
           document.getElementById('topUpdateBannerText').textContent = `检测到云端新版本 v${remoteVer} (${info.notes || '功能升级'})`;
           banner.classList.remove('hidden');
@@ -3770,8 +3789,11 @@
      setTimeout(() => { topTrack.classList.add('hidden'); topFill.style.width = '0%'; modWrap.classList.add('hidden'); }, 650);
     }
     document.getElementById('btnApplyCloudReload').addEventListener('click', async () => {
-     try { if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } } catch (_) {}
-     window.location.reload();
+     try { const reg=await navigator.serviceWorker?.getRegistration('./');
+      if(reg){await reg.update(); const worker=reg.installing||reg.waiting;
+       if(worker){const activate=()=>{if(worker.state==='installed'){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});worker.postMessage('activate');}else if(worker.state==='redundant') showToast('更新未完成，可继续使用当前版本');};worker.addEventListener('statechange',activate);activate();return;}}
+      window.location.reload();
+     }catch{showToast('更新未完成，请检查网络后重试');}
     });
     document.getElementById('btnDismissUpdateBanner').addEventListener('click', () => {
      const b = document.getElementById('topUpdateStatusBanner');
@@ -4232,7 +4254,7 @@
     document.querySelectorAll('.mob-v10-btn').forEach((b) => {
      b.addEventListener('click', () => {
       const act = b.dataset.mobaction;
-      if (act === 'ws-recognize') switchMasterWorkspace('recognize');
+      if (act === 'ws-recognize') {switchMasterWorkspace('recognize');document.getElementById('fileInputScore').click();}
       else if (act === 'ws-editor') switchMasterWorkspace('editor');
       else if (act === 'ws-videostudio') switchMasterWorkspace('videostudio');
       else if (act === 'sec-settings') {
@@ -4246,6 +4268,7 @@
       } else if (act === 'sec-export') {
        if (state.activeWorkspace === 'videostudio') {
         setVidInspectorDrawerOpen(true);
+        requestAnimationFrame(()=>document.getElementById('btnExportCompositeVideo').scrollIntoView({block:'center'}));
        } else {
         openSecondaryDrawer('export', true);
        }

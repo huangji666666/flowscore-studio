@@ -24,4 +24,8 @@ console.log('[OMR v19 Smoke Check]', {
   allConserved: res.measures.every(m => Math.abs(m.events.reduce((a, e) => a + (e.dur || 0), 0) - res.beatsPerBar) < 0.02)
 });
 if (res.measures.length < 3) process.exit(1);
+for(const bar of res.measures){
+ if(bar.events.some(e=>e.notes.length))throw Error('Empty stave produced sounding notes');
+ if(Math.abs(bar.events.reduce((sum,e)=>sum+e.dur,0)-res.beatsPerBar)>.02)throw Error('Empty bar lost its duration');
+}
 console.log('[PASS] Modular OMR bridge verified!');

@@ -1599,7 +1599,7 @@ const TUNING_PRESETS = {
      }
      return { bpm: detectedBpm, bpmMax: resultBpmMax, capo: detectedCapo, tuningKey };
     }
-    function runUniversalJsOmrFromRgbaOrGray(origGray, origColorDiff, origW, origH, pageIdx = 0, startBar = 1, startRow = 0, origRed = null) {
+    function runUniversalJsOmrFromRgbaOrGray(origGray, origColorDiff, origW, origH, pageIdx = 0, startBar = 1, startRow = 0, origRed = null, drumRows = []) {
      let topCS = 0, botCS = 0, bCnt = 0;
      for (let x = 40; x < origW - 40; x += 4) { topCS += origColorDiff[6 * origW + x]; botCS += origColorDiff[(origH - 7) * origW + x]; bCnt++; }
      if (bCnt > 0 && topCS / bCnt > 28 && botCS / bCnt > 28) {
@@ -2354,6 +2354,11 @@ const TUNING_PRESETS = {
         barlines.push(xRight);
        }
        const barHasChordBox = new Set();
+       if(isDrum5 && twoColSplitX<=0 && s5 && drumRows.length){
+        const y=toOrigNormY(s5.lines[0]);
+        const row=drumRows.find(r=>Math.abs(r.y-y)<Math.max(.003,Math.abs(toOrigNormY(s5.lines[2])-y)));
+        if(row){const cuts=row.cuts.map(x=>Math.round(x*W)).filter(x=>x>xLeft+minBarWidth&&x<xRight-primaryGap*2);barlines.splice(0,barlines.length,xLeft,...cuts,xRight);}
+       }
        if (!s5 && t6) {
         const prevBot = sysIdx > 0
          ? (systems[sysIdx - 1].tab6 ? systems[sysIdx - 1].tab6.lines[5] : systems[sysIdx - 1].staff5.lines[4]) + Math.round(t6.gap * 2.2)
@@ -2755,7 +2760,7 @@ const TUNING_PRESETS = {
              });
              return { xc: se.xc, notes: mappedNotes };
             })
-           : [0.15, 0.42, 0.68, 0.90].map(r => ({ xc: innerX0 + (bx1 - innerX0) * r, notes: [{ str: 3, fret: 0, isDead: false }] })));
+           : []);
         const coupledTopY = s5 ? Math.max(0, s5.lines[0] - primaryGap * 1.8) : Math.max(0, t6.lines[0] - primaryGap * 1.6);
         const coupledBotY = t6 ? Math.min(H, t6.lines[t6.lines.length - 1] + primaryGap * 1.5) : Math.min(H, s5.lines[4] + primaryGap * 1.8);
         let barChordLabel = '';
@@ -2894,7 +2899,7 @@ const TUNING_PRESETS = {
         origBox: rm.origBox,
         leadingRestBeats: 0,
         isFinalBar: rm.isFinalBar,
-        events: evList
+        events: evList.length?evList:[{beat:0,dur:beatsPerBar,isRestEvent:true,needsReview:true,notes:[],staff5Pitches:[]}]
        });
       });
      } else {
@@ -3033,10 +3038,7 @@ const TUNING_PRESETS = {
         }
         const safeTimeline = mergedTimeline.length
          ? mergedTimeline
-         : [0, 1, 2, 3].map(bt => ({
-           beat: bt, dur: 1, normX: +((bx0 + (bx1 - bx0) * (bt + 0.5) / 4) / W).toFixed(5),
-           isRestEvent: false, notes: [{ str: 3, fret: 0, midi: 60, jianpuNum: 1, underlines: 0, octShift: 0, dashCount: 0 }]
-          }));
+         : [{beat:0,dur:targetBarBeats,normX:(bx0+bx1)/2/W,isRestEvent:true,notes:[],needsReview:true}];
         let inferredChord = '';
         const firstLh = lhEvs.find(e => !e.isRestEvent && e.notes[0]);
         if (firstLh) {
@@ -3494,10 +3496,13 @@ const TUNING_PRESETS = {
          if (gray[(midY - 1) * W + x] < 130 && gray[midY * W + x] < 120 && gray[(midY + 1) * W + x] < 130) thickMid++;
         }
         if (totMid > 10 && thickMid / totMid >= 0.72) {
-         m.multiRestBars = 11;
-         m.chord = '休止11小节';
-         m.verifyStatus = 'pass1_exact';
-         m.events = [{ beat: 0, dur: beatsPerBar, normX: +((bx0 + bx1) * 0.5 / W).toFixed(5), isRestEvent: true, notes: [], drumVoices: [] }];
+         const originY=toOrigNormY(s5.lines[0]);
+         const printed=drumRows.find(row=>Math.abs(row.y-originY)<.004)?.restCount;
+         if(printed>1)m.multiRestBars=printed;
+         m.chord=printed?`休止${printed}小节`:'休止小节数待校';
+         m.effectiveBeats=beatsPerBar*(printed||1);
+         m.verifyStatus=printed?'pass1_exact':'needs_review';
+         m.events = [{ beat: 0, dur: m.effectiveBeats, normX: +((bx0 + bx1) * 0.5 / W).toFixed(5), isRestEvent: true, notes: [], drumVoices: [] }];
          return;
         }
        }
@@ -3846,5 +3851,53 @@ const TUNING_PRESETS = {
       colorDiff[i] = Math.max(Math.abs(r - g), Math.abs(b - r), Math.abs(b - g));
       redChan[i] = r;
      }
-     return runUniversalJsOmrFromRgbaOrGray(gray, colorDiff, W, H, pageIdx, startBar, startRow, redChan);
+     let dark=0;
+     for(let i=0;i<gray.length;i++) if(gray[i]<190)dark++;
+     if(dark<Math.max(8,W*H*.0001)) throw Error(`第 ${pageIdx+1} 页未检测到谱面，请检查图片或 PDF`);
+     return runUniversalJsOmrFromRgbaOrGray(gray, colorDiff, W, H, pageIdx, startBar, startRow, redChan,canvas.drumRows);
+    }
+
+    // Read hairline bar boundaries before resizing the recognition image.
+    function findDrumBarRows(canvas){
+     const w=canvas.width,h=canvas.height,px=canvas.getContext('2d').getImageData(0,0,w,h).data;
+     const g=new Uint8Array(w*h),rows=[];
+     for(let y=0;y<h;y++){
+      let count=0;for(let x=0;x<w;x++){const k=y*w+x,i=4*k;g[k]=(.299*px[i]+.587*px[i+1]+.114*px[i+2]);if(g[k]<190)count++;}
+      if(count>.29*w)rows.push(y);
+     }
+     const lines=[];
+     for(let i=0;i<rows.length;){let start=rows[i++],end=start;while(rows[i]===end+1)end=rows[i++];if(end-start+1<w*.01)lines.push((start+end)>>1);}
+     const result=[];
+     for(let i=0;i+4<lines.length;i++){
+      const l=lines.slice(i,i+5),a=l[0],b=l[4],gap=(b-a)/4;
+      if(gap<w*.002||gap>w*.04||l.slice(1).some((v,k)=>Math.abs(v-l[k]-gap)>Math.max(1.5,.22*gap)))continue;
+      i+=4;const spans=[];let left=-1,right=-1;
+      for(let x=0;x<w;x++)if(l.reduce((n,y)=>n+(g[y*w+x]<190),0)>=3){if(left<0||x-right>gap*2.25){if(right-left>w*.19)spans.push([left,right]);left=x;}right=x;}
+      if(right-left>w*.19)spans.push([left,right]);if(spans.length!==1)continue;
+      [left,right]=spans[0];const cuts=[],sx=Math.floor(gap*.65);let begin=-1;
+      for(let x=left;x<=right;x++){
+       let inner=0,up=0,down=0;for(let y=a+1;y<b;y++)inner+=g[y*w+x]<200;
+       for(let j=2;j<=sx;j++){up+=g[(a-j)*w+x]<190;down+=g[(b+j)*w+x]<190;}
+       if(inner>(b-a-1)*.91&&Math.max(up,down)<=Math.max(1,sx-1)*.46){if(begin<0)begin=x;}
+       else if(begin>=0){const mid=(x+begin)>>1;if(mid-left>gap*6&&right-mid>gap*2&&(!cuts.length||mid-cuts.at(-1)>gap*4))cuts.push(mid);begin=-1;}
+      }
+      // Printed multirest count sits just above the top line, over the first bar.
+      const center=(left+(cuts[0]||right))/2, digits=[];
+      const y0=Math.max(0,Math.floor(a-3.4*gap)), y1=Math.max(y0,Math.floor(a-gap*.23));
+      let x0=-1,top=y1,bottom=y0;
+      for(let x=Math.max(left,Math.floor(center-6*gap));x<=Math.min(right,center+6*gap);x++){
+       let ink=0;for(let y=y0;y<=y1;y++)if(g[y*w+x]<165){ink++;top=Math.min(top,y);bottom=Math.max(bottom,y);}
+       if(ink){if(x0<0)x0=x;continue;}if(x0<0)continue;
+       const dw=x-x0,dh=bottom-top+1;
+       if(dw>=2&&dh>gap*.8&&dh<gap*3.5&&dw<gap*2.2){
+        const patch=new Float32Array(dw*dh);for(let yy=0;yy<dh;yy++)for(let xx=0;xx<dw;xx++)patch[yy*dw+xx]=1-g[(top+yy)*w+x0+xx]/255;
+        let spine=0;for(let xx=0;xx<dw;xx++){let mass=0;for(let yy=1;yy<dh-1;yy++)mass+=patch[yy*dw+xx]>.35;spine=Math.max(spine,mass);}
+        const one=dw<dh*.72 && spine>=(dh-2)*.90;
+        const d=one?{digit:1,conf:.95}:classifyTabSymbolJS(patch,dw,dh,false);if(d&&d.conf>.67)digits.push(d.digit);
+       }
+       x0=-1;top=y1;bottom=y0;
+      }
+      result.push({y:a/h,cuts:cuts.map(x=>x/w),restCount:digits.length<=2?Number(digits.join('')):0});
+     }
+     return result;
     }
