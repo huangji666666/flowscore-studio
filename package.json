@@ -1,6 +1,6 @@
 {
   "name": "openscoreflow-studio",
-  "version": "20.0.0",
+  "version": "21.0.0",
   "description": "Local-First Universal Music Score Studio: 7-Mode Jianpu/Staff5/TAB Engraving, Dynamic Staff5 & Jianpu Stages, Coupled Pitch/OMR Accuracy & Simultaneous 2~6+ Note Per-Note Editor",
   "type": "module",
   "license": "MIT",

@@ -555,6 +555,12 @@
     }
     #mobileBottomNav.osf-mobile-bottom-nav { display:flex!important; flex:0 0 auto; align-items:center; justify-content:center; padding:2px 8px max(2px,env(safe-area-inset-bottom)); }
     #mobileBottomNav button {min-height:44px;max-width:180px;justify-content:center;}
+    .stage-options summary {list-style:none;cursor:pointer;color:#0071e3;font-weight:650;font-size:15px;padding:11px 14px;min-height:44px;}
+    .stage-options summary::after {content:'⌄';margin-left:6px;}
+    .stage-options[open]>.osf-pill-scroller {position:fixed;z-index:60;top:max(76px,12dvh);right:12px;background:rgba(255,255,255,.97);border:1px solid #d2d6dc;border-radius:16px;padding:12px;box-shadow:0 8px 28px #15263b21;width:min(420px,94vw);max-height:68dvh;overflow-y:auto;display:flex;justify-content:flex-start;gap:6px;flex-wrap:wrap;}
+    .osf-region-topbar:has(.stage-options[open]) {z-index:60;}
+    .stage-options[open] button,#scoreTrack {font-size:14px;min-height:44px;}
+    #scoreTrackField:not([hidden]){display:flex;align-items:center;gap:8px;font-size:14px;} #scoreTrack{flex:1;min-width:0;}
     #appShell .osf-header-ws-tabs {display:none;}
     [data-layer]{min-height:34px;padding:3px 8px;border-radius:12px;font-size:12px;white-space:nowrap;}
     [data-layer][aria-pressed=true]{background:#0071e3;color:white;} [data-layer]:disabled{opacity:.45;}

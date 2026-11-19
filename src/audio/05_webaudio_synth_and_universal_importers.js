@@ -42,7 +42,7 @@
      ensureAudio();
      if (!audioCtx) return;
      const now = audioCtx.currentTime;
-     const roles = (ev.drumVoices && ev.drumVoices.length) ? ev.drumVoices : ['hihat'];
+     const roles = ev.drumVoices || [];
      roles.forEach((role) => {
       if (role === 'kick') {
        const osc = audioCtx.createOscillator();
@@ -85,7 +85,7 @@
        osc.connect(g); g.connect(audioCtx.destination);
        osc.start(now); osc.stop(now + 0.23);
       } else {
-       const dur = role === 'crash' ? 0.42 : (role === 'ride' ? 0.30 : (role === 'hihat_open' ? 0.26 : 0.052));
+       const dur = ({crash:.42, ride:.30, splash:.19, china:.35, hihat_open:.26})[role] || .052;
        const len = Math.floor(audioCtx.sampleRate * dur);
        const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
        const d = buf.getChannelData(0);
@@ -127,8 +127,8 @@
       const baseBeatSec = getSecPerBeat(score);
       ev.notes.forEach((n, idx) => {
        const durSec = Math.max(0.38, ((typeof n.noteDur === 'number' && n.noteDur > 0) ? n.noteDur : (ev.dur || 0.5)) * baseBeatSec * 1.35);
-       if (n.isRest) return;
-       let midi = n.midi;
+       if (n.isRest || n.isTiedDest || n.drumRole) return;
+       let midi = n.trackId != null && Number.isFinite(n.midi) ? n.midi + harmonicOffset(n) : n.midi;
        if (typeof midi !== 'number') {
         let f = n.fret || 0;
         if (n.isDead && !n.isPluckX) return;
@@ -138,7 +138,7 @@
        const freq = Math.max(27.5, Math.min(4200, 440 * Math.pow(2, (midi - 69) / 12)));
        const t0 = now + idx * 0.004;
        const isLH = Boolean(n.isLeftHand);
-       const noteAmp = (isLH ? 0.11 : 0.15) * velMul;
+       const noteAmp = (isLH ? 0.11 : 0.15) * velMul * (n.ghost ? .42 : 1);
        const osc1 = audioCtx.createOscillator();
        const osc2 = audioCtx.createOscillator();
        const g2 = audioCtx.createGain();
@@ -176,8 +176,8 @@
      const tuning = getTuningMidiArray(score);
      const dynScaleMap = { pp: 0.38, p: 0.58, mp: 0.78, mf: 1.0, f: 1.28, ff: 1.52 };
      const velMul = (dynScaleMap[ev.dyn] || 1.0) * (ev.accent ? 1.28 : 1.0);
-     if(score.tracks?.length && ev.notes.some(n=>n.drumRole)){
-      playDrumKitEvent({drumVoices:ev.notes.filter(n=>n.drumRole).map(n=>n.drumRole)},velMul);
+     if(ev.notes.some(n=>n.drumRole)){
+      for(const n of ev.notes.filter(n=>n.drumRole && !n.isTiedDest && !n.isRest)) playDrumKitEvent({drumVoices:[n.drumRole]},velMul*(n.ghost && n.drumRole!=='snare_ghost'?.42:1));
       ev={...ev,notes:ev.notes.filter(n=>!n.drumRole)}; if(!ev.notes.length)return;
      }
      if (score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') {
@@ -240,7 +240,7 @@
        return;
       }
       const track=score.tracks?.find(t=>t.id===n.trackId);
-      const baseMidi = (track?.tuning[n.str-1]??tuning[n.str - 1]??52) + (track?.capo??score.capo??0) + playFret + (tech === 'harmonic' ? 12 : 0);
+      const baseMidi = (track?.tuning?.[n.str-1]??tuning[n.str - 1]??52) + (track?.capo??score.capo??0) + playFret + harmonicOffset(n,tech);
       const freq = 440 * Math.pow(2, (baseMidi - 69) / 12);
       const tStart = now + idx * strumGap + (ev.grace ? 0.042 : 0);
       if (ev.grace && idx === 0) {
@@ -297,8 +297,8 @@
       flt.type = 'lowpass';
       flt.frequency.setValueAtTime(timbreCfg.fStart * Math.min(1.4, velMul), tStart);
       flt.frequency.exponentialRampToValueAtTime(timbreCfg.fEnd, tStart + durSec * 0.82);
-      const isLegato = ev.tech === 'hammer' || ev.tech === 'pull';
-      const peakAmp = Math.min(0.28, (isLegato ? 0.105 : 0.14) * velMul);
+      const isLegato = n.legato || tech === 'hammer' || tech === 'pull';
+      const peakAmp = Math.min(0.28, (isLegato ? 0.105 : 0.14) * velMul * (n.ghost ? .42 : 1));
       gain.gain.setValueAtTime(0.001, tStart);
       gain.gain.linearRampToValueAtTime(peakAmp, tStart + (isLegato ? 0.018 : 0.008));
       gain.gain.exponentialRampToValueAtTime(0.0008, tStart + durSec);
@@ -497,8 +497,7 @@
      }
      const tracks = [];
      for (let t = 0; t < trackCount && p < u8.length; t++) {
-      if (t === 0 && vMaj >= 5 && vMin === 0) skip(1);
-      else if (vMaj >= 5 && t > 0) skip(1);
+      if (vMaj>=5 && (t===0||vMin===0)) skip(1);
       const tFlags = readU8();
       const isDrum = Boolean(tFlags & 0x01);
       const tName = readByteSizeString(40);
@@ -517,11 +516,9 @@
         skip(5);
         readIntByteSizeString();
         readIntByteSizeString();
-       } else {
-        skip(1);
        }
       }
-      tracks.push({ name: tName, isDrum, nStrings, tuning: tuning.slice(0, nStrings), capo });
+      tracks.push({ id:String(t), name: tName, isDrum, drums:isDrum, nStrings, tuning: tuning.slice(0, nStrings), capo });
      }
      if (vMaj >= 5) skip(vMin >= 10 ? 1 : 2);
      const durCodeToBeats = (code) => {
@@ -593,7 +590,7 @@
       if ((vMaj < 5) && (nf & 0x01)) skip(2); // time-independent duration
       if (nf & 0x10) readI8(); // velocity
       let fret = 0;
-      if (nf & 0x20) fret = Math.max(0, Math.min(29, readI8()));
+      if (nf & 0x20) fret = Math.max(0,readI8());
       if (nf & 0x80) skip(2); // left/right fingering
       if (vMaj >= 5) {
        if (nf & 0x01) skip(8); // durationPercent double
@@ -623,18 +620,19 @@
        if (ef2 & 0x20) skip(2); // trill
        if (ef1 & 0x02) tech = tech || 'hammer';
       }
-      return { str: strNum, fret, isDead: noteType === 3, isTie: noteType === 2, tech };
+      return { str: strNum, fret, ghost:!!(nf&4), isDead: noteType === 3, isTiedDest: noteType === 2, tech };
      };
      const measures = [];
+     const priorNotes=new Map();
      try {
       for (let m = 0; m < measureCount && p < u8.length - 4; m++) {
        const mh = measureHeaders[m] || { num: 4, den: 4 };
+       const voiceStreams=[],voiceTags=[];let mChord='';
        for (let t = 0; t < trackCount && p < u8.length - 2; t++) {
         const voiceCount = vMaj >= 5 ? 2 : 1;
         const trk = tracks[t] || { nStrings: 6 };
-        let mEvents = [];
-        let mChord = '';
         for (let v = 0; v < voiceCount && p < u8.length - 2; v++) {
+         const mEvents=[];
          const beatCount = Math.max(0, Math.min(128, readI32()));
          let curBeat = 0;
          for (let b = 0; b < beatCount && p < u8.length - 1; b++) {
@@ -656,7 +654,7 @@
            const cn = skipChordDiagramGP();
            if (cn && !mChord) mChord = cn;
           }
-          if (bf & 0x04) readIntByteSizeString(); // beat text
+          const remark=(bf&0x04)?readIntByteSizeString():'';
           if (bf & 0x08) skipBeatEffectsGP();
           if (bf & 0x10) skipMixTableChangeGP();
           const strBits = readU8();
@@ -666,7 +664,11 @@
            if (strBits & (1 << bit)) {
             const strNum = Math.max(1, Math.min(trk.nStrings, 7 - bit));
             const nt = readNoteGP(strNum);
-            if (!nt.isTie) notes.push({ str: nt.str, fret: nt.fret, isDead: nt.isDead });
+            const key=`${t}/${v}/${strNum}`,prior=priorNotes.get(key);
+            if(nt.isTiedDest&&prior){nt.fret=prior.fret;prior.noteDur+=dur;}
+            Object.assign(nt,{trackId:trk.id,voiceIdx:t*4+v,noteDur:dur,midi:trk.isDrum?nt.fret:trk.tuning[strNum-1]+trk.capo+nt.fret});
+            if(trk.isDrum)Object.assign(nt,{drumRole:gpDrumRole(nt.midi),step:({kick:0,snare:4,hihat:8,ride:7,crash:10})[gpDrumRole(nt.midi)]??5});
+            if(!nt.isTiedDest)priorNotes.set(key,nt);notes.push(nt);
             if (nt.tech && !evTech) evTech = nt.tech;
            }
           }
@@ -676,33 +678,25 @@
            const b2Lo = readU8();
            if (b2Lo & 0x08) readU8(); // breakSecondaryBeams
           }
-          if (t === 0 && v === 0) {
            if (!isRest && notes.length > 0) {
-            mEvents.push({ beat: +curBeat.toFixed(4), dur: +dur.toFixed(4), tech: evTech, notes });
+            mEvents.push({ beat: +curBeat.toFixed(4), dur: +dur.toFixed(4), tech: evTech, remark, notes });
            } else {
             mEvents.push({ beat: +curBeat.toFixed(4), dur: +dur.toFixed(4), isRestEvent: true, notes: [] });
            }
-          }
           curBeat += dur;
          }
+         if(mEvents.length){voiceStreams.push(mEvents);voiceTags.push(t*4+v);}
         }
-        if (t === 0 && mEvents.length > 0) {
-         measures.push({
-          bar: m + 1,
-          row: Math.floor(m / 3),
-          chord: mChord,
-          isFinalBar: m === measureCount - 1,
-          events: mEvents
-         });
-        }
+        if(vMaj>=5 && p<u8.length)skip(1);
        }
-       if (vMaj >= 5 && p < u8.length) skip(1); // end-of-measure byte in GP5
+       const effectiveBeats=mh.num*4/mh.den,events=fusePolyphonicVoiceStreams(voiceStreams,effectiveBeats);
+       measures.push({bar:m+1,row:Math.floor(m/3),chord:mChord,isFinalBar:m===measureCount-1,effectiveBeats,voiceStreams,voiceTags,mergedEvents:events,events});
       }
      } catch (_) {
      }
      if (!measures.length) return null;
      measures[measures.length - 1].isFinalBar = true;
-     const trk0 = tracks[0] || { nStrings: 6, capo: 0 };
+     const trk0 = tracks.find(t=>!t.drums)||tracks[0] || { nStrings: 6, capo: 0 };
      return {
       id: `gp345_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       badge: `GP${vMaj} · ${title.slice(0, 10)}`,
@@ -714,6 +708,7 @@
       tuningKey: trk0.isDrum ? 'drum_kit' : (trk0.nStrings === 4 ? 'ukulele_std' : 'standard'),
       notationKind: trk0.isDrum ? 'drum_5' : 'coupled_5_6',
       capo: trk0.capo || 0,
+      tracks, customTuningMidi:trk0.tuning, showDrums:tracks.some(t=>t.drums), hasMultiVoice:measures.some(m=>m.voiceStreams.length>1),
       authority: 'tab6',
       letRing: true,
       staffKindLabel: `GP${vMaj} 数字谱`,
@@ -936,14 +931,19 @@
      score.measures.forEach((m) => {
       if (!m.voiceStreams || !m.voiceStreams.length) return;
       const bpb = m.effectiveBeats || score.beatsPerBar || 4;
-      if (mode === 'v1_only') {
-       m.events = (m.voiceStreams[0] && m.voiceStreams[0].length) ? m.voiceStreams[0] : m.mergedEvents;
-      } else if (mode === 'v2_only') {
-       m.events = (m.voiceStreams[1] && m.voiceStreams[1].length) ? m.voiceStreams[1] : (m.voiceStreams[0] || m.mergedEvents);
+      if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
+       const wanted = mode === 'v1_only' ? 0 : mode === 'v2_only' ? 1 : null;
+       const selected=m.voiceStreams.filter((stream,i)=>{
+        const sample=stream.find(e=>e.notes?.length)?.notes[0];
+        const tag=sample?.voiceIdx ?? m.voiceTags?.[i] ?? i;
+        return (wanted===null || tag%4===wanted) && (score.activeTrackId==null || String(sample?.trackId ?? score.tracks?.[Math.floor(tag/4)]?.id)===String(score.activeTrackId));
+       });
+       m.events=selected.length===1?selected[0]:fusePolyphonicVoiceStreams(selected,bpb);
       } else {
        m.events = m.mergedEvents || fusePolyphonicVoiceStreams(m.voiceStreams, bpb);
       }
      });
+     delete score._cachedPianoRange;
     }
     async function extractScoreXmlFromZipNative(u8) {
      try {
@@ -1204,7 +1204,7 @@
         }
        });
        const harmonicType=nEl.querySelector('Property[name="HarmonicType"]')?.textContent.trim();
-       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, tech:harmonicType?'harmonic':tech, harmonicType, harmonicFret:nEl.querySelector('Property[name="HarmonicFret"]')?.textContent.trim(), letRing:isLetRing, gpString:Number(nEl.querySelector('Property[name="String"] String')?.textContent||0), articulation:Number(nEl.querySelector('InstrumentArticulation')?.textContent||0) });
+       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, ghost:!!nEl.querySelector('AntiAccent'), hopoDestination:!!nEl.querySelector('Property[name="HopoDestination"] Enable'), tech:harmonicType?'harmonic':tech, harmonicType, harmonicFret:nEl.querySelector('Property[name="HarmonicFret"]')?.textContent.trim(), letRing:isLetRing, gpString:Number(nEl.querySelector('Property[name="String"] String')?.textContent||0), articulation:Number(nEl.querySelector('InstrumentArticulation')?.textContent||0) });
       });
       const rhythmMap = new Map();
       const valMap = { Whole: 4, Half: 2, Quarter: 1, Eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
@@ -1266,7 +1266,7 @@
        const sectionLabel = [secLetter, secText].filter(Boolean).join(' · ');
        if (sectionLabel) totalRemarkCount++;
        const trackBarIds = (((mbEl.querySelector('Bars') || {}).textContent) || '').trim().split(/\s+/).filter(Boolean);
-       const allStreamsInMeasure = [];
+       const allStreamsInMeasure = [], voiceTags=[];
        let barChord = '';
        trackBarIds.forEach((barId, trkOrder) => {
         const vIds = barMap.get(barId) || [];
@@ -1290,6 +1290,10 @@
            const clonedNotes = bObj.notes.map(n => {
             const track=tracks[trkOrder];
             const note={...n,str:(track?.tuning.length||numStrings)-n.gpString,trackId:track?.id,voiceIdx:voiceTag,noteDur:d};
+            if(note.hopoDestination){
+             const prior=vEvs.flatMap(e=>e.notes||[]).reverse().find(p=>p.str===note.str);
+             if(prior){note.legato=prior.fret>note.fret?'pull':'hammer';if(!note.harmonicType) note.tech=note.legato;}
+            }
             if(track?.drums){
              const a=articulations[trkOrder][n.articulation];
              const midi=a?.midi || n.midi;
@@ -1331,6 +1335,7 @@
          });
          if (hasAnyNoteOrRemark || (trkOrder === 0 && vSlotIdx === 0 && vEvs.length > 0)) {
           allStreamsInMeasure.push(vEvs);
+          voiceTags.push(trkOrder*4+vSlotIdx);
          }
         });
        });
@@ -1349,7 +1354,7 @@
         sectionLabel,
         effectiveBeats: mBeatsPerBar,
         isFinalBar: false,
-        voiceStreams: allStreamsInMeasure,
+        voiceStreams: allStreamsInMeasure, voiceTags,
         mergedEvents: mergedEvs,
         events: mergedEvs
        });
@@ -1493,6 +1498,7 @@
          omrCnv.height = Math.round(hdCnv.height * omrScale);
          omrCnv.getContext('2d').drawImage(hdCnv, 0, 0, omrCnv.width, omrCnv.height);
          pageCanvases.push(omrCnv);
+         omrCnv.detailImage=hdCnv;
          omrCnv.drumRows=findDrumBarRows(hdCnv);
          page.cleanup();
         }
@@ -1548,6 +1554,7 @@
         c2d.fillRect(0, 0, cnv.width, cnv.height);
         c2d.drawImage(img, 0, 0, cnv.width, cnv.height);
         pageCanvases.push(cnv);
+        cnv.detailImage=img;
         cnv.drumRows=findDrumBarRows(hdCnv);
        }
       }
@@ -2204,7 +2211,7 @@
      const hudReserve = (window.innerHeight <= 540 || window.innerWidth < 640) ? 4 : 18;
      const maxW = Math.max(160, availW - 6);
      const maxH = Math.max(100, availH - hudReserve);
-     const aspect = state.ratioW / Math.max(0.1, state.ratioH);
+     const aspect = state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
      let fw = maxW, fh = fw / aspect;
      if (fh > maxH) { fh = maxH; fw = fh * aspect; }
      const rFw = Math.floor(fw);
@@ -2723,11 +2730,11 @@
     function commitEditedMeasureEvents(score, m) {
      if (!score || !m) return;
      delete score._cachedPlayedTonicPc;
-     if (m.mergedEvents && (!state.voiceDisplayMode || state.voiceDisplayMode === 'merged' || state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side')) {
+     if(m.voiceStreams?.includes(m.events)) {
+      m.mergedEvents=fusePolyphonicVoiceStreams(m.voiceStreams,m.effectiveBeats||score.beatsPerBar);
+     } else if (m.mergedEvents && score.activeTrackId==null && (!state.voiceDisplayMode || state.voiceDisplayMode === 'merged' || state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side')) {
       m.mergedEvents = m.events;
      } else if (m.voiceStreams) {
-      if (state.voiceDisplayMode === 'v1_only') m.voiceStreams[0] = m.events;
-      else if (state.voiceDisplayMode === 'v2_only') m.voiceStreams[1] = m.events;
       m.mergedEvents = fusePolyphonicVoiceStreams(m.voiceStreams, m.effectiveBeats || score.beatsPerBar || 4);
      }
      refreshAllScoreChordsAndDiagrams(score);
@@ -3170,12 +3177,15 @@
     });
     const shell = document.getElementById('appShell');
     const dropOv = document.getElementById('dropZoneOverlay');
-    shell.addEventListener('dragover', e => { e.preventDefault(); dropOv.classList.remove('hidden'); dropOv.classList.add('flex'); });
-    shell.addEventListener('dragleave', e => { if (e.target === shell) { dropOv.classList.add('hidden'); dropOv.classList.remove('flex'); } });
-    shell.addEventListener('drop', e => {
-     e.preventDefault(); dropOv.classList.add('hidden'); dropOv.classList.remove('flex');
-     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleUserImportedFiles(e.dataTransfer.files);
+    const hideFileDrop=()=>{dropOv.classList.add('hidden');dropOv.classList.remove('flex');};
+    document.addEventListener('dragover',e=>{
+     if(!Array.from(e.dataTransfer?.types||[]).includes('Files'))return;
+     e.preventDefault();e.dataTransfer.dropEffect='copy';dropOv.classList.remove('hidden');dropOv.classList.add('flex');
     });
+    document.addEventListener('dragleave',e=>{if(!e.relatedTarget)hideFileDrop();});
+    document.addEventListener('drop',e=>{hideFileDrop();if(e.dataTransfer?.files?.length){e.preventDefault();handleUserImportedFiles(e.dataTransfer.files);}});
+    window.addEventListener('dragend',hideFileDrop);window.addEventListener('blur',hideFileDrop);
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')hideFileDrop();});
     window.addEventListener('paste', e => {
      const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
      const imgFiles = items.filter(it => it.type && it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
@@ -3190,7 +3200,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '20.0.0';
+    const CURRENT_APP_VERSION = '21.0.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {

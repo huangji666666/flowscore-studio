@@ -3,6 +3,8 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { fileURLToPath } from 'url';
 import './benchmark_omr_v16.mjs';
 
@@ -47,3 +49,17 @@ if (!fileInputTag || /\baccept\s*=/.test(fileInputTag)) {
 }
 
 console.log(`[PASS] All v19.0 Architectural & Regression Guardrails Verified (${ver.sizeBytes.toLocaleString()} bytes)!`);
+
+// Exercise the shipping functions on one mixed-instrument chord and an absent second voice.
+const probe=vm.createContext({state:{voiceDisplayMode:'v2_only'},window:{matchMedia:()=>({matches:false})}});
+vm.runInContext(fs.readFileSync(path.join(root,'src/render/drum_stage.js'),'utf8'),probe);
+for(const [begin,end] of [['computeStandingCardGeometry','drawSafeBottomRoundedKey'],['fusePolyphonicVoiceStreams','extractScoreXmlFromZipNative']]){
+ const start=html.indexOf(`function ${begin}(`),stop=html.indexOf(`function ${end}(`,start);
+ assert(start>=0&&stop>start);vm.runInContext(html.slice(start,html.lastIndexOf('\n',stop)),probe);
+}
+const guitar={str:2,fret:1,voiceIdx:0},kick={str:6,fret:36,drumRole:'kick',voiceIdx:4},splash={str:1,fret:55,drumRole:'splash',voiceIdx:4};
+const beat={beat:0,dur:1,notes:[guitar,kick,splash]},bar={events:[beat],voiceStreams:[[{...beat,notes:[guitar]}],[{...beat,notes:[kick,splash]}]]};
+assert.deepEqual(Array.from(probe.drumAttacks(beat),n=>n.role),['kick','splash']);
+assert.deepEqual(Array.from(probe.computeStandingCardGeometry(bar,6,{}).flatNotes,n=>n.fret),[1]);
+probe.syncScoreActiveVoiceEvents({measures:[bar],beatsPerBar:4});assert(bar.events.every(e=>e.isRestEvent));
+console.log('[PASS] Mixed GP drum routing, fretboard and silent voice selection');

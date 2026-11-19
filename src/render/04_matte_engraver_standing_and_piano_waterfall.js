@@ -326,6 +326,7 @@
         if (beatInBar >= ev.beat - 0.05 && beatInBar < ev.beat + Math.max(0.22, ev.dur * 0.92)) {
          const ex = drawX + (ev.normX || ptrNormX) * drawW;
          ev.notes.forEach((n) => {
+          if(n.drumRole||n.isRest||n.isTiedDest)return;
           const sy = tabTopPx + (n.str - 1) * tabGapPx;
           c.beginPath();
           c.arc(ex, sy, Math.max(5.5, tabGapPx * 0.50), 0, Math.PI * 2);
@@ -1313,7 +1314,7 @@
        if (isDrumScore && n.step !== undefined) {
         minStep = Math.min(minStep, n.step);
         maxStep = Math.max(maxStep, n.step);
-        const isCym = n.drumRole === 'crash' || n.drumRole === 'hihat' || n.drumRole === 'hihat_open' || n.drumRole === 'ride';
+        const isCym = ['crash','splash','china','hihat','hihat_open','ride'].includes(n.drumRole);
         const isGhost = Boolean(n.ghost || n.drumRole === 'snare_ghost');
         return { ...n, nIdx, midi: 0, step: n.step, isSharp: false, isDead: isCym, isGhost, isOpenCym: n.drumRole === 'hihat_open', isCrash: n.drumRole === 'crash' };
        }
@@ -1513,7 +1514,9 @@
        const digitPx = Math.max(9, Math.round(state.tabFontSize * uScale * densityFactor));
        pitchItems.forEach((p) => {
         const ty = tabTop + (p.str - 1) * tabGap;
-        const rawFretTxt = p.isDead ? '×' : (ev.tech === 'harmonic' ? `<${p.fret}>` : String(p.fret));
+        const harmonic=(p.tech??ev.tech)==='harmonic';
+        const touch=Number(p.harmonicFret);
+        const rawFretTxt = p.isDead ? '×' : harmonic && touch>0 ? `${p.fret}〈${p.harmonicType==='Natural'?touch:p.fret+touch}〉` : harmonic?`〈${p.fret}〉`:String(p.fret);
         const txt = p.isTiedDest ? `(${rawFretTxt})` : rawFretTxt;
         const maskW = (txt.length > 1 ? 13.2 : 9.0) * (state.tabFontSize / 13) * uScale * densityFactor;
         const maskH = 11.2 * (state.tabFontSize / 13) * uScale;
@@ -1655,7 +1658,7 @@
        if (ev.tech === 'tap' || ev.tech === 'harmonic') {
         c.font = `700 ${Math.round(9.5 * uScale)}px Inter, sans-serif`;
         c.fillStyle = pal.accent; c.textAlign = 'center';
-        c.fillText(ev.tech === 'harmonic' ? 'Ⓣ' : 'T', ex, techTopY);
+        c.fillText(ev.tech === 'harmonic' ? (ev.notes.some(n=>n.legato==='pull')?'AH · P':'AH') : 'T', ex, techTopY);
        }
        if (ev.grace && pitchItems[0]) {
         const gx = ex - 7.5 * uScale;
@@ -2207,111 +2210,6 @@
        return { bg: '#FFFFFF', ink: '#1D1D1F', inkSub: '#55555A', staffLine: 'rgba(29,29,31,0.30)', accent: '#0071E3', cursorFill: 'rgba(0,113,227,0.07)', cardBg: '#F8F8FA', cardBorder: 'rgba(0,0,0,0.07)' };
      }
     }
-    function hashUnit(seed) {
-     const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-     return s - Math.floor(s);
-    }
-    function renderDeterministicPointFX(c, cx, cy, dtSec, noteDurSec, seedBase, uScale, accentColor, fxMode) {
-     if (!fxMode || fxMode === 'off') return;
-     const doCondense = fxMode === 'condense' || fxMode === 'combo_cinema';
-     const doGlow     = fxMode === 'glow'     || fxMode === 'combo_cinema';
-     const doShatter  = fxMode === 'shatter'  || fxMode === 'combo_cinema';
-     const doRipple   = fxMode === 'fade_ripple';
-     c.save();
-     if (doCondense && dtSec >= -0.38 && dtSec < 0.01) {
-      const p = Math.max(0, Math.min(1, 1 - (-dtSec / 0.38)));
-      const ease = p * p;
-      const count = 10;
-      for (let i = 0; i < count; i++) {
-       const h1 = hashUnit(seedBase + i * 13.7);
-       const h2 = hashUnit(seedBase + i * 29.3);
-       const maxR = (24 + h1 * 22) * uScale;
-       const curR = maxR * (1 - ease);
-       const ang = i * 2.39996 + h2 * 3.14 + (1 - p) * 2.1;
-       const px = cx + Math.cos(ang) * curR;
-       const py = cy + Math.sin(ang) * curR;
-       const pr = (1.6 + ease * 2.2) * uScale;
-       c.globalAlpha = Math.min(0.92, 0.20 + ease * 0.78);
-       c.fillStyle = i % 2 === 0 ? accentColor : '#60A5FA';
-       c.beginPath();
-       c.arc(px, py, pr, 0, Math.PI * 2);
-       c.fill();
-      }
-      c.globalAlpha = ease * 0.55;
-      c.strokeStyle = accentColor;
-      c.lineWidth = 1.6 * uScale;
-      c.beginPath();
-      c.arc(cx, cy, (22 * (1 - ease) + 6) * uScale, 0, Math.PI * 2);
-      c.stroke();
-     }
-     if (doGlow && dtSec >= 0 && dtSec <= noteDurSec + 0.32) {
-      const life = Math.max(0.28, noteDurSec + 0.25);
-      const u = Math.min(1, dtSec / life);
-      const pulse = Math.pow(1 - u, 1.4);
-      const bloomR = (22 + Math.sin(dtSec * 18) * 3) * uScale;
-      const grad = c.createRadialGradient(cx, cy, 2 * uScale, cx, cy, bloomR);
-      grad.addColorStop(0, accentColor);
-      grad.addColorStop(0.45, 'rgba(56, 189, 248, 0.42)');
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      c.globalAlpha = Math.min(0.95, pulse * 0.88);
-      c.fillStyle = grad;
-      c.beginPath();
-      c.arc(cx, cy, bloomR, 0, Math.PI * 2);
-      c.fill();
-      if (dtSec <= 0.46) {
-       const ru = dtSec / 0.46;
-       c.globalAlpha = (1 - ru) * 0.72;
-       c.strokeStyle = '#60A5FA';
-       c.lineWidth = 2.0 * (1 - ru * 0.5) * uScale;
-       c.beginPath();
-       c.arc(cx, cy, (9 + ru * 24) * uScale, 0, Math.PI * 2);
-       c.stroke();
-      }
-     }
-     if (doRipple && dtSec >= -0.15 && dtSec <= 0.72) {
-      if (dtSec >= 0) {
-       for (let ring = 0; ring < 2; ring++) {
-        const localT = dtSec - ring * 0.14;
-        if (localT < 0 || localT > 0.58) continue;
-        const u = localT / 0.58;
-        c.globalAlpha = Math.pow(1 - u, 1.6) * 0.68;
-        c.strokeStyle = accentColor;
-        c.lineWidth = 1.7 * uScale;
-        c.beginPath();
-        c.arc(cx, cy, (8 + u * 28) * uScale, 0, Math.PI * 2);
-        c.stroke();
-       }
-      }
-     }
-     if (doShatter && dtSec >= 0.01 && dtSec <= 0.58) {
-      const u = (dtSec - 0.01) / 0.57;
-      const easeOut = 1 - Math.pow(1 - u, 2.2);
-      const shardCnt = 11;
-      for (let k = 0; k < shardCnt; k++) {
-       const r1 = hashUnit(seedBase * 1.7 + k * 19.1);
-       const r2 = hashUnit(seedBase * 2.3 + k * 37.9);
-       const ang = (k / shardCnt) * Math.PI * 2 + (r1 - 0.5) * 0.55;
-       const speed = (18 + r2 * 26) * uScale;
-       const sx = cx + Math.cos(ang) * speed * easeOut;
-       const sy = cy + Math.sin(ang) * speed * easeOut + (22 * u * u) * uScale; // subtle gravity!
-       const sz = (4.2 - u * 2.8) * uScale;
-       const rot = r1 * 6.28 + u * (r2 > 0.5 ? 5.2 : -5.2);
-       c.save();
-       c.translate(sx, sy);
-       c.rotate(rot);
-       c.globalAlpha = Math.pow(1 - u, 1.45) * 0.92;
-       c.fillStyle = k % 3 === 0 ? '#FFFFFF' : (k % 2 === 0 ? '#38BDF8' : accentColor);
-       c.beginPath();
-       c.moveTo(0, -sz * 1.25);
-       c.lineTo(sz * 0.9, sz * 0.4);
-       c.lineTo(-sz * 0.85, sz * 0.75);
-       c.closePath();
-       c.fill();
-       c.restore();
-      }
-     }
-     c.restore();
-    }
     function resolveChordFretForString(measure, score, strNum) {
      const numStrings = (TUNING_PRESETS[score.tuningKey] && TUNING_PRESETS[score.tuningKey].strings) || 6;
      const diag = (measure && measure._smartDiagram) || buildSmartChordDiagram((measure && measure.chord) || 'C', measure, score);
@@ -2327,11 +2225,11 @@
      const flatNotes = [];
      const posMap = new Map(); // `${str}_${fret}_${dead}` -> deduplicated node with all hit events!
      const sc = score || getActiveScore();
-     const srcEvs = measure.mergedEvents || measure.events || [];
+     const srcEvs = measure.events || measure.mergedEvents || [];
      srcEvs.forEach((ev, eIdx) => {
       if (ev.isRestEvent || !ev.notes) return;
       ev.notes.forEach((n, nIdx) => {
-       if (n.isTiedDest || n.str < 1 || n.str > numStrings) return;
+       if (n.drumRole || n.isRest || n.isTiedDest || n.str < 1 || n.str > numStrings) return;
        let effFret = n.fret || 0;
        let effDead = Boolean(n.isDead);
        if (effDead && n.isPluckX) {
@@ -2368,103 +2266,6 @@
      }
      return { baseFret, rows, flatNotes, uniqueNodes: Array.from(posMap.values()) };
     }
-    function drawStandingDrumPadCard(c, score, measure, mIdx, cardX, cardY, cardW, cardH, isMainCard, beatInBar, timeSec, pal, uScale, pureAlpha) {
-     const titleFont = OFL_FONTS[state.titleFontKey] || OFL_FONTS.garamond;
-     const tabFont = OFL_FONTS[state.tabFontKey] || OFL_FONTS.inter;
-     const fxMode = state.standingFxMode || 'combo_cinema';
-     const secPerBeat = getSecPerBeat(score);
-     const barStartSec = mIdx * score.beatsPerBar * secPerBeat;
-     const isDarkBg = !pal.bg || pal.bg === '#000000' || state.theme === 'midnight-gold' || state.theme === 'alpha-light';
-     const inkCol = isDarkBg ? '#FFFFFF' : pal.ink;
-     const subCol = isDarkBg ? 'rgba(255,255,255,0.68)' : pal.inkSub;
-     const accentCol = isDarkBg ? '#38BDF8' : pal.accent;
-     c.save();
-     if (!pureAlpha) {
-      const rad = 18 * uScale;
-      c.beginPath();
-      if (c.roundRect) c.roundRect(cardX, cardY, cardW, cardH, rad);
-      else c.rect(cardX, cardY, cardW, cardH);
-      c.fillStyle = pal.cardBg;
-      c.strokeStyle = isMainCard ? accentCol : pal.cardBorder;
-      c.lineWidth = (isMainCard ? 1.6 : 1.0) * uScale;
-      c.fill();
-      c.stroke();
-     }
-     c.font = `700 ${Math.round((isMainCard ? 15 : 11.5) * uScale)}px ${titleFont}`;
-     c.fillStyle = isMainCard ? accentCol : subCol;
-     c.textAlign = 'center'; c.textBaseline = 'top';
-     c.fillText(`第 ${measure.bar} 小节 · 鼓组律动印记`, cardX + cardW * 0.5, cardY + 8 * uScale);
-     const pads = [
-      { role: 'crash', label: 'Crash 吊镲', nx: 0.22, ny: 0.28, r: 0.12 },
-      { role: 'hihat', label: 'Hi-Hat 踩镲', nx: 0.50, ny: 0.26, r: 0.115 },
-      { role: 'ride',  label: 'Ride 叮叮',  nx: 0.78, ny: 0.28, r: 0.12 },
-      { role: 'tom1',  label: 'Tom 1',      nx: 0.30, ny: 0.52, r: 0.105 },
-      { role: 'snare', label: 'Snare 军鼓', nx: 0.50, ny: 0.56, r: 0.13 },
-      { role: 'tom2',  label: 'Tom 2',      nx: 0.70, ny: 0.52, r: 0.105 },
-      { role: 'kick',  label: 'Kick 底鼓',  nx: 0.50, ny: 0.81, r: 0.145 },
-      { role: 'tom3',  label: 'Tom 3 落地', nx: 0.79, ny: 0.79, r: 0.11 }
-     ];
-     const padUsed = new Map();
-     const padNowHit = new Map();
-     (measure.events || []).forEach((ev, eIdx) => {
-      if (ev.isRestEvent) return;
-      const dt = timeSec - (barStartSec + ev.beat * secPerBeat);
-      const durS = Math.max(0.20, (ev.dur || 0.5) * secPerBeat);
-      const roles = (ev.drumVoices && ev.drumVoices.length) ? ev.drumVoices.map(r => r === 'snare_ghost' ? 'snare' : r) : ['hihat'];
-      roles.forEach((rl) => {
-       const normRole = rl === 'hihat_open' ? 'hihat' : rl;
-       padUsed.set(normRole, (padUsed.get(normRole) || 0) + 1);
-       if (isMainCard && dt >= -0.03 && dt <= durS) {
-        padNowHit.set(normRole, { dt, durS, seed: mIdx * 71 + eIdx * 13 });
-       }
-      });
-     });
-     const minDim = Math.min(cardW, cardH);
-     pads.forEach((pd, pIdx) => {
-      const px = cardX + pd.nx * cardW;
-      const py = cardY + pd.ny * cardH;
-      const pr = pd.r * minDim;
-      const usedCnt = padUsed.get(pd.role) || 0;
-      const hitInfo = padNowHit.get(pd.role);
-      if (hitInfo && fxMode !== 'off') {
-       renderDeterministicPointFX(c, px, py, hitInfo.dt, hitInfo.durS, hitInfo.seed + pIdx, uScale, accentCol, fxMode);
-      }
-      c.beginPath();
-      c.arc(px, py, pr * (hitInfo ? 1.08 : 1.0), 0, Math.PI * 2);
-      c.fillStyle = hitInfo
-       ? accentCol
-       : (usedCnt > 0 ? (isDarkBg ? 'rgba(56,189,248,0.20)' : 'rgba(0,113,227,0.12)') : (pureAlpha ? 'rgba(128,128,136,0.10)' : 'rgba(128,128,136,0.08)'));
-      c.fill();
-      c.lineWidth = (hitInfo ? 2.6 : (usedCnt > 0 ? 1.8 : 1.0)) * uScale;
-      c.strokeStyle = hitInfo ? '#FFFFFF' : (usedCnt > 0 ? accentCol : subCol);
-      c.stroke();
-      c.font = `700 ${Math.max(8, Math.round(9.5 * uScale))}px ${tabFont}`;
-      c.fillStyle = hitInfo ? '#FFFFFF' : inkCol;
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(pd.label.split(' ')[0], px, py - (usedCnt > 0 ? 3 * uScale : 0));
-      if (usedCnt > 0) {
-       c.font = `600 ${Math.max(7, Math.round(8 * uScale))}px ${tabFont}`;
-       c.fillStyle = hitInfo ? 'rgba(255,255,255,0.9)' : subCol;
-       c.fillText(`×${usedCnt}`, px, py + 7 * uScale);
-      }
-     });
-     if (isMainCard) {
-      const stripW = cardW * 0.84;
-      const stripX = cardX + (cardW - stripW) * 0.5;
-      const stripY = cardY + cardH - 12 * uScale;
-      const stepW = stripW / 16;
-      const curStep16 = Math.min(15, Math.max(0, Math.floor((beatInBar / Math.max(1, score.beatsPerBar)) * 16)));
-      const activeBeatSlots = new Set((measure.events || []).filter(e => !e.isRestEvent).map(e => Math.min(15, Math.round((e.beat / Math.max(1, score.beatsPerBar)) * 16))));
-      for (let st = 0; st < 16; st++) {
-       const sx = stripX + st * stepW + 1;
-       const hasHit = activeBeatSlots.has(st);
-       const isCur = st === curStep16;
-       c.fillStyle = isCur ? accentCol : (hasHit ? (isDarkBg ? 'rgba(56,189,248,0.45)' : 'rgba(0,113,227,0.35)') : (st % 4 === 0 ? 'rgba(128,128,136,0.32)' : 'rgba(128,128,136,0.14)'));
-       c.fillRect(sx, stripY - (isCur ? 3 * uScale : 0), Math.max(2, stepW - 2), (isCur ? 6 : 3.5) * uScale);
-      }
-     }
-     c.restore();
-    }
     function drawSafeBottomRoundedKey(c, x, y, w, h, r) {
      const rad = Math.max(0, Math.min(r, w * 0.45, h * 0.45));
      c.beginPath();
@@ -2491,8 +2292,8 @@
       (m.events || []).forEach((ev, eIdx) => {
        if (ev.isRestEvent || !ev.notes) return;
        ev.notes.forEach((n) => {
-        if (n.isRest) return;
-        let midi = n.midi;
+        if (n.isRest || n.isTiedDest || n.drumRole) return;
+        let midi = n.trackId!=null && Number.isFinite(n.midi)? n.midi+harmonicOffset(n):n.midi;
         if (typeof midi !== 'number') {
          let f = n.fret || 0;
          if (n.isDead) {
@@ -2990,6 +2791,11 @@
       const nodeCol = nd.voiceIdx >= 1 ? '#F59E0B' : accentCol;
       if (isMainCard && fxMode !== 'off' && activeDtSec < 50) {
        renderDeterministicPointFX(c, drawX, drawY, activeDtSec, activeDurSec, mIdx * 97 + nodeIdx * 17 + nd.str, uScale, nodeCol, fxMode);
+       if(!reducedScoreMotion.matches && activeDtSec>=0 && activeDtSec<.24 && (fxMode==='combo_cinema'||fxMode==='glow')){
+        const wave=Math.sin(activeDtSec*115)*Math.exp(-activeDtSec*15)*3*uScale;
+        c.save();c.lineWidth=1.1*uScale;c.strokeStyle=nodeCol;c.globalAlpha=.55*Math.exp(-activeDtSec*8);
+        c.beginPath();c.moveTo(drawX,drawY);c.bezierCurveTo(drawX+wave,drawY-9*uScale,drawX-wave,drawY-19*uScale,drawX,drawY-28*uScale);c.stroke();c.restore();
+       }
       }
       if (nd.isDead) {
        c.strokeStyle = isNowHit ? nodeCol : subCol;
@@ -3065,7 +2871,7 @@
     function resolveActiveStandingVisualizerKind(score) {
      const mode = state.standingInstrumentMode || 'auto';
      if (mode !== 'auto') return mode;
-     if (score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') return 'drum_pad';
+     if (score.onlyDrums || score.tracks?.find(t=>String(t.id)===String(score.activeTrackId))?.drums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') return 'drum_pad';
      if (score.notationKind === 'jianpu_grand' || score.notationKind === 'jianpu' || score.notationKind === 'staff5_only') return 'piano_waterfall';
      return 'guitar_grid';
     }
@@ -3178,7 +2984,7 @@
       return;
      }
      const stStyle = state.standingStyle || 'dual_deck';
-     const isDrumVis = visKind === 'drum_pad';
+     const isDrumVis = visKind === 'drum_pad' || visKind === 'drum_lanes';
      const isGiantSingle = forceSingleCard || isDrumVis || state.barsPerRowMode === '1bar' || stMul >= 2.15 || stStyle !== 'dual_deck';
      const useDual = !isGiantSingle && nextM && virtW >= 480;
      const mEffBeats = Math.max(0.5, getMeasureEffectiveBeats(curM, score));

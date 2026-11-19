@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
-  <title>OpenScoreFlow Studio v20.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
+  <title>OpenScoreFlow Studio v21.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
   <!-- OSF_LOCAL_DEPS -->
   <style>
 /* {{OSF_STYLES_CSS}} */  </style>
@@ -47,7 +47,7 @@
        </svg>
       </div>
       <div class="hidden xl:flex flex-col leading-none mr-0.5">
-       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v20.0</span></span>
+       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v21.0</span></span>
        <span class="text-[9.5px] text-[#6E6E73] mt-0.5">全比例自适应 · 16分与小打精校 · 零溢出工作台</span>
       </div>
       <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
@@ -328,7 +328,7 @@
           </div>
          </div>
          <div id="dropZoneOverlay" class="pointer-events-none absolute inset-2 rounded-xl border-2 border-dashed border-[#0071E3] bg-white/94 backdrop-blur-sm hidden items-center justify-center flex-col gap-1 z-30">
-          <div class="text-[13.5px] font-semibold text-[#0071E3]">松手启动四阶识别：信息区剥离 → 连谱切分 → 双层节拍守恒</div>
+          <div class="text-[15px] font-semibold text-[#0071E3]">松开以导入文件</div>
           <div class="text-[11px] text-[#6E6E73]">支持图片、PDF、GP3-GP8、MusicXML、架子鼓谱、双层钢琴简谱（或 Ctrl+V 粘贴）</div>
          </div>
          <div id="safeZoneOverlay" class="pointer-events-none absolute inset-0 hidden">
@@ -625,8 +625,9 @@
            <span class="text-[11px] font-semibold text-[#1D1D1F]">多声部 / 多音轨融合与双谱并排设置</span>
            <span id="multiVoiceCountBadge" class="text-[10px] font-mono text-[#0071E3] font-semibold">自动识别声部</span>
           </div>
+          <label id="scoreTrackField" hidden>乐器轨道 <select id="scoreTrack"></select></label>
           <div class="grid grid-cols-3 gap-1">
-           <button type="button" data-vmode="merged" class="voice-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">单谱融合(推荐)</button>
+           <button type="button" data-vmode="merged" class="voice-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">全部声部</button>
            <button type="button" data-vmode="dual_row" class="voice-mode-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">上下双行分声部</button>
            <button type="button" data-vmode="side_by_side" class="voice-mode-btn py-1.5 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10.5px] font-medium">左右并排对照</button>
           </div>
@@ -681,11 +682,11 @@
            <button type="button" data-ststyle="monolith_3d" class="st-style-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">3D微透视立碑</button>
           </div>
           <div class="grid grid-cols-3 gap-1">
-           <button type="button" data-fxmode="combo_cinema" class="fx-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">全效(凝+光+碎)</button>
-           <button type="button" data-fxmode="condense" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">星尘凝结</button>
-           <button type="button" data-fxmode="shatter" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">晶格碎裂</button>
-           <button type="button" data-fxmode="glow" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">呼吸流光</button>
-           <button type="button" data-fxmode="fade_ripple" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">水波淡入淡出</button>
+           <button type="button" data-fxmode="combo_cinema" class="fx-mode-btn py-1.5 rounded-lg bg-[#0071E3] text-white text-[10.5px] font-semibold">合奏回弹</button>
+           <button type="button" data-fxmode="condense" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">入拍预示</button>
+           <button type="button" data-fxmode="shatter" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">击点短线</button>
+           <button type="button" data-fxmode="glow" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">余振光晕</button>
+           <button type="button" data-fxmode="fade_ripple" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#1D1D1F] border border-black/[0.06] text-[10.5px] font-medium">单圈余波</button>
            <button type="button" data-fxmode="off" class="fx-mode-btn py-1.5 rounded-lg bg-white text-[#6E6E73] border border-black/[0.06] text-[10.5px] font-medium">关闭特效</button>
           </div>
           <div class="pt-1 space-y-1.5">
@@ -704,6 +705,7 @@
             <button type="button" data-stinst="piano_waterfall" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">钢琴落帧</button>
             <button type="button" data-stinst="piano_imprint" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">定格琴键</button>
             <button type="button" data-stinst="drum_pad" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">立式鼓组</button>
+            <button type="button" data-stinst="drum_lanes" class="st-inst-btn py-1 rounded-lg bg-white border border-black/[0.08] text-[#1D1D1F] text-[10px] font-medium">鼓点轨迹</button>
            </div>
            <div class="flex items-center justify-between text-[11px] bg-white px-2.5 py-1.5 rounded-xl border border-black/[0.06]">
             <span class="font-medium text-[#1D1D1F]">立式全透明无底框（仅悬浮琴弦与光效）</span>
@@ -1668,7 +1670,7 @@
       <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
        <div>
         <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
-        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v20.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
+        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v21.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
        </div>
        <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
       </div>
@@ -1676,7 +1678,7 @@
        <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
          <div>
-          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v20.0.0</span></div>
+          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v21.0.0</span></div>
           <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
          </div>
          <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>

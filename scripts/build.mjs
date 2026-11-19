@@ -7,10 +7,10 @@ const html = read('src/index_shell.html');
 const vendor = 'src/vendor/';
 const libs = ['jszip-3.10.1/dist/jszip.min.js','mp4-muxer-5.2.2/build/mp4-muxer.js','webm-muxer-5.1.4/build/webm-muxer.js'];
 const pdf = ['pdf.min.mjs','pdf.worker.min.mjs'].map(name => fs.readFileSync(vendor+'pdfjs-dist-4.10.38/build/'+name).toString('base64'));
-const modules = ['ui/01','omr/02','ui/03','render/04','audio/05','video/06','ocr/07','ui/08'].map(prefix => {
+const modules = [read('src/render/drum_stage.js'),read('src/omr/printed_tab.js'), ...['ui/01','omr/02','ui/03','render/04','audio/05','video/06','ocr/07','ui/08'].map(prefix => {
   const [dir, stem] = prefix.split('/');
   return read(`src/${dir}/${fs.readdirSync(`src/${dir}`).find(n => n.startsWith(stem+'_'))}`);
-});
+})];
 const licenses = fs.readdirSync(vendor,{recursive:true}).filter(p=>/license/i.test(p)).map(p=>p+'\n'+read(vendor+p)).join('\n\n');
 const fonts = [['Inter','inter-latin-wght-normal.woff2','100 900'],['EB Garamond','eb-garamond-latin-500-normal.woff2','500']].map(([family,file,weight])=>`@font-face{font-family:'${family}';font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${fs.readFileSync(vendor+file).toString('base64')}) format('woff2')}`).join('\n');
 const resources = `<style>${fonts}\n${read(vendor+'utilities.css')}</style>` + libs.map(path=>`<script>${read(vendor+path).replace(/<\/script/gi,'<\\/script')}</script>`).join('\n') + pdf.map((data,i)=>`<script type="application/octet-stream" id="osf-pdf-${i}">${data}</script>`).join('\n') + `<script type="text/plain" id="openSourceLicenses">${licenses.replace(/<\/script/gi,'<\\/script')}</script>`;
@@ -19,7 +19,7 @@ fs.mkdirSync('dist',{recursive:true});
 const sizeBytes = Buffer.byteLength(out);
 const sha256 = createHash('sha256').update(out).digest('hex');
 fs.writeFileSync('dist/OpenScoreFlow_Studio.html',out);
-fs.writeFileSync('dist/version.json',JSON.stringify({version:'20.0.0',sizeBytes,sha256},null,2)+'\n');
+fs.writeFileSync('dist/version.json',JSON.stringify({version:'21.0.0',sizeBytes,sha256},null,2)+'\n');
 for (const name of ['sw.js','manifest.webmanifest','icon.svg','index.html']) fs.copyFileSync('src/pwa/'+name,'dist/'+name);
 fs.writeFileSync('dist/sw.js',read('dist/sw.js').replace('BUILD_HASH',sha256));
 const total=fs.readdirSync('dist').reduce((n,p)=>n+fs.statSync('dist/'+p).size,0);

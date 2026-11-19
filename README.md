@@ -1,4 +1,4 @@
-# OpenScoreFlow Studio v20.0
+# OpenScoreFlow Studio v21.0
 
 离线曲谱导入、校谱和视频叠谱工作台。直接打开 `dist/OpenScoreFlow_Studio.html` 即可使用单文件版。将 `dist/` 的全部文件置于同一 HTTPS 目录可启用安装与断网重开。用户导入的歌曲保存在浏览器本机。
 

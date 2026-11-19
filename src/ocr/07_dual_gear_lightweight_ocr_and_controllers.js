@@ -238,6 +238,7 @@
      c2d.fillRect(0, 0, omrCnv.width, omrCnv.height);
      c2d.drawImage(img, 0, 0, omrCnv.width, omrCnv.height);
      omrCnv.drumRows=findDrumBarRows(hdCnv);
+     omrCnv.detailImage=img;
      const omrScan = runUniversalJsOmrOnCanvas(omrCnv, 0, 1, 0);
      return {
       name: (file.name || '曲谱页').replace(/\.[^.]+$/, ''),
@@ -871,7 +872,7 @@
       jianpu_stage: '简谱视奏',
       piano_waterfall: '钢琴瀑布',
       piano_imprint: '定格琴键',
-      drum_pad: '立式鼓组',
+      drum_pad: '俯视鼓组', drum_lanes:'鼓点轨迹',
       guitar_grid: '吉他把位'
      };
      const lbl = document.getElementById('standingInstShortLabel');
@@ -918,7 +919,7 @@
      showToast(`已切换至 ${pct}% 巨幅比例（主舞台与视频叠谱同步生效）`);
     }
     document.getElementById('btnCycleStandingInstrument').addEventListener('click', () => {
-     const order = ['auto', 'staff5_stage', 'jianpu_stage', 'guitar_grid', 'piano_waterfall', 'piano_imprint', 'drum_pad'];
+     const order = ['auto', 'staff5_stage', 'jianpu_stage', 'guitar_grid', 'piano_waterfall', 'piano_imprint', 'drum_pad','drum_lanes'];
      const cur = state.standingInstrumentMode || 'auto';
      state.standingInstrumentMode = order[(order.indexOf(cur) + 1) % order.length];
      if (state.cameraMode !== 'standing') {
@@ -928,7 +929,7 @@
      syncStandingAndFxUI();
      syncTransportUI();
      const names = { auto: '智能随谱匹配', staff5_stage: '五线谱巨幅动态视奏台', jianpu_stage: '简谱巨幅叠音视奏台', piano_waterfall: '钢琴落帧瀑布 + 琴键实时追踪', piano_imprint: '钢琴立式放帧定格卡', drum_pad: '立式 8 垫架子鼓组 + 16分步进轨', guitar_grid: '吉他/尤克里里立式和弦把位印记' };
-     showToast(`已切换图形谱形态：${names[state.standingInstrumentMode]}`);
+     showToast(`已切换图形谱形态：${names[state.standingInstrumentMode]||'鼓点轨迹'}`);
     });
     document.querySelectorAll('.st-inst-btn').forEach((b) => {
      b.addEventListener('click', () => {

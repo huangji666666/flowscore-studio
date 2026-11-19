@@ -1138,19 +1138,19 @@
      }
     });
     const FX_MODE_LABELS = {
-     combo_cinema: '特效:全开',
-     condense:     '特效:凝结',
-     shatter:      '特效:碎裂',
+     combo_cinema: '特效:合奏',
+     condense:     '特效:预示',
+     shatter:      '特效:短线',
      glow:         '特效:流光',
-     fade_ripple:  '特效:淡入',
+     fade_ripple:  '特效:余波',
      off:          '特效:关闭'
     };
     const FX_FULL_NAMES = {
-     combo_cinema: '全套大片光效（拍前星尘凝结 + 击弦流光 + 晶格碎裂）',
-     condense:     '星尘凝结特效（拍前微粒向把位向心聚拢成音）',
-     shatter:      '晶格碎裂特效（击弦瞬间迸裂几何晶屑并消散）',
-     glow:         '呼吸流光特效（柔和光晕脉冲 + 竖弦驻波振动）',
-     fade_ripple:  '水波涟漪淡入淡出（极简温润呼吸过渡）',
+     combo_cinema: '合奏回弹',
+     condense:     '入拍预示',
+     shatter:      '击点短线',
+     glow:         '余振光晕',
+     fade_ripple:  '单圈余波',
      off:          '已关闭全部光效（纯净极简矢量模式）'
     };
     function syncStandingAndFxUI() {
@@ -1163,7 +1163,7 @@
      }
      const fxLbl = document.getElementById('fxModeShortLabel');
      const fxBtn = document.getElementById('btnCycleVisualFX');
-     if (fxLbl) fxLbl.textContent = FX_MODE_LABELS[state.standingFxMode] || '特效:全开';
+     if (fxLbl) fxLbl.textContent = FX_MODE_LABELS[state.standingFxMode] || '特效:合奏';
      if (fxBtn) {
       fxBtn.className = state.standingFxMode === 'off'
        ? 'h-6 px-2 rounded-full bg-black/[0.05] text-[#6E6E73] text-[10px] font-medium flex items-center gap-0.5 apple-transition'

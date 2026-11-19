@@ -12,9 +12,26 @@ function gpDrumRole(midi){
  if ([37,38,39,40].includes(midi)) return 'snare';
  if ([42,44].includes(midi)) return 'hihat';
  if (midi===46) return 'hihat_open';
- if ([49,52,55,57].includes(midi)) return 'crash';
+ if (midi===55) return 'splash';
+ if (midi===52) return 'china';
+ if ([49,57].includes(midi)) return 'crash';
  if ([51,53,59].includes(midi)) return 'ride';
- return midi<=45?'tom_low':'tom_high';
+ if ([41,43].includes(midi))return 'tom3';
+ if ([45,47].includes(midi))return 'tom2';
+ if ([48,50].includes(midi))return 'tom1';
+ return 'percussion';
+}
+function harmonicOffset(n,tech=n.tech){
+ if(tech!=='harmonic')return 0;
+ const fret=Number(n.harmonicFret);
+ if(!(fret>0))return 12;
+ const node=1-2**(-fret/12);
+ let best=2,error=Infinity;
+ for(let partial=2;partial<=16;partial++){
+  const distance=Math.abs(Math.max(1,Math.round(node*partial))/partial-node);
+  if(distance<error-.001){error=distance;best=partial;}
+ }
+ return Math.round(12*Math.log2(best))-(n.harmonicType==='Natural'?n.fret:0);
 }
 async function clearStudioStaticCache(){
  if(!('caches' in window))return;
@@ -123,11 +140,36 @@ function syncBacking(s){
 }
 function syncNotationLayers(){
  const score=getActiveScore();
+ const picker=document.getElementById('scoreTrack');
+ if(picker.dataset.score!==score.id){
+  picker.dataset.score=score.id;picker.replaceChildren(new Option('全部乐器',''));
+  for(const t of score.tracks||[])picker.add(new Option(t.name||`轨道 ${picker.length}`,t.id));
+  document.getElementById('scoreTrackField').hidden=picker.length<2;
+ }
+ picker.value=score.activeTrackId??'';
  for(const b of document.querySelectorAll('[data-layer]')){
   const drum=b.dataset.layer==='drums';
   b.disabled=drum && !(score.notationKind==='drum_5'||score.tracks?.some(t=>t.drums));
   b.setAttribute('aria-pressed',String(drum?(score.notationKind==='drum_5'||!!score.showDrums):!score.onlyDrums&&!!(notationModes.indexOf(state.staffMode)&layerBits[b.dataset.layer])));
  }
+}
+document.getElementById('scoreTrack').onchange=e=>{
+ const s=getActiveScore();stopPlayback();s.activeTrackId=e.target.value||null;
+ syncScoreActiveVoiceEvents(s);persistScoreToBrowserCache(s);resizeStage();syncTransportUI();
+};
+
+// Keep the same controls and listeners when changing between compact and desktop layouts.
+const compactStage=matchMedia('(max-width: 820px), (max-height: 540px)');
+for(const bar of document.querySelectorAll('.osf-region-topbar')){
+ const tools=bar.querySelector('.osf-pill-scroller');if(!tools)continue;
+ const details=document.createElement('details'),summary=document.createElement('summary');
+ const video=!!bar.closest('#videoStudioArea') || !bar.closest('#stageViewportArea');
+ summary.textContent=video?'剪辑设置':'谱面设置'; details.className='stage-options'; details.append(summary);tools.before(details);
+ const arrange=()=>{details.open=false;details.hidden=!compactStage.matches;if(compactStage.matches)details.append(tools);else details.after(tools);};
+ arrange();compactStage.addEventListener('change',arrange);
+ document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false;});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus();}});
+ tools.addEventListener('click',e=>{if(e.target.closest('button')&&details.open)details.open=false;});
 }
 document.querySelectorAll('[data-layer]').forEach(b=>b.addEventListener('click',()=>{
  const s=getActiveScore(),bit=layerBits[b.dataset.layer];

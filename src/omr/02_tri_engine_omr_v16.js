@@ -1275,7 +1275,7 @@ const TUNING_PRESETS = {
      }
      const curEval = evaluateCandidate(currentTuningKey, currentCapo);
      if (curEval.checked < 4) {
-      return { status: 'verified_match', currentRate: 1.0, conflicts: [], message: '谱面结构与音符序列已对齐' };
+      return { status: 'insufficient_evidence', currentRate: curEval.rate, conflicts: curEval.conflicts, message: '可比音符不足，请核对调弦与变调夹' };
      }
      let bestKey = currentTuningKey, bestCapo = currentCapo, bestRate = curEval.rate;
      if (curEval.rate < 0.78) {
@@ -3854,7 +3854,10 @@ const TUNING_PRESETS = {
      let dark=0;
      for(let i=0;i<gray.length;i++) if(gray[i]<190)dark++;
      if(dark<Math.max(8,W*H*.0001)) throw Error(`第 ${pageIdx+1} 页未检测到谱面，请检查图片或 PDF`);
-     return runUniversalJsOmrFromRgbaOrGray(gray, colorDiff, W, H, pageIdx, startBar, startRow, redChan,canvas.drumRows);
+     const scan=runUniversalJsOmrFromRgbaOrGray(gray, colorDiff, W, H, pageIdx, startBar, startRow, redChan,canvas.drumRows);
+     if(scan.notationKind==='coupled_5_6' && canvas.detailImage) refinePrintedTab(scan,canvas.detailImage);
+     if(scan.notationKind==='drum_5' && canvas.detailImage && scan.beatsPerBar===4 && scan.beatUnit===4) refineRegularDrumGroove(scan,canvas.detailImage);
+     return scan;
     }
 
     // Read hairline bar boundaries before resizing the recognition image.
