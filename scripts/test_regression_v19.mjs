@@ -63,3 +63,25 @@ assert.deepEqual(Array.from(probe.drumAttacks(beat),n=>n.role),['kick','splash']
 assert.deepEqual(Array.from(probe.computeStandingCardGeometry(bar,6,{}).flatNotes,n=>n.fret),[1]);
 probe.syncScoreActiveVoiceEvents({measures:[bar],beatsPerBar:4});assert(bar.events.every(e=>e.isRestEvent));
 console.log('[PASS] Mixed GP drum routing, fretboard and silent voice selection');
+
+// Send a mixed selection through the actual dispatcher, including a failed GP in the middle.
+const imports = [], raster = [], selected = [], messages = [];
+const dispatcher = vm.createContext({
+ state:{cachedVault:[]}, window:{}, stopPlayback(){}, setLiveImportBanner(){},
+ sniffUniversalScoreKind:async f=>f.kind,
+ parseSymbolicGpOrMusicXml:async f=>{imports.push(f.name);return f.bad ? null : {id:f.name,title:f.name,measures:[]};},
+ persistScoreToBrowserCache:async()=>{}, selectScoreById:id=>selected.push(id),
+ importRasterScorePages:pages=>raster.push(...pages.map(p=>p.file.name)), showToast:text=>messages.push(text)
+});
+vm.runInContext(html.slice(html.indexOf('let importQueue ='),html.indexOf('async function importRasterScorePages')),dispatcher);
+const files=[{name:'page.png',kind:'image'},{name:'a.gp',kind:'gp_zip'},{name:'bad.gp5',kind:'gp345',bad:true},{name:'b.gpx',kind:'gpx'}];
+await dispatcher.handleUserImportedFiles(files);
+assert.deepEqual(imports,['a.gp','bad.gp5','b.gpx']);assert.deepEqual(raster,['page.png']);
+assert.deepEqual(selected,['a.gp']);assert.equal(dispatcher.state.cachedVault.length,2);assert.match(messages.at(-1),/bad\.gp5/);
+vm.runInContext(html.slice(html.indexOf('function getWrittenNoteMidiForNotation('),html.indexOf('function resolveScoreJianpuKeyInfo(')),probe);
+const tuning=[64,59,55,50,45,40],alternate=[62,57,54,50,45,38];
+const song={capo:0,tracks:[{id:'a',tuning,capo:0},{id:'b',tuning:alternate,capo:3}]};
+assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'a',str:1,fret:2},song,tuning),78);
+assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'b',str:1,fret:2},song,tuning),76);
+assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'b',str:1,fret:2},song,tuning,true),79);
+console.log('[PASS] Mixed imports, file-level failure isolation and track-specific written pitch');

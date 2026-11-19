@@ -720,6 +720,10 @@
      return bestRoot;
     }
     function getWrittenNoteMidiForNotation(n, score, tuningMidi, applyCapo = false) {
+     const track = n.trackId != null && score.tracks?.find(t => t.id === n.trackId);
+     if (track && !track.drums && Number.isFinite(track.tuning?.[n.str-1])) {
+      return track.tuning[n.str-1] + (n.fret || 0) + (applyCapo ? track.capo ?? score.capo ?? 0 : 0) + 12;
+     }
      const cap = applyCapo ? (score.capo || 0) : 0;
      const isGuitarLike = score.notationKind !== 'jianpu_grand' && score.notationKind !== 'jianpu' && score.notationKind !== 'staff5_only';
      if (isGuitarLike && n.str >= 1 && n.str <= tuningMidi.length) {
@@ -1332,9 +1336,7 @@
         maxStep = Math.max(maxStep, deadStep);
         return { ...n, nIdx, midi: 0, step: deadStep, isSharp: false, isDead: true };
        }
-       const capOff = state.concertPitchStaff ? (score.capo || 0) : 0;
-       const isGtr = score.notationKind !== 'jianpu_grand' && score.notationKind !== 'jianpu' && score.notationKind !== 'staff5_only';
-       const midi = (!isGtr && typeof n.midi === 'number' && n.midi > 0) ? (n.midi + capOff - 12) : ((tuningMidi[n.str - 1] || 52) + capOff + n.fret);
+       const midi = getWrittenNoteMidiForNotation(n, score, tuningMidi, state.concertPitchStaff) - 12;
        const info = midiToDiatonicStepAndSharp(midi);
        minStep = Math.min(minStep, info.step);
        maxStep = Math.max(maxStep, info.step);

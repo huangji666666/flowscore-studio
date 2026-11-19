@@ -19,7 +19,7 @@ fs.mkdirSync('dist',{recursive:true});
 const sizeBytes = Buffer.byteLength(out);
 const sha256 = createHash('sha256').update(out).digest('hex');
 fs.writeFileSync('dist/OpenScoreFlow_Studio.html',out);
-fs.writeFileSync('dist/version.json',JSON.stringify({version:'21.0.0',sizeBytes,sha256},null,2)+'\n');
+fs.writeFileSync('dist/version.json',JSON.stringify({version:JSON.parse(read('package.json')).version,sizeBytes,sha256},null,2)+'\n');
 for (const name of ['sw.js','manifest.webmanifest','icon.svg','index.html']) fs.copyFileSync('src/pwa/'+name,'dist/'+name);
 fs.writeFileSync('dist/sw.js',read('dist/sw.js').replace('BUILD_HASH',sha256));
 const total=fs.readdirSync('dist').reduce((n,p)=>n+fs.statSync('dist/'+p).size,0);

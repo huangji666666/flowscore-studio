@@ -478,22 +478,6 @@
       await handleUserImportedFiles(picked);
      }
     });
-    const _origHandleImported = handleUserImportedFiles;
-    handleUserImportedFiles = async function(fileList) {
-     const files = Array.from(fileList || []);
-     if (!files.length) return;
-     const kinds = await Promise.all(files.map(f => sniffUniversalScoreKind(f)));
-     const pureImages = files.filter((_, i) => kinds[i] === 'image');
-     if (pureImages.length >= 2 && pureImages.length === files.length) {
-      await openMultiImageRouterModal(pureImages, false);
-      return;
-     }
-     await _origHandleImported(files);
-     const active = getActiveScore();
-     if (active && !active.isPublicDemo && active.pageDataUrls && active.pageDataUrls.length > 0) {
-      await runDualGearTextAndLyricOcrOnScore(active, false);
-     }
-    };
     function refreshBatchAnomalySummary() {
      const s = getActiveScore();
      const badge = document.getElementById('batchAnomalyBadge');

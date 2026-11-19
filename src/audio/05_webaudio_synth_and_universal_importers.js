@@ -338,6 +338,7 @@
      if (ascii.includes('FICHIER GUITAR PRO') || ascii.includes('FICHIER GUITAR')) return 'gp345';
      if (ascii.startsWith('BCFZ') || ascii.startsWith('BCFS')) return 'gpx';
      if (ascii.startsWith('MThd')) return 'midi';
+     if ((head[0] === 0x89 && ascii.slice(1,4) === 'PNG') || (head[0] === 255 && head[1] === 216 && head[2] === 255) || /^(GIF8|BM|RIFF....WEBP)/.test(ascii)) return 'image';
      if (head.length >= 4 && head[0] === 0x50 && head[1] === 0x4B && head[2] === 0x03 && head[3] === 0x04) {
       if (ext === 'gp' || ext === 'gp7' || ext === 'gp8') return 'gp_zip';
       if (ext === 'mxl') return 'mxl_zip';
@@ -347,23 +348,26 @@
       return 'xml';
      }
      if (['gp3', 'gp4', 'gp5'].includes(ext)) return 'gp345';
-     if (ext === 'gpx') return 'gpx';
+     if (ext === 'gpx' || ext === 'gp6') return 'gpx';
      if (['gp', 'gp7', 'gp8'].includes(ext)) return 'gp_zip';
      if (['xml', 'musicxml', 'gpif'].includes(ext)) return 'xml';
      if (ext === 'mxl') return 'mxl_zip';
      if (['mid', 'midi'].includes(ext)) return 'midi';
      if (ext === 'pdf' || (file.type && file.type.includes('pdf'))) return 'pdf';
-     return 'image';
+     if (/^image\//.test(file.type) || /^(png|jpe?g|gif|bmp|tiff?|webp|avif|heic|heif|svg|ico)$/.test(ext) || ascii.slice(4,8)==='ftyp' && /avif|avis|heic|heix|mif1/.test(ascii)) return 'image';
+     return 'unknown';
     }
     function unpackGpxBcfzToGpifXml(u8) {
      let bcfs = u8;
      const sig = String.fromCharCode(u8[0] || 0, u8[1] || 0, u8[2] || 0, u8[3] || 0);
      if (sig === 'BCFZ') {
       const expectedLen = (u8[4] | (u8[5] << 8) | (u8[6] << 16) | (u8[7] << 24)) >>> 0;
-      const out = new Uint8Array(Math.min(Math.max(expectedLen, 65536), 32 * 1024 * 1024));
+      if (!expectedLen || expectedLen > 32 * 1024 * 1024) throw Error('GPX 解压长度超出支持范围');
+      const out = new Uint8Array(expectedLen);
       let outPos = 0, bitPos = 64;
       const totalBits = u8.length * 8;
       const readBits = (n) => {
+       if (bitPos+n>totalBits) throw Error('GPX 压缩数据不完整');
        let v = 0;
        for (let i = 0; i < n && bitPos < totalBits; i++, bitPos++) {
         const b = (u8[bitPos >> 3] >> (7 - (bitPos & 7))) & 1;
@@ -372,6 +376,7 @@
        return v;
       };
       const readBitsReversed = (n) => {
+       if (bitPos+n>totalBits) throw Error('GPX 压缩数据不完整');
        let v = 0;
        for (let i = 0; i < n && bitPos < totalBits; i++, bitPos++) {
         const b = (u8[bitPos >> 3] >> (7 - (bitPos & 7))) & 1;
@@ -386,8 +391,8 @@
         const offs = readBitsReversed(wordSize);
         const sz = readBitsReversed(wordSize);
         const srcPos = outPos - offs;
-        if (srcPos < 0 || sz <= 0) break;
-        for (let i = 0; i < sz && outPos < out.length; i++) {
+        if (srcPos < 0) throw Error('GPX 压缩引用无效');
+        for (let i = 0; i < Math.min(offs,sz) && outPos < out.length; i++) {
          out[outPos] = out[srcPos + i];
          outPos++;
         }
@@ -398,14 +403,28 @@
         }
        }
       }
-      bcfs = out.subarray(0, outPos);
+      if (outPos !== expectedLen) throw Error('GPX 解压数据不完整');
+      bcfs = out;
      }
-     const dec = new TextDecoder('utf-8', { fatal: false });
-     const fullTxt = dec.decode(bcfs);
-     const sIdx = fullTxt.indexOf('<GPIF');
-     const eIdx = fullTxt.lastIndexOf('</GPIF>');
-     if (sIdx !== -1 && eIdx > sIdx) {
-      return fullTxt.slice(sIdx, eIdx + 7);
+     const dec = new TextDecoder('utf-8');
+     if (dec.decode(bcfs.subarray(0,4)) !== 'BCFS') return '';
+     const data = bcfs.subarray(4);
+     const view = new DataView(data.buffer,data.byteOffset,data.byteLength);
+     const sector = 4096;
+     for (let offset=sector; offset+0x98<=data.length; offset+=sector) {
+      if (view.getUint32(offset,true)!==2) continue;
+      const name = dec.decode(data.subarray(offset+4,offset+4+127)).split('\0')[0];
+      if (name.toLowerCase()!=='score.gpif') continue;
+      const size = view.getUint32(offset+0x8c,true);
+      if (!size || size>data.length) throw Error('GPX 谱面长度无效');
+      const xml = new Uint8Array(size);
+      for (let dest=0,ptr=offset+0x94; dest<size; dest+=sector,ptr+=4) {
+       if (ptr+4>offset+sector) throw Error('GPX 谱面分块表不完整');
+       const start=view.getUint32(ptr,true)*sector, count=Math.min(sector,size-dest);
+       if (!start || start+count>data.length) throw Error('GPX 谱面分块缺失');
+       xml.set(data.subarray(start,start+count),dest);
+      }
+      return dec.decode(xml);
      }
      return '';
     }
@@ -413,10 +432,10 @@
      const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
      let p = 0;
      const decUtf8 = new TextDecoder('utf-8', { fatal: false });
-     const readU8 = () => u8[p++];
+     const readU8 = () => dv.getUint8(p++);
      const readI8 = () => { const v = dv.getInt8(p); p += 1; return v; };
      const readI32 = () => { const v = dv.getInt32(p, true); p += 4; return v; };
-     const skip = (n) => { p = Math.min(u8.length, Math.max(0, p + n)); };
+     const skip = (n) => { if (p+n>u8.length) throw Error('GP 数据提前结束'); p+=n; };
      const readByteSizeString = (fixedBoxLen) => {
       const strLen = readU8();
       const bytes = u8.subarray(p, Math.min(u8.length, p + Math.min(strLen, fixedBoxLen)));
@@ -434,7 +453,7 @@
      };
      const verStr = readByteSizeString(30);
      const verMatch = verStr.match(/v(\d)\.(\d+)/i);
-     if (!verMatch) return null;
+     if (!verStr.startsWith('FICHIER GUITAR') || !verMatch || !['3','4','5'].includes(verMatch[1])) return null;
      const vMaj = parseInt(verMatch[1], 10);
      const vMin = parseInt(verMatch[2], 10);
      const title = readIntByteSizeString() || fileName.replace(/\.[^.]+$/, '');
@@ -474,8 +493,8 @@
      if (vMaj >= 5) {
       skip(42); // Musical directions (19 * int16 = 38) + master reverb (4)
      }
-     const measureCount = Math.max(1, Math.min(500, readI32()));
-     const trackCount = Math.max(1, Math.min(32, readI32()));
+     const measureCount = readI32(), trackCount = readI32();
+     if (measureCount < 1 || trackCount < 1 || measureCount*trackCount > u8.length/4) throw Error('GP 小节或音轨数量无效');
      const measureHeaders = [];
      let curNum = 4, curDen = 4;
      for (let m = 0; m < measureCount && p < u8.length; m++) {
@@ -624,18 +643,18 @@
      };
      const measures = [];
      const priorNotes=new Map();
-     try {
-      for (let m = 0; m < measureCount && p < u8.length - 4; m++) {
+      for (let m = 0; m < measureCount; m++) {
        const mh = measureHeaders[m] || { num: 4, den: 4 };
        const voiceStreams=[],voiceTags=[];let mChord='';
-       for (let t = 0; t < trackCount && p < u8.length - 2; t++) {
+       for (let t = 0; t < trackCount; t++) {
         const voiceCount = vMaj >= 5 ? 2 : 1;
         const trk = tracks[t] || { nStrings: 6 };
-        for (let v = 0; v < voiceCount && p < u8.length - 2; v++) {
+        for (let v = 0; v < voiceCount; v++) {
          const mEvents=[];
-         const beatCount = Math.max(0, Math.min(128, readI32()));
+         const beatCount = readI32();
+         if (beatCount < 0 || beatCount > (u8.length-p)/3) throw Error('GP 拍数据不完整');
          let curBeat = 0;
-         for (let b = 0; b < beatCount && p < u8.length - 1; b++) {
+         for (let b = 0; b < beatCount; b++) {
           const bf = readU8();
           let isRest = false;
           if (bf & 0x40) {
@@ -692,8 +711,6 @@
        const effectiveBeats=mh.num*4/mh.den,events=fusePolyphonicVoiceStreams(voiceStreams,effectiveBeats);
        measures.push({bar:m+1,row:Math.floor(m/3),chord:mChord,isFinalBar:m===measureCount-1,effectiveBeats,voiceStreams,voiceTags,mergedEvents:events,events});
       }
-     } catch (_) {
-     }
      if (!measures.length) return null;
      measures[measures.length - 1].isFinalBar = true;
      const trk0 = tracks.find(t=>!t.drums)||tracks[0] || { nStrings: 6, capo: 0 };
@@ -945,7 +962,7 @@
      });
      delete score._cachedPianoRange;
     }
-    async function extractScoreXmlFromZipNative(u8) {
+    async function extractScoreXmlFromZipNative(u8, gpOnly = false) {
      try {
       const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
       let eocd = -1;
@@ -971,7 +988,7 @@
         chosen = { method, compSz, lfOff };
         break;
        }
-       if (!chosen && !/^META-INF/i.test(name) && /\.(musicxml|xml)$/i.test(name)) {
+       if (!gpOnly && !chosen && !/^META-INF/i.test(name) && /\.(musicxml|xml)$/i.test(name)) {
         chosen = { method, compSz, lfOff };
        }
        pos += 46 + nameLen + extraLen + commLen;
@@ -1011,11 +1028,11 @@
         const gpif = z.file('Content/score.gpif') || z.file(/\.gpif$/i)[0];
         const mxml = z.file(/^(?!META-INF).*\.(musicxml|xml)$/i)[0];
         if (gpif) xmlStr = await gpif.async('string');
-        else if (mxml) xmlStr = await mxml.async('string');
+        else if (kind !== 'gp_zip' && mxml) xmlStr = await mxml.async('string');
        } catch (_) {}
       }
       if (!xmlStr) {
-       xmlStr = await extractScoreXmlFromZipNative(u8);
+       xmlStr = await extractScoreXmlFromZipNative(u8, kind === 'gp_zip');
       }
      } else if (kind === 'xml') {
       xmlStr = new TextDecoder('utf-8', { fatal: false }).decode(u8);
@@ -1024,6 +1041,7 @@
      const baseTitle = (file.name || '数字曲谱').replace(/\.[^.]+$/, '');
      if (!xmlStr) return null;
      const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
+     if (doc.querySelector('parsererror') || (['gpx','gp_zip'].includes(kind) && doc.documentElement.localName !== 'GPIF')) return null;
      const rawTitle = ((doc.querySelector('Score > Title, work-title, movement-title') || {}).textContent || '').trim();
      const title = rawTitle || baseTitle;
      const subArtist = ((doc.querySelector('Score > Artist, creator[type="composer"]') || {}).textContent || '').trim();
@@ -1229,7 +1247,8 @@
       doc.querySelectorAll('Beats > Beat').forEach((bEl) => {
        const id = bEl.getAttribute('id');
        const rRef = (bEl.querySelector('Rhythm') || {}).getAttribute?.('ref');
-       const dur = rhythmMap.get(rRef) || 0.5;
+       if (!rhythmMap.has(rRef)) throw Error('GP 拍子引用的时值不存在');
+       const dur = rhythmMap.get(rRef);
        const isGrace = Boolean(bEl.querySelector('GraceNotes'));
        const isArp   = Boolean(bEl.querySelector('Arpeggio'));
        const dynTxt  = ((bEl.querySelector('Dynamic') || {}).textContent || '').trim().toLowerCase();
@@ -1238,7 +1257,10 @@
        const chordSym = chordRef ? (chordNameMap.get(chordRef) || '') : '';
        if (freeTxt) totalRemarkCount++;
        const nIds = (((bEl.querySelector('Notes') || {}).textContent) || '').trim().split(/\s+/).filter(Boolean);
-       const notes = nIds.map(nid => noteMap.get(nid)).filter(Boolean).map(n => ({ ...n }));
+       const notes = nIds.map(nid => {
+        if (!noteMap.has(nid)) throw Error('GP 拍子引用的音符不存在');
+        return {...noteMap.get(nid)};
+       });
        let tech = '';
        notes.forEach(n => { if (n.tech && !tech) tech = n.tech; });
        beatMap.set(id, { dur, isGrace, isArp, dyn: dynTxt, remark: freeTxt, chordSym, tech, notes });
@@ -1269,10 +1291,13 @@
        const allStreamsInMeasure = [], voiceTags=[];
        let barChord = '';
        trackBarIds.forEach((barId, trkOrder) => {
-        const vIds = barMap.get(barId) || [];
+        if (barId === '-1') return;
+        if (!barMap.has(barId)) throw Error('GP 音轨引用的小节不存在');
+        const vIds = barMap.get(barId);
         vIds.forEach((vId, vSlotIdx) => {
          if (!vId || vId === '-1') return;
-         const bIds = voiceMap.get(vId) || [];
+         if (!voiceMap.has(vId)) throw Error('GP 小节引用的声部不存在');
+         const bIds = voiceMap.get(vId);
          if (!bIds.length) return;
          let curB = 0;
          const vEvs = [];
@@ -1280,7 +1305,7 @@
          let pendingGrace = false;
          bIds.forEach((bid) => {
           const bObj = beatMap.get(bid);
-          if (!bObj) return;
+          if (!bObj) throw Error('GP 声部引用的拍子不存在');
           if (bObj.chordSym && !barChord) barChord = bObj.chordSym;
           if (bObj.isGrace) { pendingGrace = true; return; }
           const d = bObj.dur;
@@ -1411,59 +1436,69 @@
      const pdfjs=await loadOfflinePdf();
      return pdfjs.getDocument({data:uint8Buf,isEvalSupported:false,useSystemFonts:true}).promise;
     }
-    async function handleUserImportedFiles(fileList) {
-     let files = Array.from(fileList || []);
+    let importQueue = Promise.resolve();
+    function handleUserImportedFiles(fileList) {
+     const files = Array.from(fileList || []);
+     importQueue = importQueue.then(() => importScoreFiles(files)).catch(err => {
+      setLiveImportBanner(false);
+      showToast(`导入失败：${err.message || '文件无法解码'}`);
+     });
+     return importQueue;
+    }
+    async function importScoreFiles(files) {
      if (!files.length) return;
      stopPlayback();
+     const pages = [], failures = [], imported = [];
+     setLiveImportBanner(true, 16, '正在读取文件格式…');
+     for (const file of files) {
+      try {
+       let kind = await sniffUniversalScoreKind(file);
+       if (kind === 'zip_any' && window.JSZip) {
+        const z = await JSZip.loadAsync(file);
+        if (z.file(/^Content\/score\.gpif$/i).length) kind = 'gp_zip';
+        else if (z.file('META-INF/container.xml')) kind = 'mxl_zip';
+        else {
+         const entries = Object.values(z.files).filter(e => !e.dir && !e.name.startsWith('__MACOSX') && !e.name.split('/').pop().startsWith('.'));
+         if (!entries.length || entries.length > 24) throw Error('请使用包含 1 至 24 个文件的谱包');
+         entries.sort((a,b) => a.name.localeCompare(b.name, undefined, {numeric:true}));
+         for (const entry of entries) files.push(new File([await entry.async('blob')],entry.name.split('/').pop()));
+         continue;
+        }
+       }
+       if (kind === 'image' || kind === 'pdf') {pages.push({file,kind}); continue;}
+       if (kind === 'unknown') throw Error('无法确定曲谱格式');
+       setLiveImportBanner(true, 58, `正在读取「${file.name}」的数字谱…`);
+       const score = await parseSymbolicGpOrMusicXml(file, kind);
+       if (!score) throw Error('未读到有效的数字曲谱');
+       state.cachedVault.unshift(score);
+       await persistScoreToBrowserCache(score);
+       imported.push(score);
+      } catch (err) {
+       failures.push(`${file.name}（${err instanceof RangeError ? '文件数据不完整' : err.message || '读取失败'}）`);
+      }
+     }
+     if (imported.length) await selectScoreById(imported[0].id);
+     let rasterTitle = '';
+     if (pages.length) {
+      if (pages.length > 1 && pages.every(p => p.kind === 'image')) await openMultiImageRouterModal(pages.map(p => p.file));
+      else {
+       try {rasterTitle = await importRasterScorePages(pages);}
+       catch (err) {failures.push(`${pages.map(p=>p.file.name).join('、')}（${err.message || '图片或 PDF 读取失败'}）`);}
+      }
+     }
+     setLiveImportBanner(false);
+     let summary = imported.length === 1 ? `已读取数字谱「${imported[0].title}」（${imported[0].measures.length} 小节）` : `已读取 ${imported.length} 份数字谱`;
+     if (rasterTitle) summary += `，已识别图谱「${rasterTitle}」`;
+     if (failures.length) showToast(`${imported.length ? summary + '。' : ''}导入失败：${failures.join('、')}`);
+     else if (imported.length) showToast(summary);
+    }
+    async function importRasterScorePages(pages) {
+     const first = pages[0].file;
      try {
-      setLiveImportBanner(true, 16, '1. 正在智能识别文件格式（支持 PDF / GP3-8 / XML / MIDI / ZIP / 图片）...');
-      await nextPaint();
-      const first = files[0];
-      const kind = await sniffUniversalScoreKind(first);
-      if (kind === 'zip_any' && window.JSZip) {
-       const symTry = await parseSymbolicGpOrMusicXml(first, 'zip_any');
-       if (symTry) {
-        state.cachedVault.unshift(symTry);
-        await persistScoreToBrowserCache(symTry);
-        setLiveImportBanner(true, 100, '4. 压缩数字曲谱导入完成！');
-        await selectScoreById(symTry.id);
-        setTimeout(() => setLiveImportBanner(false), 600);
-        showToast(`已成功导入「${symTry.title}」(${symTry.bpm} BPM · ${symTry.measures.length} 小节)`);
-        return;
-       }
-       const z = await window.JSZip.loadAsync(first);
-       const extractedFiles = [];
-       const entries = Object.values(z.files).filter(e => !e.dir && !e.name.startsWith('__MACOSX') && !e.name.split('/').pop().startsWith('.'));
-       entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-       for (const ent of entries.slice(0, 24)) {
-        const blob = await ent.async('blob');
-        const baseName = ent.name.split('/').pop();
-        extractedFiles.push(new File([blob], baseName, { type: blob.type || 'application/octet-stream' }));
-       }
-       if (extractedFiles.length > 0) {
-        return await handleUserImportedFiles(extractedFiles);
-       }
-      }
-      if (['gp345', 'gpx', 'gp_zip', 'mxl_zip', 'xml', 'midi'].includes(kind)) {
-       setLiveImportBanner(true, 58, '2. 正在解析数字曲谱音轨、弦品、速度与拍号...');
-       await nextPaint();
-       const sym = await parseSymbolicGpOrMusicXml(first, kind);
-       if (sym) {
-        state.cachedVault.unshift(sym);
-        await persistScoreToBrowserCache(sym);
-        setLiveImportBanner(true, 100, '4. 数字曲谱导入并写入本地缓存完成！');
-        await selectScoreById(sym.id);
-        setTimeout(() => setLiveImportBanner(false), 600);
-        showToast(`已成功导入「${sym.title}」(${sym.bpm} BPM · ${sym.measures.length} 小节)`);
-        return;
-       }
-      }
       const pageCanvases = [];
       const pageDataUrls = [];
       let pdfExtractedText = '';
-      for (let fIdx = 0; fIdx < files.length; fIdx++) {
-       const curFile = files[fIdx];
-       const curKind = fIdx === 0 ? kind : await sniffUniversalScoreKind(curFile);
+      for (const [fIdx, {file:curFile, kind:curKind}] of pages.entries()) {
        if (curKind === 'pdf') {
         const buf = new Uint8Array(await curFile.arrayBuffer());
         const pdf = await openPdfDocumentSafe(buf);
@@ -1503,8 +1538,8 @@
          page.cleanup();
         }
         } finally { await pdf.destroy(); }
-       } else {
-        setLiveImportBanner(true, 22 + Math.round(((fIdx + 1) / files.length) * 22), `1. 正在双路解码第 ${fIdx + 1}/${files.length} 个曲谱页面与透明通道...`);
+       } else if (curKind === 'image') {
+        setLiveImportBanner(true, 22 + Math.round(((fIdx + 1) / pages.length) * 22), `1. 正在解码第 ${fIdx + 1}/${pages.length} 个曲谱页面...`);
         await nextPaint();
         let srcBlobOrFile = curFile;
         let rawDataUrl = await readFileAsDataURL(srcBlobOrFile);
@@ -1559,9 +1594,7 @@
        }
       }
       if (!pageCanvases.length) {
-       setLiveImportBanner(false);
-       showToast('未检测到有效曲谱图片或 PDF 文件');
-       return;
+       throw Error('未读到有效的曲谱页面');
       }
       setLiveImportBanner(true, 52, '2. 正在执行全宽谱线过滤、连谱左竖线配对与共同小节切分...');
       await nextPaint();
@@ -1675,14 +1708,13 @@
       syncCompareButtonUI();
       await selectScoreById(newId);
       renderManualEditorPanel();
-      runDualGearTextAndLyricOcrOnScore(newScore, false).catch(() => {});
+      await runDualGearTextAndLyricOcrOnScore(newScore, false);
       setLiveImportBanner(true, 100, '四阶全谱种识别与逐行对齐完成！');
-      setTimeout(() => setLiveImportBanner(false), 550);
       showToast(`四阶识别完成：${staffKindLabel} · ${allMeasures.length}小节 · ♩=${finalBpm} BPM`);
+      return cleanTitle;
      } catch (err) {
-      console.error(err);
-      setLiveImportBanner(false);
-      showToast(err.name==='PasswordException'?'PDF 已加密，请导入已解锁的副本':`导入失败：${err.message||'文件无法解码'}`);
+      if (err.name==='PasswordException') throw Error('PDF 已加密，请导入已解锁的副本');
+      throw err;
      }
     }
     async function exportFrameExactVideo() {
@@ -3200,7 +3232,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '21.0.0';
+    const CURRENT_APP_VERSION = '21.0.1';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
