@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
-  <title>OpenScoreFlow Studio v22.0.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
+  <title>OpenScoreFlow Studio v23.0.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
   <!-- OSF_LOCAL_DEPS -->
   <style>
 /* {{OSF_STYLES_CSS}} */  </style>
@@ -47,7 +47,7 @@
        </svg>
       </div>
       <div class="hidden xl:flex flex-col leading-none mr-0.5">
-       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v22.0.0</span></span>
+       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v23.0.0</span></span>
        <span class="text-[9.5px] text-[#6E6E73] mt-0.5">全比例自适应 · 16分与小打精校 · 零溢出工作台</span>
       </div>
       <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
@@ -1534,7 +1534,8 @@
            <label for="vidOutResSelect" class="block text-[10px] text-[#6E6E73] mb-1">成片输出分辨率</label>
            <select id="vidOutResSelect" class="w-full h-8 px-2 rounded-lg bg-white text-[11.5px] font-medium text-[#1D1D1F] border border-black/[0.08] outline-none">
             <option value="1080" selected>1080p 超采黄金档</option>
-            <option value="1440">2K 超清 (2560×1440)</option>
+            <option value="1440">1440p</option>
+            <option value="2160">4K · 2160p</option>
             <option value="720">720p 手机极速预览</option>
            </select>
           </div>
@@ -1675,7 +1676,7 @@
       <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
        <div>
         <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
-        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v22.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
+        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v23.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
        </div>
        <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
       </div>
@@ -1683,7 +1684,7 @@
        <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
          <div>
-          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v22.0.0</span></div>
+          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v23.0.0</span></div>
           <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
          </div>
          <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>

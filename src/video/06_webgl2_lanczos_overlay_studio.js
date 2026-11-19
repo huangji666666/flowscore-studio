@@ -302,7 +302,7 @@
        }));
       } catch (_) {}
       state.videoStudioInitialized = true;
-      state.vidUsingSynthetic4K = true;
+      state.vidUsingSynthetic4K = !state.vidElement;
       statusTxt.textContent = glSupersampler
        ? `WebGL2 超采已就绪 (${glSupersampler.hasFloat16 ? '16-bit线性光抖动' : '双通道Lanczos'})`
        : '本地硬件叠谱已就绪（0上传云端）';
@@ -322,15 +322,16 @@
      const compCanvas = outTargetCanvas || document.getElementById('videoCompositeCanvas');
      if (!compCanvas) return;
      const cw = compCanvas.width, ch = compCanvas.height;
+     const bg=clipBackground();
      const targetAspect = cw / Math.max(1, ch);
      const ctx = compCanvas.getContext('2d');
      const score = getActiveScore();
      let srcElem = null, srcW = cw, srcH = ch;
-     if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
+     if (bg==='video' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
       srcElem = state.vidElement;
       srcW = state.vidElement.videoWidth || 1920;
       srcH = state.vidElement.videoHeight || 1080;
-     } else if (!state.pureClip) {
+     } else if (bg==='video' && state.clipDemo) {
       srcElem = getOrBuildSynthetic4KFrame(vidTimeSec, targetAspect);
       srcW = srcElem.width;
       srcH = srcElem.height;
@@ -339,7 +340,7 @@
       (forceSupersample || state.vidSuperTiming === 'realtime');
      ctx.save();
      ctx.clearRect(0, 0, cw, ch);
-     if (!srcElem) {ctx.clearRect(0,0,cw,ch);}
+     if (!srcElem) {if(bg!=='alpha'){ctx.fillStyle=bg==='green'?'#00ff00':'white';ctx.fillRect(0,0,cw,ch);}}
      else if (shouldSupersample && Math.abs((srcW / Math.max(1, srcH)) - targetAspect) < 0.08) {
       const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
       const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, cw, ch, useZscale);
@@ -361,16 +362,13 @@
      const box = state.vidOvBox;
      const ovKind = state.vidOverlayKind || 'ribbon';
      const isStandingOv = ovKind === 'standing';
-     const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 94)) / 100;
-     const hPct = Math.max(10, Math.min(85, Number(box.heightPct) || (isStandingOv ? 48 : 26))) / 100;
-     const ovW = Math.max(140, Math.min(cw, Math.round(cw * wPct)));
-     const ovH = Math.max(72, Math.min(ch, Math.round(ch * hPct)));
-     const ovX = Math.round(Math.max(0, Math.min(cw - ovW, box.cx * cw - ovW * 0.5)));
-     const ovY = Math.round(Math.max(0, Math.min(ch - ovH, box.cy * ch - ovH * 0.5)));
+     const {x:ovX,y:ovY,width:ovW,height:ovH}=clipRect(cw,ch);
+     const hasNeck=box.neck && !score.matteOnly && !isDrumTrack(score);
+     const neckHeight=hasNeck?Math.round(ovH*.32):0, notationHeight=ovH-neckHeight;
      if (!scoreOverlayCanvas) scoreOverlayCanvas = document.createElement('canvas');
-     if (scoreOverlayCanvas.width !== ovW || scoreOverlayCanvas.height !== ovH) {
+     if (scoreOverlayCanvas.width !== ovW || scoreOverlayCanvas.height !== notationHeight) {
       scoreOverlayCanvas.width = ovW;
-      scoreOverlayCanvas.height = ovH;
+      scoreOverlayCanvas.height = notationHeight;
      }
      const prevTheme = state.theme;
      const prevCam = state.cameraMode;
@@ -420,7 +418,8 @@
       state.renderSource = 'engraved';
       state.cameraMode = 'ribbon';
      }
-     if (!isStandingOv && box.alpha > 0.01 && box.style !== 'pure-white') {
+     ctx.globalAlpha = clipFade(vidTimeSec);
+     if (!isStandingOv && (bg!=='alpha' || box.alphaPlate) && box.alpha > 0.01 && box.style !== 'pure-white') {
       ctx.save();
       ctx.fillStyle = box.style === 'frosted-dark'
        ? `rgba(18, 20, 28, ${box.alpha.toFixed(2)})`
@@ -438,11 +437,12 @@
      ovCtx.clearRect(0, 0, ovW, ovH);
      renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx);
      ctx.save();
-     ctx.globalAlpha = Math.max(0.10, Math.min(1.0, Number(box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0)));
-     ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, ovH);
+     ctx.globalAlpha *= Math.max(0, Math.min(1.0, Number(box.scoreOpacity ?? 1)));
+     ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
+     if(hasNeck){const pos=locateMeasureAtTotalBeats(score,Math.max(0,scoreTimeSec)/getSecPerBeat(score));renderMiniFretboard(ctx,ovX,ovY+notationHeight,ovW,neckHeight,score.measures[pos.barIdx],pos.beatInBar,score,getPalette());}
      ctx.restore();
      if (!outTargetCanvas) {
-      ctx.save();
+      ctx.save();ctx.globalAlpha=1;
       ctx.strokeStyle = 'rgba(0, 113, 227, 0.62)';
       ctx.setLineDash([6, 4]);
       ctx.lineWidth = 1.6;
@@ -523,7 +523,7 @@
      setVal('sliderVidScoreOpacity', Math.round((box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0) * 100));
      setTxt('vidScoreOpacityLabel', `${Math.round((box.scoreOpacity !== undefined ? box.scoreOpacity : 1.0) * 100)}%`);
      const hp = Math.round((box.cx || 0.5) * 100);
-     const vp = Math.round((box.cy || 0.8) * 100);
+     const vp = Math.round((box.cy ?? 0.8) * 100);
      setVal('sliderVidHorizPos', hp);
      setTxt('vidHorizPosLabel', `${hp === 50 ? '居中 ' : (hp < 50 ? '偏左 ' : '偏右 ')}${hp}%`);
      setVal('sliderVidVertPos', vp);
@@ -598,7 +598,8 @@
       const scoreDur = Math.max(4, +getExactScoreDurationSec().toFixed(1));
       const rawVidDur = +(v.duration || 15).toFixed(2);
       state.vidTrimOut = state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur) : rawVidDur;
-      applyVideoStudioAspectRatioSync('native_vid', false);
+      state.clipDemo=false;state.vidOvBox.background='video';refreshClipControls();
+      applyVideoStudioAspectRatioSync(state.vidAspectMode, false);
       syncVideoStudioDurationToActiveScore(false);
       const vw = v.videoWidth || 1920, vh = v.videoHeight || 1080;
       const is4K = vw >= 3000 || vh >= 2000;
@@ -606,6 +607,7 @@
        `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采已激活)' : ''} · 成片时长 ${state.vidTrimOut.toFixed(1)}s`;
       v.currentTime = 0;
      });
+     v.addEventListener('loadeddata',()=>{if(state.vidElement===v)renderVideoCompositeFrame(getVideoStudioCurrentTime(),false);});
      v.addEventListener('seeked', () => {
       if (!isVidPlaying) renderVideoCompositeFrame(state._synthVidTime || v.currentTime, false);
      });
@@ -614,7 +616,7 @@
     document.getElementById('btnGen4KDemoClip').addEventListener('click', () => {
      const wave=document.getElementById('vidWave');wave.generation=(wave.generation||0)+1;wave.hidden=true;resetVideoAnchors();
      pauseVideoStudioPlayback();
-     state.vidUsingSynthetic4K = true;
+     state.vidUsingSynthetic4K = true;state.clipDemo=true;state.vidOvBox.background='video';refreshClipControls();
      state._synthVidTime = 0;
      syncVideoStudioDurationToActiveScore(true);
      applyVideoStudioAspectRatioSync(state.vidAspectMode === 'native_vid' ? 'sync_stage' : state.vidAspectMode, false);
@@ -781,7 +783,7 @@
       syncVideoOverlayControlsUI();
       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      };
-     const onUp = () => { dragMode = null; };
+     const onUp = () => { if(dragMode)saveClipPlacement();dragMode = null; };
      vc.addEventListener('mousedown', onDown);
      window.addEventListener('mousemove', onMove);
      window.addEventListener('mouseup', onUp);
@@ -992,26 +994,20 @@
      const score = getActiveScore();
      const fps = 30;
      const trimDur = Math.max(1/30, state.vidTrimOut - state.vidTrimIn);
-     const source=state.vidUsingSynthetic4K?null:state.vidElement;
+     const source=clipBackground()==='video'&&!state.vidUsingSynthetic4K?state.vidElement:null;
      const recordScore=!score.matteOnly&&score.mixSound!==false;
      const oldTime=source?.currentTime, oldLoop=source?.loop;
      let outputStream;
-     const srcAspect = getEffectiveVideoStudioAspect();
-     const shortEdge = Number(state.vidOutRes) || 1080;
-     let outW, outH;
-     if (srcAspect < 1.0) {
-      outW = Math.round(shortEdge / 2) * 2;
-      outH = Math.round((shortEdge / srcAspect) / 2) * 2;
-     } else {
-      outH = Math.round(shortEdge / 2) * 2;
-      outW = Math.round((shortEdge * srcAspect) / 2) * 2;
-     }
-     if (hw.isIOS && Math.max(outW, outH) > 1920) {
-      const sc = 1920 / Math.max(outW, outH);
-      outW = Math.round((outW * sc) / 2) * 2;
-      outH = Math.round((outH * sc) / 2) * 2;
-     }
+     let {width:outW,height:outH}=clipExportSize();
+     const strip=flowId('clipRange').value==='strip';
+     const fullCanvas=strip?document.createElement('canvas'):null;
+     const crop=clipRect(outW,outH);
+     if(strip){fullCanvas.width=outW;fullCanvas.height=outH;outW=Math.max(2,Math.ceil(crop.width/2)*2);outH=Math.max(2,Math.ceil(crop.height/2)*2);}
      const outCnv = document.createElement('canvas');
+     function paint(t){
+      renderVideoCompositeFrame(t,true,fullCanvas || outCnv);
+      if(strip){const g=outCnv.getContext('2d');g.clearRect(0,0,outW,outH);g.drawImage(fullCanvas,crop.x,crop.y,crop.width,crop.height,0,0,crop.width,crop.height);}
+     }
      outCnv.width = outW; outCnv.height = outH;
      const pBox = document.getElementById('compExportProgressBox');
      const pBar = document.getElementById('compExportBarFill');
@@ -1028,7 +1024,12 @@
       ? 'zscale线性光+抖动'
       : (state.vidSupersampleAlgo === 'lanczos_std' ? 'Lanczos超采' : '直出');
      try {
-      const totalFrames = Math.max(15, Math.round(trimDur * fps));
+      const totalFrames = Math.max(1, Math.ceil(trimDur * fps));
+      if(clipBackground()==='alpha'){
+       const blob=await encodeAlphaClip(outCnv,paint,score,recordScore,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
+       if(blob)triggerDownloadOrShare(blob,`${score.title}_${outW}x${outH}_透明.webm`,'video/webm');
+       return;
+      }
       if (!source && !recordScore && document.getElementById('mixFormat').value!=='video/webm' && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
        const avcList = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
        let chosenCfg = null;
@@ -1072,7 +1073,7 @@
         if (state.vidElement && !state.vidUsingSynthetic4K) {
          await seekVideoExact(state.vidElement, tSec);
         }
-        renderVideoCompositeFrame(tSec, true, outCnv);
+        paint(tSec);
         const vf = new VideoFrame(outCnv, { timestamp: Math.round(i * (1_000_000 / fps)), duration: frameDurUs });
         encoder.encode(vf, { keyFrame: i % fps === 0 });
         vf.close();
@@ -1108,7 +1109,7 @@
         if(Math.abs(source.currentTime-t)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=t;});}
         await source.play();
        }
-       renderVideoCompositeFrame(state.vidTrimIn,true,outCnv);
+       paint(state.vidTrimIn);
        const chunks = [];
        const mimeType=document.getElementById('mixFormat').value;
        const rec = new MediaRecorder(stream,mimeType?{mimeType}:{});
@@ -1124,7 +1125,7 @@
          if (state.vidCancelExport || el >= trimDur) {
           clearInterval(iv); rec.stop(); return;
          }
-         renderVideoCompositeFrame(state.vidTrimIn + el, true, outCnv);
+         paint(state.vidTrimIn + el);
          if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn+el));
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;

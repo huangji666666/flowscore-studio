@@ -1,7 +1,9 @@
     // 7. WEB AUDIO SYNTH & METRONOME
     let audioCtx = null;
     let scoreRecordingBus = null;
+    let synthScheduleTime = null;
     function ensureAudio() {
+     if(synthScheduleTime!==null)return;
      try {
       if (!audioCtx) {
        const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -42,7 +44,7 @@
     function playDrumKitEvent(ev, velMul = 1.0) {
      ensureAudio();
      if (!audioCtx) return;
-     const now = audioCtx.currentTime;
+     const now = synthScheduleTime ?? audioCtx.currentTime;
      const roles = ev.drumVoices || [];
      roles.forEach((role) => {
       if (role === 'kick') {
@@ -123,7 +125,7 @@
      try {
       ensureAudio();
       if (!audioCtx || !ev.notes) return;
-      const now = audioCtx.currentTime;
+      const now = synthScheduleTime ?? audioCtx.currentTime;
       const tuning = getTuningMidiArray(score);
       const baseBeatSec = getSecPerBeat(score);
       ev.notes.forEach((n, idx) => {
@@ -173,7 +175,7 @@
      if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
      ensureAudio();
      if (!audioCtx) return;
-     const now = audioCtx.currentTime;
+     const now = synthScheduleTime ?? audioCtx.currentTime;
      const tuning = getTuningMidiArray(score);
      const dynScaleMap = { pp: 0.38, p: 0.58, mp: 0.78, mf: 1.0, f: 1.28, ff: 1.52 };
      const velMul = (dynScaleMap[ev.dyn] || 1.0) * (ev.accent ? 1.28 : 1.0);
@@ -1089,6 +1091,7 @@
        const voiceBuckets = new Map(); // voiceId -> Event[]
        let pendingRemark = '';
        let barChord = '';
+       const chordMarks = [];
        Array.from(mEl.children).forEach((child) => {
         const tag = child.tagName;
         if (tag === 'backup') {
@@ -1103,7 +1106,13 @@
         } else if (tag === 'harmony') {
          const rootStep = ((child.querySelector('root > root-step') || {}).textContent || '').trim();
          const kindTxt = ((child.querySelector('kind') || {}).textContent || '').trim();
-         if (rootStep && !barChord) barChord = rootStep + (kindTxt === 'minor' ? 'm' : '');
+         if (rootStep) {
+          const alter = Number(child.querySelector('root-alter')?.textContent || 0);
+          const suffix = child.querySelector('kind')?.getAttribute('text') ?? ({major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-seventh':'m7',diminished:'dim',augmented:'aug'})[kindTxt] ?? kindTxt;
+          const name = rootStep + (alter>0?'♯'.repeat(alter):'♭'.repeat(-alter)) + suffix;
+          chordMarks.push({beat:curBeat+Number(child.querySelector('offset')?.textContent||0)/divisions,name});
+          barChord ||= name;
+         }
         } else if (tag === 'note') {
          if (child.querySelector('grace')) return;
          const isChord = Boolean(child.querySelector('chord'));
@@ -1151,7 +1160,7 @@
        measures.push({
         bar: mIdx + 1,
         row: Math.floor(mIdx / 3),
-        chord: barChord,
+        chord: barChord, chordMarks,
         isFinalBar: mIdx === mxmlMeasures.length - 1,
         voiceStreams: streams,
         mergedEvents: mergedEvs,
@@ -1291,6 +1300,7 @@
        const trackBarIds = (((mbEl.querySelector('Bars') || {}).textContent) || '').trim().split(/\s+/).filter(Boolean);
        const allStreamsInMeasure = [], voiceTags=[];
        let barChord = '';
+       const chordMarks = [];
        trackBarIds.forEach((barId, trkOrder) => {
         if (barId === '-1') return;
         if (!barMap.has(barId)) throw Error('GP 音轨引用的小节不存在');
@@ -1307,7 +1317,10 @@
          bIds.forEach((bid) => {
           const bObj = beatMap.get(bid);
           if (!bObj) throw Error('GP 声部引用的拍子不存在');
-          if (bObj.chordSym && !barChord) barChord = bObj.chordSym;
+          if (bObj.chordSym && !tracks[trkOrder]?.drums) {
+           chordMarks.push({ beat: curB, name: bObj.chordSym, trackId: tracks[trkOrder]?.id });
+           barChord ||= bObj.chordSym;
+          }
           if (bObj.isGrace) { pendingGrace = true; return; }
           const d = bObj.dur;
           const voiceTag = trkOrder * 4 + vSlotIdx;
@@ -1376,7 +1389,7 @@
        measures.push({
         bar: mIdx + 1,
         row: Math.floor(mIdx / 3),
-        chord: barChord,
+        chord: barChord, chordMarks,
         sectionLabel,
         effectiveBeats: mBeatsPerBar,
         isFinalBar: false,
@@ -3238,7 +3251,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '22.0.0';
+    const CURRENT_APP_VERSION = '23.0.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {

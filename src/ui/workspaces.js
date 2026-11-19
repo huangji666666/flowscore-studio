@@ -191,6 +191,8 @@ const designKeys = [
   'eraseColorStamps',
   'overlayShowFlags',
   'vidOvBox',
+  'vidAspectMode',
+  'neck3DMode',
 ];
 const defaultDesign = Object.fromEntries(
   designKeys.filter((k) => state[k] !== undefined).map((k) => [k, structuredClone(state[k])]),
@@ -199,6 +201,7 @@ function flowButton(label, handler) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = label;
+  if(menuIcons[label]) b.prepend(studioIcon(menuIcons[label]));
   b.onclick = handler;
   return b;
 }
@@ -217,7 +220,11 @@ function showFlowTools(name) {
   flowId('sheetTitle').textContent = name;
   for (const [k, g] of flowGroups) g.hidden = k !== name;
   if (name === '逐音编辑') renderManualEditorPanel();
+  if(name==='画幅与排版')syncLayoutSelection();
   if (!dlg.open) dlg.showModal();
+}
+function syncLayoutSelection(){
+  for(const b of document.querySelectorAll('.ratio-stage-pill')) b.setAttribute('aria-pressed',String(b.dataset.ratio===state.ratioKey));
 }
 function goWorkspace(key) {
   if (!flowReady || !flowNames[key]) return;
@@ -245,15 +252,12 @@ function goWorkspace(key) {
   flowId('stageViewportArea').classList.remove('hidden');
   setDirectTapEditActive(editor, false);
   flowId('onScoreQuickPad').classList.add('hidden');
-  flowId('videoOverlayStudioView').classList.toggle(
-    'clip-empty',
-    key === 'videostudio' && !state.vidElement && !state.pureClip,
-  );
   if (editor) {
     state.renderSource = 'engraved';
     state.cameraMode = 'page';
   }
   if (design) {
+    state.barsPerRowMode=s.designSettings?.barsPerRowMode || 'auto';
     state.renderSource = s.matteOnly ? 'raw_alpha_dark' : s.designSource || 'engraved';
     state.cameraMode = s.designCamera || 'page';
   }
@@ -263,6 +267,7 @@ function goWorkspace(key) {
   for (const b of flowId('mobileBottomNav').children)
     b.setAttribute('aria-current', b.dataset.page === key ? 'page' : 'false');
   refreshProjectWorkspace(false);
+  if(editor)setReviewMode(reviewMode==='compare' && !(s.pageDataUrls?.length || s.sourceBars)?'single':reviewMode);
   if (key === 'videostudio' || (key === 'publish' && flowId('publishKind').value === 'video'))
     lazyInitVideoSupersampleStudio();
   requestAnimationFrame(() => {
@@ -277,6 +282,7 @@ function refreshProjectWorkspace(changed) {
   const s = getActiveScore(),
     key = state.activeWorkspace;
   if (changed) {
+    reviewNote=0;
     Object.assign(state, structuredClone(defaultDesign), structuredClone(s.designSettings || {}));
     state.mixPreviousTime = null;
     resetVideoAnchors();
@@ -319,31 +325,27 @@ function refreshProjectWorkspace(changed) {
     const b = flowButton(name, handler || (() => showFlowTools(name)));
     b.disabled = disabled;
     tools.append(b);
+    return b;
   };
   if (key === 'editor') {
-    add('上一小节', () => flowSeek(-1));
-    add('下一小节', () => flowSeek(1));
-    add('上下对照', () => {
-      s.compareEnabled = s.compareEnabled === false;
-      state.showCompareSplit = !!s.pageDataUrls?.length && s.compareEnabled;
-      flowId('liveOriginalCompareBar').classList.toggle('hidden', !state.showCompareSplit);
-      updateFlowReference();
-      resizeStage();
-    });
-    add('逐音编辑');
-    add('调弦与校准');
+    for(const [mode,label] of [['all','全谱'],['single','单小节'],['compare','原谱对照']]) {
+      const b=add(label,()=>setReviewMode(mode),mode==='compare' && !(s.pageDataUrls?.length || s.sourceBars));b.dataset.view=mode;
+    }
+    add('校谱工具');
   } else if (key === 'design') {
     add('画幅与排版');
     add('谱种与和弦', null, !!s.matteOnly);
     add('字体与配色');
-    add('动效');
+    add('演奏动效');
     if (s.pageDataUrls?.length) add('底图裁切');
   } else if (key === 'videostudio') {
     add('添加视频', () => flowId('fileInputLocalVideo').click());
     add('对轨');
-    add('叠谱位置');
-    add('裁剪时间');
+    add('图层与画幅');
+    add('时间与淡变');
   }
+  if(changed && key==='editor')setReviewMode(reviewMode);
+  syncLayoutSelection();
   flowId('designCaption').value = s.caption || '';
   flowId('designAccent').value = s.hitColor || '#0071e3';
   flowId('hitEffect').value = s.hitEffect || 'none';
@@ -352,6 +354,7 @@ function refreshProjectWorkspace(changed) {
   for (const elem of document.querySelectorAll('[data-needs-notes]')) elem.disabled = !!s.matteOnly;
   updateFlowReference();
   renderMixTracks(s);
+  refreshClipControls();
   updatePublish();
 }
 function flowSeek(delta) {
@@ -366,7 +369,7 @@ function updateFlowReference(index) {
   if (!flowReady) return;
   const s = getActiveScore(),
     el = flowId('sourceBeatStrip');
-  el.hidden = state.activeWorkspace !== 'editor' || !s.sourceBars || s.compareEnabled === false;
+  el.hidden = state.activeWorkspace !== 'editor' || !s.sourceBars || reviewMode !== 'compare';
   if (el.hidden) return;
   const i = index ?? locateMeasureAtTotalBeats(s, state.currentTimeSec / getSecPerBeat(s)).barIdx;
   const text = (s.sourceBars[i] || [])
@@ -576,16 +579,12 @@ function installProjectWorkspaces() {
     flowButton('缓存与更新', () => flowId('btnCacheModal').click()),
     oldHeader,
   );
-  const icons = [...nav.querySelectorAll('svg')];
+
   nav.replaceChildren();
   Object.entries(flowNames).forEach(([key, label], i) => {
     const b = flowButton(label, () => goWorkspace(key));
     b.dataset.page = key;
     if (key === 'editor') b.id = 'reviewNav';
-    const icon = (
-      key === 'design' ? flowId('btnToggleChordDiagrams').querySelector('svg') : icons[i > 2 ? i - 1 : i]
-    )?.cloneNode(true);
-    if (icon) b.prepend(icon);
     nav.append(b);
   });
   const tools = document.createElement('div');
@@ -602,13 +601,13 @@ function installProjectWorkspaces() {
   const videoCards = children('vidAdvancedSecondaryWrap');
   const exportCards = children('tabPanel-export');
   const panels = children('vidTransportCard');
-  const trim = flowGroup('裁剪时间', panels[1].firstElementChild, videoCards[0]);
+  const trim = flowGroup('时间与淡变', panels[1].firstElementChild, videoCards[0]);
   const align = flowGroup('对轨', ...panels[1].children);
   extra(
     align,
     '<label><input id="flowSound" type="checkbox" checked> 试听曲谱音轨</label><div id="mixTracks"></div>',
   );
-  const move = flowGroup('叠谱位置', videoCards[3]);
+  const move = flowGroup('图层与画幅', videoCards[3]);
   const opacity = from('sliderVidScoreOpacity').parentElement;
   move.prepend(opacity);
   flowGroup('整理页面');
@@ -627,6 +626,7 @@ function installProjectWorkspaces() {
     from('btnAutoMatchScreenRatio'),
     from('btnToggleGiant1Bar'),
   );
+  layouts.addEventListener('click',syncLayoutSelection);
   const layerBox = from('selectJianpuKeyMode').parentElement.parentElement;
   const notation = flowGroup(
     '谱种与和弦',
@@ -641,7 +641,7 @@ function installProjectWorkspaces() {
   flowGroup('底图裁切', sources, videoCards[4]);
   flowGroup('字体与配色', ...children('tabPanel-typography'), videoCards[2], videoCards[1]);
   const effects = flowGroup(
-    '动效',
+    '演奏动效',
     motion,
     videoCards[5],
     from('btnToggleStandingMode'),
@@ -733,28 +733,9 @@ function installProjectWorkspaces() {
   // Advanced controls stay connected to their original listeners when moved between panels.
   edit.append(from('btnToggleTapEdit'));
   trim.append(from('btnGen4KDemoClip'));
-  const videoStage = from('videoOverlayStudioView');
-  const empty = document.createElement('div');
-  empty.id = 'clipEmpty';
-  empty.innerHTML = '<h2>剪辑</h2>';
-  empty.append(
-    flowButton('添加演奏视频', () => from('fileInputLocalVideo').click()),
-    flowButton('制作纯叠谱', () => {
-      state.pureClip = true;
-      videoStage.classList.remove('clip-empty');
-      lazyInitVideoSupersampleStudio();
-      requestAnimationFrame(resizeVideoStudioStage);
-    }),
-  );
-  videoStage.append(empty);
-  const onVideo = () => {
-    if (from('fileInputLocalVideo').files.length) {
-      state.pureClip = false;
-      videoStage.classList.remove('clip-empty');
-      requestAnimationFrame(resizeVideoStudioStage);
-    }
-  };
-  from('fileInputLocalVideo').addEventListener('change', onVideo);
+  installReviewControls();
+  installClipControls(move,trim);
+  balanceSheetButtons();
   flowReady = true;
   goWorkspace('recognize');
 }

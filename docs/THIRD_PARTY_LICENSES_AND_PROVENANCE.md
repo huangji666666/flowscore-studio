@@ -13,3 +13,5 @@
 | EB Garamond 拉丁字符 500 | https://github.com/georgd/EB-Garamond | SIL OFL 1.1。取自 `@fontsource/eb-garamond`。 |
 
 图片识谱采用项目内的几何分类与字模。v20 未随包分发神经网络权重、中文字体文件或第三方曲库。HEIC 解码能力随浏览器而异。
+
+OpenScoreFlow v23 对内置 webm-muxer 5.1.4 增加 VP8 透明通道 BlockAdditional 封装和末帧时长记录，沿用上游 MIT 许可。

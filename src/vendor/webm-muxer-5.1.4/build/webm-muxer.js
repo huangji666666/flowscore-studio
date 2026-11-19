@@ -719,7 +719,8 @@ var WebMMuxer = (() => {
         __privateSet(this, _firstVideoTimestamp, timestamp);
       if (meta)
         __privateMethod(this, _writeVideoDecoderConfig, writeVideoDecoderConfig_fn).call(this, meta);
-      let videoChunk = __privateMethod(this, _createInternalChunk, createInternalChunk_fn).call(this, data, type, timestamp, VIDEO_TRACK_NUMBER);
+      let videoChunk = __privateMethod(this, _createInternalChunk, createInternalChunk_fn).call(this, data, type, timestamp, VIDEO_TRACK_NUMBER, meta?.frameDuration,
+        meta?.alpha ? [{ id: 166 /* BlockMore */, data: [{ id: 238 /* BlockAddID */, data: 1 }, { id: 165 /* BlockAdditional */, data: meta.alpha }] }] : undefined);
       if (__privateGet(this, _options).video.codec === "V_VP9")
         __privateMethod(this, _fixVP9ColorSpace, fixVP9ColorSpace_fn).call(this, videoChunk);
       __privateSet(this, _lastVideoTimestamp, videoChunk.timestamp);
@@ -1279,7 +1280,7 @@ If you want to allow non-zero first timestamps, set firstTimestampBehavior: 'per
       ] };
       __privateGet(this, _writer).writeEBML(blockGroup);
     }
-    __privateSet(this, _duration, Math.max(__privateGet(this, _duration), msTimestamp));
+    __privateSet(this, _duration, Math.max(__privateGet(this, _duration), msTimestamp + (chunk.duration || 0) / 1e3));
   };
   _createCodecPrivateElement = new WeakSet();
   createCodecPrivateElement_fn = function(data) {

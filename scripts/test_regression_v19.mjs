@@ -85,3 +85,18 @@ assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'a',str:1,fret:2},song
 assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'b',str:1,fret:2},song,tuning),76);
 assert.equal(probe.getWrittenNoteMidiForNotation({trackId:'b',str:1,fret:2},song,tuning,true),79);
 console.log('[PASS] Mixed imports, file-level failure isolation and track-specific written pitch');
+
+// A passing note must not erase the half-bar chord change. Authored marks take priority.
+const harmonic = vm.createContext({getTuningMidiArray:()=>[64,59,55,50,45,40],getMeasureEffectiveBeats:()=>4,TUNING_PRESETS:{standard:{strings:6}}});
+const renderer = fs.readFileSync(path.join(root,'src/render/04_matte_engraver_standing_and_piano_waterfall.js'),'utf8');
+const defs = renderer.slice(renderer.indexOf('const CHORD_PC_NAMES'),renderer.indexOf('function refreshAllScoreChordsAndDiagrams'));
+vm.runInContext(defs,harmonic);
+vm.runInContext(renderer.slice(renderer.indexOf('function computeStandingCardGeometry'),renderer.indexOf('function drawSafeBottomRoundedKey')),harmonic);
+vm.runInContext(fs.readFileSync(path.join(root,'src/render/guitar_segments.js'),'utf8'),harmonic);
+const actual=vm.runInContext(`(()=>{
+ const notes=shape=>shape.map(([str,fret])=>({str,fret})), score={tuningKey:'standard'}, bar={events:[{beat:0,dur:1.8,notes:notes([[5,3],[4,2],[3,0]])},{beat:1.8,dur:.2,notes:notes([[1,1]])},{beat:2,dur:2,notes:notes([[5,0],[4,2],[2,1]])}]};
+ const infer=guitarSegments(bar,score).map(c=>[c.beat,c.name]);
+ const authored={...bar,chordMarks:[{beat:0,name:'C'},{beat:1.5,name:'G7'}]};
+ return [infer,segmentAt(authored,score,1.49).name,segmentAt(authored,score,1.5).name];})()`,harmonic);
+assert.deepEqual(JSON.parse(JSON.stringify(actual)),[[[0,'C'],[2,'Am']],'C','G7']);
+console.log('[PASS] Authored chord timing and half-bar guitar changes');

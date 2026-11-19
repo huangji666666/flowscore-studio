@@ -1,5 +1,5 @@
 const prefix = 'openscoreflow:'+self.registration.scope+':';
-const name = prefix+'64f9971a063058966736d5450a0bea2fef9a22dcabecceb03adcf6c7a94871dd';
+const name = prefix+'421cdcb409541b78acee1f1d0467505b11e86f804b2d4a3de1c0ac2d1f676944';
 const paths = ['index.html','OpenScoreFlow_Studio.html','manifest.webmanifest','icon.svg','version.json'];
 const urls = paths.map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install', event=>event.waitUntil((async()=>{
