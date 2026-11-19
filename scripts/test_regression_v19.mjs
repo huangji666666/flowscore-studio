@@ -67,7 +67,7 @@ console.log('[PASS] Mixed GP drum routing, fretboard and silent voice selection'
 // Send a mixed selection through the actual dispatcher, including a failed GP in the middle.
 const imports = [], raster = [], selected = [], messages = [];
 const dispatcher = vm.createContext({
- state:{cachedVault:[]}, window:{}, stopPlayback(){}, setLiveImportBanner(){},
+ state:{cachedVault:[]}, window:{}, document:{getElementById:()=>({value:'notes'})},stopPlayback(){}, setLiveImportBanner(){},
  sniffUniversalScoreKind:async f=>f.kind,
  parseSymbolicGpOrMusicXml:async f=>{imports.push(f.name);return f.bad ? null : {id:f.name,title:f.name,measures:[]};},
  persistScoreToBrowserCache:async()=>{}, selectScoreById:id=>selected.push(id),

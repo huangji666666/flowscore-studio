@@ -472,6 +472,10 @@
      e.target.value = '';
      if (!picked.length) return;
      const kinds = await Promise.all(picked.map(f => sniffUniversalScoreKind(f)));
+     if(getActiveScore().matteOnly && kinds.every(k=>k==='pdf'||k==='image')){
+      try{await importRasterScorePages(picked.map((file,i)=>({file,kind:kinds[i]})),true,getActiveScore());}
+      catch(err){showToast(`追加失败：${err.message}`);}finally{setLiveImportBanner(false);}return;
+     }
      if (kinds.every(k => k === 'image')) {
       await openMultiImageRouterModal(picked, true);
      } else {
@@ -968,7 +972,7 @@
      refreshAllScoreChordsAndDiagrams(getActiveScore());
      syncFretboardButtonsUI();
      renderManualEditorPanel();
-     if ((window.innerWidth || 1280) < (window.innerHeight || 800) * 0.92) {
+     if (!getActiveScore().designSettings && (window.innerWidth || 1280) < (window.innerHeight || 800) * 0.92) {
       autoMatchRatioToViewport(false);
      } else {
       resizeStage();

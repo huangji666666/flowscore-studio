@@ -501,6 +501,7 @@
      if (typeof syncVideoStudioDurationToActiveScore === 'function') {
       syncVideoStudioDurationToActiveScore(true);
      }
+     if(typeof refreshProjectWorkspace==='function') refreshProjectWorkspace(true);
      setTimeout(resizeStage, 20);
     }
     async function saveActiveScoreExplicitly() {

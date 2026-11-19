@@ -1600,6 +1600,9 @@ const TUNING_PRESETS = {
      return { bpm: detectedBpm, bpmMax: resultBpmMax, capo: detectedCapo, tuningKey };
     }
     function runUniversalJsOmrFromRgbaOrGray(origGray, origColorDiff, origW, origH, pageIdx = 0, startBar = 1, startRow = 0, origRed = null, drumRows = []) {
+     return scanPrintedScore(origGray,origColorDiff,origW,origH,pageIdx,startBar,startRow,origRed,drumRows,false);
+    }
+    function scanPrintedScore(origGray, origColorDiff, origW, origH, pageIdx, startBar, startRow, origRed, drumRows, layoutOnly) {
      let topCS = 0, botCS = 0, bCnt = 0;
      for (let x = 40; x < origW - 40; x += 4) { topCS += origColorDiff[6 * origW + x]; botCS += origColorDiff[(origH - 7) * origW + x]; bCnt++; }
      if (bCnt > 0 && topCS / bCnt > 28 && botCS / bCnt > 28) {
@@ -2184,8 +2187,9 @@ const TUNING_PRESETS = {
       scoreTopNorm: +toOrigNormY(Math.max(4, firstSysTopY - 8)).toFixed(4),
       scoreBotNorm: +toOrigNormY(Math.min(H - 2, lastSysBotY + 14)).toFixed(4)
      };
-     const header = scanHeaderUniversalV7(gray, W, H, firstSysTopY);
-     if (!header.bpm && systems.length > 0 && lastSysBotY < H - 40) {
+     if(layoutOnly&&!systems.length)return [];
+     const header = layoutOnly?{}:scanHeaderUniversalV7(gray, W, H, firstSysTopY);
+     if (!layoutOnly && !header.bpm && systems.length > 0 && lastSysBotY < H - 40) {
       const fy0 = Math.min(H - 20, lastSysBotY + 24), fy1 = H - 12;
       const fLines = [];
       let inFL = false, fly0 = 0;
@@ -2246,7 +2250,7 @@ const TUNING_PRESETS = {
      }
      let beatsPerBar = 4, beatUnit = 4;
      if (systems.length > 0) {
-      const ts = detectTimeSignatureOnSystem0V7(gray, lap, W, H, systems[0]);
+      const ts = !layoutOnly && detectTimeSignatureOnSystem0V7(gray, lap, W, H, systems[0]);
       if (ts) { beatsPerBar = ts.beats; beatUnit = ts.unit; }
      }
      let keySharps = 0;
@@ -2352,6 +2356,11 @@ const TUNING_PRESETS = {
         barlines[barlines.length - 1] = xRight;
        } else {
         barlines.push(xRight);
+       }
+       if(layoutOnly){
+        const top=(s5||t6).lines[0],bottom=(t6||s5).lines.at(-1);
+        barlines.slice(1).forEach((x,i)=>rawSysMeasures.push({row:sysIdx,origBox:{pageIdx,x0:barlines[i]/W,innerX0:barlines[i]/W,x1:x/W,sysY0:toOrigNormY(Math.max(0,top-primaryGap*2)),sysY1:toOrigNormY(Math.min(H,bottom+primaryGap*1.5))}}));
+        return;
        }
        const barHasChordBox = new Set();
        if(isDrum5 && twoColSplitX<=0 && s5 && drumRows.length){
@@ -2796,6 +2805,7 @@ const TUNING_PRESETS = {
         });
        }
       });
+      if(layoutOnly)return rawSysMeasures;
       let coupledVocalSysCount = 0;
       if (notationKind === 'tab_only' && systems.length >= 2) {
        systems.forEach((sys, sIdx) => {

@@ -264,7 +264,7 @@
      if (!s) return;
      const fullScoreDur = Math.max(4, +getExactScoreDurationSec(s).toFixed(1));
      const vb = document.getElementById('vidBpmReadout');
-     if (vb) vb.textContent = `${s.bpm} BPM`;
+     if (vb) vb.textContent = `${s.editBpm||s.bpm} BPM`;
      const badge = document.getElementById('vidFullScoreDurBadge');
      if (badge) badge.textContent = `整曲 ${fullScoreDur.toFixed(1)}s (${s.measures.length}小节)`;
      if (forceResetTrim) state._userManuallyTrimmedOut = false;
@@ -330,7 +330,7 @@
       srcElem = state.vidElement;
       srcW = state.vidElement.videoWidth || 1920;
       srcH = state.vidElement.videoHeight || 1080;
-     } else {
+     } else if (!state.pureClip) {
       srcElem = getOrBuildSynthetic4KFrame(vidTimeSec, targetAspect);
       srcW = srcElem.width;
       srcH = srcElem.height;
@@ -339,7 +339,8 @@
       (forceSupersample || state.vidSuperTiming === 'realtime');
      ctx.save();
      ctx.clearRect(0, 0, cw, ch);
-     if (shouldSupersample && Math.abs((srcW / Math.max(1, srcH)) - targetAspect) < 0.08) {
+     if (!srcElem) {ctx.clearRect(0,0,cw,ch);}
+     else if (shouldSupersample && Math.abs((srcW / Math.max(1, srcH)) - targetAspect) < 0.08) {
       const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
       const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, cw, ch, useZscale);
       ctx.drawImage(glOut, 0, 0, cw, ch);
@@ -496,9 +497,11 @@
      document.getElementById('vidCurTimeLabel').textContent = `${tNow.toFixed(1)}s`;
      document.getElementById('vidTimelineSlider').value = Math.round((tNow / dur) * 1000);
      renderVideoCompositeFrame(tNow, false);
+     monitorMix(alignedScoreTime(tNow));
      vidRafId = requestAnimationFrame(stepVideoStudioLoop);
     }
     function pauseVideoStudioPlayback() {
+     state.mixPreviousTime=null;
      isVidPlaying = false;
      if (vidRafId) { cancelAnimationFrame(vidRafId); vidRafId = null; }
      if (state.vidElement) { try { state.vidElement.pause(); } catch (_) {} }
@@ -693,10 +696,8 @@
     });
     function adjustVideoScoreBpm(delta) {
      const s = getActiveScore();
-     s.bpm = Math.max(35, Math.min(240, +(s.bpm + delta).toFixed(1)));
-     document.getElementById('vidBpmReadout').textContent = `${s.bpm} BPM`;
-     document.getElementById('headerTempoBadge').textContent = String(Math.round(s.bpm));
-     document.getElementById('bpmBigReadout').textContent = `${s.bpm} BPM`;
+     s.editBpm = Math.max(30, Math.min(260, +((s.editBpm||s.bpm) + delta).toFixed(1)));
+     document.getElementById('vidBpmReadout').textContent = `${s.editBpm} BPM`;
      persistScoreToBrowserCache(s);
      syncVideoStudioDurationToActiveScore(false);
      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
@@ -707,6 +708,7 @@
     document.getElementById('btnVidBpmPlus1').addEventListener('click', () => adjustVideoScoreBpm(1));
     document.getElementById('btnSyncBeat1Now').addEventListener('click', () => {
      state.vidScoreOffsetSec = +getVideoStudioCurrentTime().toFixed(3);
+     const s=getActiveScore();s.editStart=state.vidScoreOffsetSec;s.editAnchors=[];persistScoreToBrowserCache(s);
      state.videoAnchors=[];renderAnchorList();
      renderVideoCompositeFrame(state.vidScoreOffsetSec, false);
      showToast(`已将视频 ${state.vidScoreOffsetSec.toFixed(2)}s 对齐为曲谱第 1 小节第 1 拍！`);
@@ -719,14 +721,14 @@
     function alignedScoreTime(time){
      const s=getActiveScore(),points=[{time:state.vidScoreOffsetSec||0,scoreTime:0},...(state.videoAnchors||[]).filter(p=>p.scoreId===s.id).map(p=>({time:p.time,scoreTime:getMeasureStartBeat(s,p.bar-1)*getSecPerBeat(s)}))];
      let left=points[0];for(const right of points.slice(1)){if(time<=right.time)return left.scoreTime+(time-left.time)*(right.scoreTime-left.scoreTime)/(right.time-left.time);left=right;}
-     return left.scoreTime+time-left.time;
+     return left.scoreTime+(time-left.time)*(s.editBpm||s.bpm)/s.bpm;
     }
     document.getElementById('addVideoAnchor').onclick=()=>{
      const s=getActiveScore(),bar=Number(document.getElementById('vidAnchorBar').value),time=getVideoStudioCurrentTime();
      if(!Number.isInteger(bar)||bar<2||bar>s.measures.length){showToast('请选择工程中的小节');return;}
      const points=(state.videoAnchors||[]).filter(p=>p.bar!==bar && p.scoreId===s.id).concat({bar,time,scoreId:s.id}).sort((a,b)=>a.bar-b.bar);
      if(points.some((p,i)=>p.time<=(i?points[i-1].time:state.vidScoreOffsetSec||0))){showToast('视频时间应按小节顺序递增');return;}
-     state.videoAnchors=points;renderAnchorList();renderVideoCompositeFrame(time,false);
+     state.videoAnchors=points;s.editAnchors=points;persistScoreToBrowserCache(s);renderAnchorList();renderVideoCompositeFrame(time,false);
     };
     (() => {
      const vc = document.getElementById('videoCompositeCanvas');
@@ -991,6 +993,7 @@
      const fps = 30;
      const trimDur = Math.max(1/30, state.vidTrimOut - state.vidTrimIn);
      const source=state.vidUsingSynthetic4K?null:state.vidElement;
+     const recordScore=!score.matteOnly&&score.mixSound!==false;
      const oldTime=source?.currentTime, oldLoop=source?.loop;
      let outputStream;
      const srcAspect = getEffectiveVideoStudioAspect();
@@ -1026,7 +1029,7 @@
       : (state.vidSupersampleAlgo === 'lanczos_std' ? 'Lanczos超采' : '直出');
      try {
       const totalFrames = Math.max(15, Math.round(trimDur * fps));
-      if (!source && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
+      if (!source && !recordScore && document.getElementById('mixFormat').value!=='video/webm' && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
        const avcList = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
        let chosenCfg = null;
        const br = hw.isIOS ? 5_500_000 : 8_500_000;
@@ -1095,23 +1098,26 @@
        }
       } else {
        const stream = outputStream=outCnv.captureStream(fps);
+       let bus;
+       if(source||recordScore){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
        if(source){
         ensureAudio();await audioCtx.resume();
         if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
-        const bus=audioCtx.createMediaStreamDestination();source._studioAudio.connect(bus);source._recordBus=bus;
-        bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));source.loop=!!state.vidLoopBgToFullScore;
+        source._studioAudio.connect(bus);source._recordBus=bus;source.loop=!!state.vidLoopBgToFullScore;
         const t=isFinite(source.duration)?state.vidTrimIn%source.duration:state.vidTrimIn;
         if(Math.abs(source.currentTime-t)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=t;});}
         await source.play();
        }
        renderVideoCompositeFrame(state.vidTrimIn,true,outCnv);
        const chunks = [];
-       const rec = new MediaRecorder(stream);
+       const mimeType=document.getElementById('mixFormat').value;
+       const rec = new MediaRecorder(stream,mimeType?{mimeType}:{});
        rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
        await new Promise((resolve,reject) => {
         rec.onstop = resolve;
         rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
+        if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn)+.0001);
         const t0 = performance.now();
         const iv = setInterval(() => {
          const el = (performance.now() - t0) / 1000;
@@ -1119,6 +1125,7 @@
           clearInterval(iv); rec.stop(); return;
          }
          renderVideoCompositeFrame(state.vidTrimIn + el, true, outCnv);
+         if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn+el));
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
         }, 33);
@@ -1128,6 +1135,7 @@
        }
       }
      } catch(error){showToast(`导出失败：${error.message}`);} finally {
+      scoreRecordingBus=null;state.mixPreviousTime=null;
       if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;source.currentTime=oldTime;}
       outputStream?.getTracks().forEach(t=>t.stop());
       outCnv.width = 0; outCnv.height = 0;

@@ -605,6 +605,7 @@
      };
     }
     function refreshAllScoreChordsAndDiagrams(score) {
+     if(score.matteOnly) return;
      if (!score || !score.measures || !score.measures.length) return;
      const isDrum = score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit';
      const isPianoJianpu = score.notationKind === 'jianpu_grand' || score.notationKind === 'jianpu';
@@ -1520,7 +1521,8 @@
         const touch=Number(p.harmonicFret);
         const rawFretTxt = p.isDead ? '×' : harmonic && touch>0 ? `${p.fret}〈${p.harmonicType==='Natural'?touch:p.fret+touch}〉` : harmonic?`〈${p.fret}〉`:String(p.fret);
         const txt = p.isTiedDest ? `(${rawFretTxt})` : rawFretTxt;
-        const maskW = (txt.length > 1 ? 13.2 : 9.0) * (state.tabFontSize / 13) * uScale * densityFactor;
+        c.font = `${p.isTiedDest ? '500' : '600'} ${digitPx}px ${tabFont}`;
+        const maskW = Math.max(digitPx*.72,c.measureText(txt).width)+2*uScale;
         const maskH = 11.2 * (state.tabFontSize / 13) * uScale;
         if (pal.bg) {
          c.fillStyle = isHit ? pal.accent : pal.bg;
@@ -3080,6 +3082,26 @@
      }
     }
     function renderFrameDeterministic(timeSec, targetCanvas, targetCtx) {
+     const info=drawScoreFrame(timeSec,targetCanvas,targetCtx);
+     if(state.activeWorkspace==='editor'&&!targetCanvas)return info;
+     const s=getActiveScore(),canvas=targetCanvas||mainCanvas,c=targetCtx||mainCtx;
+     if(!s.caption&&(!s.hitEffect||s.hitEffect==='none'))return info;
+     const w=canvas.width,h=canvas.height,unit=Math.min(w,h);c.save();c.setTransform(1,0,0,1,0,0);
+     if(s.caption && (s.matteOnly||state.renderSource.startsWith('raw')||state.cameraMode==='standing'||state.cameraMode==='ribbon')){c.font=`600 ${Math.max(11,unit*.036)}px Inter,system-ui`;c.fillStyle=state.theme==='alpha-light'?'white':getPalette().ink;c.textAlign='right';c.textBaseline='bottom';c.fillText(s.caption,w*.975,h*.99,w*.60);}
+     if(s.hitEffect && s.hitEffect!=='none' && timeSec>=0 && !reducedScoreMotion.matches){
+      const events=info.activeMeasure?.events||[],attack=events.filter(e=>e.beat<=info.beatInBar&&e.notes?.some(n=>!n.isTiedDest)).at(-1);
+      const since=s.matteOnly?info.beatInBar%1:attack?info.beatInBar-attack.beat:Infinity;
+      const phase=since*getSecPerBeat(s)/.32;
+      if(phase<1){const power=attack?.accent?1.25:1,x=w*(.08+.84*info.beatInBar/getMeasureEffectiveBeats(info.activeMeasure,s)),y=h*.89;
+       c.globalAlpha=(1-phase)*.85;c.strokeStyle=c.fillStyle=s.hitColor||'#0071e3';c.lineWidth=Math.max(1,unit*.007);c.lineCap='round';
+       if(s.hitEffect==='trail'){c.beginPath();c.moveTo(x-unit*.12*(1-phase),y);c.lineTo(x+unit*.02,y);c.stroke();}
+       else if(s.hitEffect==='spark'){for(let i=0;i<6;i++){const a=i*Math.PI/3,r=(.012+phase*.065)*unit*power;c.beginPath();c.moveTo(x+r*Math.cos(a),y+r*Math.sin(a));c.lineTo(x+(r+unit*.014)*Math.cos(a),y+(r+unit*.014)*Math.sin(a));c.stroke();}}
+       else for(const k of [.5,1]){c.beginPath();c.arc(x,y,unit*(.012+phase*.06)*k*power,0,2*Math.PI);c.stroke();}
+      }
+     }
+     c.restore();return info;
+    }
+    function drawScoreFrame(timeSec, targetCanvas, targetCtx) {
      const cnv = targetCanvas || mainCanvas;
      const c = targetCtx || mainCtx;
      const realW = cnv.width;
@@ -3117,13 +3139,13 @@
      }
      const activeM = score.measures[barIdx] || score.measures[0];
      const imgs = loadedPageImagesMap.get(score.id) || [];
-     if ((state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && imgs.length > 0) {
+     if ((score.matteOnly || state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && imgs.length > 0) {
       let mMode = 'opaque';
       if (state.theme === 'screen-black') mMode = 'screen-black';
       else if (state._rawOverlayMatteOpts && state._rawOverlayMatteOpts.inkHex) mMode = 'alpha-hex';
       else if (state.renderSource === 'raw_alpha_white' || state.theme === 'alpha-light') mMode = 'alpha-white';
       else if (state.renderSource === 'raw_alpha_dark' || state.theme === 'alpha-ink') mMode = 'alpha-dark';
-      const mOpts = Object.assign({ mode: mMode }, state._rawOverlayMatteOpts || {});
+      const mOpts = Object.assign({ mode: score.matteOnly && mMode==='opaque'?'alpha-dark':mMode }, state._rawOverlayMatteOpts || {});
       drawOriginalScoreWithLivePointer(c, realW, realH, score, barIdx, beatInBar, isCountIn, !state.isExporting, mOpts);
       return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
      }
@@ -3197,7 +3219,7 @@
      } else if (!isRibbonStrip) {
       c.font = `700 ${Math.round(15 * state.titleScale)}px ${titleFont}`;
       c.fillStyle = pal.ink; c.textAlign = 'left';
-      c.fillText(`${score.title}  ·  ♩=${score.bpm}  (${score.beatsPerBar}/${score.beatUnit})`, sidePad, curTop + 14);
+      c.fillText(`${score.caption||score.title}  ·  ♩=${score.bpm}  (${score.beatsPerBar}/${score.beatUnit})`, sidePad, curTop + 14);
       curTop += 32;
      }
      const activeNotes = [];
@@ -3247,8 +3269,10 @@
         cleanRows.push(score.measures.slice(k, k + 2));
        }
       } else if (aspect <= 0.90) {
-       for (let k = 0; k < score.measures.length; k += 2) {
-        cleanRows.push(score.measures.slice(k, k + 2));
+       for (let k = 0; k < score.measures.length;) {
+        const pair=score.measures.slice(k,k+2);
+        const hasWideLabel=pair.some(m=>m.events.some(e=>e.notes?.some(n=>n.harmonicFret)));
+        const row=hasWideLabel?pair.slice(0,1):pair;cleanRows.push(row);k+=row.length;
        }
       } else {
        const rowMap = new Map();

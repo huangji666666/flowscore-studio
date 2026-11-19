@@ -1,5 +1,6 @@
     // 7. WEB AUDIO SYNTH & METRONOME
     let audioCtx = null;
+    let scoreRecordingBus = null;
     function ensureAudio() {
      try {
       if (!audioCtx) {
@@ -28,7 +29,7 @@
      osc.frequency.exponentialRampToValueAtTime(f * 0.68, now + 0.042);
      gain.gain.setValueAtTime(isDown ? 0.28 : 0.15, now);
      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-     osc.connect(gain); gain.connect(audioCtx.destination);
+     osc.connect(gain); gain.connect(scoreRecordingBus || audioCtx.destination);
      osc.start(now); osc.stop(now + 0.055);
     }
     function getSwungBeatOffset(beat, swingRatio) {
@@ -52,7 +53,7 @@
        osc.frequency.exponentialRampToValueAtTime(42, now + 0.085);
        g.gain.setValueAtTime(0.46 * velMul, now);
        g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
-       osc.connect(g); g.connect(audioCtx.destination);
+       osc.connect(g); g.connect(scoreRecordingBus || audioCtx.destination);
        osc.start(now); osc.stop(now + 0.21);
       } else if (role === 'snare' || role === 'snare_ghost') {
        const ghostScale = role === 'snare_ghost' ? 0.42 : 1.0;
@@ -63,7 +64,7 @@
        body.frequency.exponentialRampToValueAtTime(110, now + 0.07);
        bg.gain.setValueAtTime(0.24 * velMul * ghostScale, now);
        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-       body.connect(bg); bg.connect(audioCtx.destination);
+       body.connect(bg); bg.connect(scoreRecordingBus || audioCtx.destination);
        body.start(now); body.stop(now + 0.12);
        const len = Math.floor(audioCtx.sampleRate * 0.14);
        const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
@@ -72,7 +73,7 @@
        const src = audioCtx.createBufferSource(); src.buffer = buf;
        const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.9;
        const ng = audioCtx.createGain(); ng.gain.setValueAtTime(0.30 * velMul * ghostScale, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-       src.connect(bp); bp.connect(ng); ng.connect(audioCtx.destination); src.start(now);
+       src.connect(bp); bp.connect(ng); ng.connect(scoreRecordingBus || audioCtx.destination); src.start(now);
       } else if (role === 'tom1' || role === 'tom2' || role === 'tom3') {
        const f0 = role === 'tom1' ? 220 : (role === 'tom2' ? 165 : 118);
        const osc = audioCtx.createOscillator();
@@ -82,7 +83,7 @@
        osc.frequency.exponentialRampToValueAtTime(f0 * 0.58, now + 0.16);
        g.gain.setValueAtTime(0.32 * velMul, now);
        g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-       osc.connect(g); g.connect(audioCtx.destination);
+       osc.connect(g); g.connect(scoreRecordingBus || audioCtx.destination);
        osc.start(now); osc.stop(now + 0.23);
       } else {
        const dur = ({crash:.42, ride:.30, splash:.19, china:.35, hihat_open:.26})[role] || .052;
@@ -94,7 +95,7 @@
        const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = role === 'crash' ? 4200 : 6800;
        const ng = audioCtx.createGain(); ng.gain.setValueAtTime((role === 'crash' ? 0.26 : 0.18) * velMul, now);
        ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
-       src.connect(hp); hp.connect(ng); ng.connect(audioCtx.destination); src.start(now);
+       src.connect(hp); hp.connect(ng); ng.connect(scoreRecordingBus || audioCtx.destination); src.start(now);
       }
      });
     }
@@ -113,7 +114,7 @@
       g.gain.setValueAtTime(isAccentBeat1 ? 0.28 : 0.17, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
       osc.connect(g);
-      g.connect(audioCtx.destination);
+      g.connect(scoreRecordingBus || audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.05);
      } catch (_) {}
@@ -160,7 +161,7 @@
        osc2.connect(g2);
        g2.connect(flt);
        flt.connect(outG);
-       outG.connect(audioCtx.destination);
+       outG.connect(scoreRecordingBus || audioCtx.destination);
        osc1.start(t0);
        osc2.start(t0);
        osc1.stop(t0 + durSec + 0.03);
@@ -169,7 +170,7 @@
      } catch (_) {}
     }
     function playGuitarNotes(ev, score) {
-     if (!state.audioEnabled || state.isExporting || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
+     if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
      ensureAudio();
      if (!audioCtx) return;
      const now = audioCtx.currentTime;
@@ -226,7 +227,7 @@
        const nGain = audioCtx.createGain();
        nGain.gain.setValueAtTime(0.26 * velMul, now);
        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
-       nSrc.connect(bp); bp.connect(nGain); nGain.connect(audioCtx.destination);
+       nSrc.connect(bp); bp.connect(nGain); nGain.connect(scoreRecordingBus || audioCtx.destination);
        nSrc.start(now);
        const thump = audioCtx.createOscillator();
        const tGain = audioCtx.createGain();
@@ -235,7 +236,7 @@
        thump.frequency.exponentialRampToValueAtTime(58, now + 0.055);
        tGain.gain.setValueAtTime(0.22 * velMul, now);
        tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-       thump.connect(tGain); tGain.connect(audioCtx.destination);
+       thump.connect(tGain); tGain.connect(scoreRecordingBus || audioCtx.destination);
        thump.start(now); thump.stop(now + 0.065);
        return;
       }
@@ -250,7 +251,7 @@
        gOsc.frequency.setValueAtTime(440 * Math.pow(2, (baseMidi - 2 - 69) / 12), now);
        gGain.gain.setValueAtTime(0.09 * velMul, now);
        gGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
-       gOsc.connect(gGain); gGain.connect(audioCtx.destination);
+       gOsc.connect(gGain); gGain.connect(scoreRecordingBus || audioCtx.destination);
        gOsc.start(now); gOsc.stop(now + 0.045);
       }
       const osc = audioCtx.createOscillator();
@@ -303,7 +304,7 @@
       gain.gain.linearRampToValueAtTime(peakAmp, tStart + (isLegato ? 0.018 : 0.008));
       gain.gain.exponentialRampToValueAtTime(0.0008, tStart + durSec);
       osc.connect(flt); osc2.connect(g2); g2.connect(flt);
-      flt.connect(gain); gain.connect(audioCtx.destination);
+      flt.connect(gain); gain.connect(scoreRecordingBus || audioCtx.destination);
       osc.start(tStart); osc2.start(tStart);
       osc.stop(tStart + durSec + 0.02); osc2.stop(tStart + durSec + 0.02);
      });
@@ -1470,6 +1471,8 @@
        setLiveImportBanner(true, 58, `正在读取「${file.name}」的数字谱…`);
        const score = await parseSymbolicGpOrMusicXml(file, kind);
        if (!score) throw Error('未读到有效的数字曲谱');
+       score.sourceFormat = kind;
+       score.sourceBars = score.measures.map(m => m.events.map(e => ({beat:e.beat, notes:(e.notes||[]).map(n=>({str:n.str,fret:n.fret,trackId:n.trackId,midi:n.midi,drumRole:n.drumRole,tech:n.tech}))})));
        state.cachedVault.unshift(score);
        await persistScoreToBrowserCache(score);
        imported.push(score);
@@ -1480,7 +1483,8 @@
      if (imported.length) await selectScoreById(imported[0].id);
      let rasterTitle = '';
      if (pages.length) {
-      if (pages.length > 1 && pages.every(p => p.kind === 'image')) await openMultiImageRouterModal(pages.map(p => p.file));
+      if (document.getElementById('rasterMode').value==='matte') rasterTitle=await importRasterScorePages(pages,true);
+      else if (pages.length > 1 && pages.every(p => p.kind === 'image')) await openMultiImageRouterModal(pages.map(p => p.file));
       else {
        try {rasterTitle = await importRasterScorePages(pages);}
        catch (err) {failures.push(`${pages.map(p=>p.file.name).join('、')}（${err.message || '图片或 PDF 读取失败'}）`);}
@@ -1492,7 +1496,7 @@
      if (failures.length) showToast(`${imported.length ? summary + '。' : ''}导入失败：${failures.join('、')}`);
      else if (imported.length) showToast(summary);
     }
-    async function importRasterScorePages(pages) {
+    async function importRasterScorePages(pages, matteOnly=false, appendTo=null) {
      const first = pages[0].file;
      try {
       const pageCanvases = [];
@@ -1534,7 +1538,7 @@
          omrCnv.getContext('2d').drawImage(hdCnv, 0, 0, omrCnv.width, omrCnv.height);
          pageCanvases.push(omrCnv);
          omrCnv.detailImage=hdCnv;
-         omrCnv.drumRows=findDrumBarRows(hdCnv);
+         if (!matteOnly) omrCnv.drumRows=findDrumBarRows(hdCnv);
          page.cleanup();
         }
         } finally { await pdf.destroy(); }
@@ -1590,12 +1594,13 @@
         c2d.drawImage(img, 0, 0, cnv.width, cnv.height);
         pageCanvases.push(cnv);
         cnv.detailImage=img;
-        cnv.drumRows=findDrumBarRows(hdCnv);
+        if (!matteOnly) cnv.drumRows=findDrumBarRows(hdCnv);
        }
       }
       if (!pageCanvases.length) {
        throw Error('未读到有效的曲谱页面');
       }
+      if(matteOnly) return saveMattePages(first.name,pageCanvases,pageDataUrls,appendTo);
       setLiveImportBanner(true, 52, '2. 正在执行全宽谱线过滤、连谱左竖线配对与共同小节切分...');
       await nextPaint();
       const allMeasures = [];
@@ -2243,7 +2248,7 @@
      const hudReserve = (window.innerHeight <= 540 || window.innerWidth < 640) ? 4 : 18;
      const maxW = Math.max(160, availW - 6);
      const maxH = Math.max(100, availH - hudReserve);
-     const aspect = state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
+     const aspect = state.activeWorkspace==='design' || state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
      let fw = maxW, fh = fw / aspect;
      if (fh > maxH) { fh = maxH; fw = fh * aspect; }
      const rFw = Math.floor(fw);
@@ -2255,8 +2260,8 @@
       _lastStageDpr = dpr;
       cFrame.style.width = `${rFw}px`;
       cFrame.style.height = `${rFh}px`;
-      mainCanvas.width = Math.max(320, Math.round(rFw * dpr));
-      mainCanvas.height = Math.max(140, Math.round(rFh * dpr));
+      mainCanvas.width = Math.max(1, Math.round(rFw * dpr));
+      mainCanvas.height = Math.max(1, Math.round(rFh * dpr));
      }
      cFrame.classList.remove('bg-white', 'alpha-checkerboard', 'simulated-video-backdrop');
      if (state.theme === 'alpha-ink') cFrame.classList.add('alpha-checkerboard');
@@ -2308,6 +2313,7 @@
      const total = getExactScoreDurationSec(s);
      const info = renderFrameDeterministic(state.currentTimeSec);
      renderTopOriginalComparePane(info.barIdx, info.beatInBar, info.isCountIn);
+     updateFlowReference(info.barIdx);
      document.getElementById('timeCurrentLabel').textContent = `${Math.max(0, state.currentTimeSec).toFixed(1)}s`;
      document.getElementById('timeTotalLabel').textContent = `${total.toFixed(1)}s`;
      document.getElementById('hudDurationText').textContent = `精确总长 ${total.toFixed(2)}s (${s.bpm} BPM)`;
@@ -2352,7 +2358,7 @@
      const wholeBeat = Math.floor(next / secPerBeat);
      if (wholeBeat !== state.lastMetroBeat) {
       state.lastMetroBeat = wholeBeat;
-      playMetroTick(((wholeBeat % s.beatsPerBar) + s.beatsPerBar) % s.beatsPerBar);
+      if (!s.matteOnly) playMetroTick(((wholeBeat % s.beatsPerBar) + s.beatsPerBar) % s.beatsPerBar);
      }
      if (next >= 0) {
       let barBeatAcc = 0;
@@ -3232,7 +3238,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '21.0.1';
+    const CURRENT_APP_VERSION = '22.0.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
