@@ -606,7 +606,7 @@ function analyzeMusicBeatsEditroom(samples, sampleRate, beatsPerBar = 4) {
   return { bpm, confidence, beatsSec, downbeatsSec, barPhase, onsetsSec };
 }
 
-function autoTrackVariableTempoAnchors(score) {
+async function autoTrackVariableTempoAnchors(score) {
   if (!score) return { ok: false, reason: 'no_score' };
   const bgmEntry = BgmRuntime.buffers.get(score.id);
   let samples = null;
@@ -636,7 +636,10 @@ function autoTrackVariableTempoAnchors(score) {
     return { ok: false, reason: 'no_audio' };
   }
   const bpb = Math.max(2, Number(score.beatsPerBar) || 4);
-  const res = analyzeMusicBeatsEditroom(samples, sampleRate, bpb);
+  const source = `${analyzeMusicBeatsEditroom}\nonmessage = ({data}) => {
+    postMessage(analyzeMusicBeatsEditroom(data.samples, data.sampleRate, data.bpb));
+  };`;
+  const res = await runLocalWorker(source, { samples, sampleRate, bpb });
   if (!res.bpm || !res.downbeatsSec.length) return { ok: false, reason: 'no_beats' };
   const sync = ensureScoreAudioSync(score);
   const maxBars = Math.max(1, (score.measures || []).length);

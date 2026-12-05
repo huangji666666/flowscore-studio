@@ -2,8 +2,7 @@ const scoreSvgNamespace = 'http://www.w3.org/2000/svg';
 const svgEscape = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch]);
 const svgNumber = value => Math.round(value * 1000) / 1000;
 let scoreTextMetrics;
-let lastStaticSvgImageSource;
-let lastStaticSvgImageUrl;
+const staticSvgImageUrls = new WeakMap();
 
 class ScoreSvgContext {
   constructor(canvas, prefix) {
@@ -173,12 +172,11 @@ class ScoreSvgContext {
       this.emit(markup);
       return;
     }
-    if (source._osfStaticSvgImage && lastStaticSvgImageSource !== source) {
-      lastStaticSvgImageSource = source;
-      lastStaticSvgImageUrl = source.toDataURL();
+    if (source._osfStaticSvgImage && !staticSvgImageUrls.has(source)) {
+      staticSvgImageUrls.set(source, source.toDataURL());
     }
-    const imageUrl = source._osfStaticSvgImage && lastStaticSvgImageSource === source
-      ? lastStaticSvgImageUrl
+    const imageUrl = source._osfStaticSvgImage
+      ? staticSvgImageUrls.get(source)
       : (() => {
         const raster = document.createElement('canvas');
         raster.width = width;
@@ -227,8 +225,13 @@ function showScoreSvg(canvas, context) {
   }
   svg.toggleAttribute('hidden', !context);
   if (context) {
-    svg.setAttribute('viewBox', `0 0 ${canvas.width} ${canvas.height}`);
-    svg.innerHTML = context.markup();
+    const viewBox = `0 0 ${canvas.width} ${canvas.height}`;
+    if (svg.getAttribute('viewBox') !== viewBox) svg.setAttribute('viewBox', viewBox);
+    const markup = context.markup();
+    if (svg._scoreMarkup !== markup) {
+      svg.innerHTML = markup;
+      svg._scoreMarkup = markup;
+    }
   }
 }
 

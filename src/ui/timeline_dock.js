@@ -655,11 +655,24 @@
     barTop.querySelector('.osf-tl-auto-first').onclick = () => autoAlignFirstNote(score, false);
     const varTempoBtn = barTop.querySelector('#osfTlVarTempoBtn');
     if (varTempoBtn) {
-      varTempoBtn.onclick = () => {
+      varTempoBtn.onclick = async () => {
         if (typeof ScoreTimeMap === 'undefined' || !ScoreTimeMap.autoTrackVariableTempoAnchors) return;
-        const res = ScoreTimeMap.autoTrackVariableTempoAnchors(score);
+        const label = varTempoBtn.textContent;
+        varTempoBtn.disabled = true;
+        varTempoBtn.textContent = '正在分析节拍…';
+        let res;
+        try {
+          res = await ScoreTimeMap.autoTrackVariableTempoAnchors(score);
+        } catch (err) {
+          showToast?.(`节拍分析失败：${err.message}`);
+          return;
+        } finally {
+          varTempoBtn.disabled = false;
+          varTempoBtn.textContent = label;
+        }
+        if (getScore() !== score) return;
         if (!res || !res.ok) {
-          showToast?.('请先导入 BGM 伴奏或实拍视频，再执行自动变速对拍');
+          showToast?.(res?.reason === 'no_beats' ? '未找到稳定拍点，请手动校准' : '请先导入伴奏或实拍视频');
           return;
         }
         if (res.bpm && res.source === 'editroom_fft' && typeof applyUnifiedScoreBpm === 'function') {

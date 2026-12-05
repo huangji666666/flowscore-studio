@@ -48,6 +48,49 @@
     return typeof window !== 'undefined' && window.innerWidth < 768;
   }
 
+  function bindMixerHeight(root) {
+    const dock = root.querySelector('.osf-daw-mixer');
+    const grip = dock.querySelector('.osf-daw-mixer-grip');
+    const key = 'osf-mixer-height-offset';
+    let offset = 0;
+    try { offset = clamp(Number(localStorage.getItem(key)) || 0, -240, 240); } catch (_) {}
+    const setOffset = (value, save = false) => {
+      offset = value;
+      dock.style.setProperty('--osf-mixer-offset', `${offset}px`);
+      if (save) {
+        try { localStorage.setItem(key, String(offset)); } catch (_) {}
+      }
+    };
+    const base = () => parseFloat(getComputedStyle(dock).getPropertyValue('--osf-mixer-base'));
+    const resize = (height, save) => {
+      const max = Math.min(360, root.clientHeight * 0.44);
+      setOffset(Math.round(clamp(height, Math.min(118, max), max) - base()), save);
+    };
+    let drag;
+    grip.onpointerdown = (e) => {
+      if (e.button !== 0 || drag) return;
+      drag = { id: e.pointerId, y: e.clientY, height: dock.offsetHeight };
+      grip.setPointerCapture(e.pointerId);
+    };
+    grip.onpointermove = (e) => {
+      if (drag?.id === e.pointerId) resize(drag.height + drag.y - e.clientY, false);
+    };
+    grip.onlostpointercapture = () => {
+      if (!drag) return;
+      drag = null;
+      setOffset(offset, true);
+    };
+    grip.ondblclick = () => setOffset(0, true);
+    grip.onkeydown = (e) => {
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'Enter', ' '].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') resize(dock.offsetHeight + (e.key === 'ArrowUp' ? 12 : -12), true);
+      else setOffset(0, true);
+    };
+    setOffset(offset);
+  }
+
   function getScore() {
     return typeof getActiveScore === 'function' ? getActiveScore() : null;
   }
@@ -1446,10 +1489,12 @@
       const isFocus = cfg.focusTrack === tid;
       const isDuck = cfg.duckTargetTrack === tid;
       const offsetMs = Math.round(tid === 'bgm' ? (Number(sync.mix.bgmOffsetMs) || 0) : (Number(tc.offsetMs) || 0));
-      const tagChips = tc.tags.slice(0, 2).map((tagId) =>
-        `<span class="osf-daw-tag-pill">${esc(eng.INSTRUMENT_TAGS[tagId]?.label || tagId)}</span>`
-      ).join('') + (tc.tags.length > 2 ? `<span class="osf-daw-tag-pill">+${tc.tags.length - 2}</span>` : '');
       const needsBgmBtn = tid === 'bgm' && !(typeof BgmRuntime !== 'undefined' && BgmRuntime.buffers.has(score?.id));
+      const splitTags = isMobileMix();
+      const tagLimit = splitTags ? 1 : 2;
+      const tagChips = tc.tags.slice(0, tagLimit).map((tagId) =>
+        `<span class="osf-daw-tag-pill">${esc(eng.INSTRUMENT_TAGS[tagId]?.label || tagId)}</span>`
+      ).join('') + (!splitTags && tc.tags.length > tagLimit ? `<span class="osf-daw-tag-pill">+${tc.tags.length - tagLimit}</span>` : '');
       return `
         <div class="osf-daw-lane ${isSel ? 'is-selected' : ''}" data-select-track="${tid}">
           <div class="osf-daw-lane-head" style="border-left-color:${meta.color}">
@@ -1462,7 +1507,7 @@
             <div class="osf-daw-lane-row2">
               <button type="button" class="osf-daw-tag-trigger" data-open-tags="${tid}" title="${esc(prof.summary)}">
                 ${tagChips}
-                <span class="osf-daw-tag-edit">标签▾</span>
+                <span class="osf-daw-tag-edit">${splitTags && tc.tags.length ? '▾' : '标签▾'}</span>
               </button>
               ${needsBgmBtn ? '<button type="button" class="osf-daw-mini-imp" data-imp-bgm="1">+伴奏</button>' : ''}
             </div>
@@ -1600,7 +1645,7 @@
             <strong>${esc(meta.name)}</strong>
             ${isMaster
               ? '<span class="osf-daw-bus-hint">总线级 FX · 支持 EQ / 激励 / 合唱 / 混响 / 延迟 / 压缩</span>'
-              : `<button type="button" class="osf-daw-tag-trigger" data-open-tags="${tid}">${esc(prof.summary)} ▾</button>`}
+              : `<button type="button" class="osf-daw-tag-trigger" data-open-tags="${tid}" title="${esc(prof.summary)}" aria-label="${esc(`轨道标签：${prof.summary}`)}"><span class="osf-daw-tag-summary">${esc(prof.summary)}</span><span aria-hidden="true">▾</span></button>`}
           </div>
           <div class="osf-daw-rack-actions">
             <button type="button" class="osf-daw-add-plugin-btn" id="osfDawOpenAddPlugin">+ 添加插件</button>
@@ -3464,15 +3509,23 @@
     }
   }
 
+  let wakeMeters = null;
   function startLiveMeters(root, score) {
     stopMeters();
     const eng = globalScope.MixMasterEngine;
     if (!eng || !root) return;
-    const tick = () => {
+    let lastPaint = -Infinity;
+    const tick = (now) => {
+      meterRaf = 0;
       if (!activeHost || !document.contains(root) || window.WorkbenchShell?.getActiveStep?.() !== 'mix') {
-        meterRaf = 0;
         return;
       }
+      const playing = typeof state !== 'undefined' && state.isPlaying;
+      if (playing && now - lastPaint < 32) {
+        wakeMeters();
+        return;
+      }
+      lastPaint = now;
       const cfg = eng.ensureScoreMixConfig(score);
       const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(score) : { mix: {} };
       const tel = eng.LiveMixBus.getTelemetry();
@@ -3480,27 +3533,27 @@
       root.querySelectorAll('[data-vmeter-track]').forEach((cnv) => {
         const tid = cnv.dataset.vmeterTrack;
         if (tid === 'master') {
-          drawVerticalStereoMeter(cnv, tel.peakL, tel.peakR, false);
+          drawVerticalStereoMeter(cnv, playing ? tel.peakL : 0, playing ? tel.peakR : 0, false);
         } else {
           const tTel = tel.tracks?.[tid] || { peakL: 0, peakR: 0 };
           const muted = Boolean(sync.mix[`${tid}Muted`]);
-          drawVerticalStereoMeter(cnv, tTel.peakL, tTel.peakR, muted);
+          drawVerticalStereoMeter(cnv, playing ? tTel.peakL : 0, playing ? tTel.peakR : 0, muted);
         }
       });
 
       const lufsMini = root.querySelector('#osfDawLufsMini');
       if (lufsMini) {
-        lufsMini.textContent = tel.lufsApprox > -55 ? `${tel.lufsApprox.toFixed(1)} LUFS` : '待机';
+        lufsMini.textContent = playing && tel.lufsApprox > -55 ? `${tel.lufsApprox.toFixed(1)} LUFS` : '待机';
       }
       const lufsHead = root.querySelector('#osfDawHeadLufs');
       if (lufsHead) {
-        lufsHead.textContent = tel.lufsApprox > -55 ? `${tel.lufsApprox.toFixed(1)} LUFS` : (cfg.master.lufsAlign !== false ? '-14 LUFS 限幅' : '原声响度');
+        lufsHead.textContent = playing && tel.lufsApprox > -55 ? `${tel.lufsApprox.toFixed(1)} LUFS` : (cfg.master.lufsAlign !== false ? '-14 LUFS 限幅' : '原声响度');
       }
 
       const curSec = typeof state !== 'undefined' ? (Number(state.currentTimeSec) || 0) : 0;
       const timeEl = root.querySelector('#osfDawTimeReadout');
       if (timeEl) {
-        const bar = Math.max(1, Math.floor((curSec / (60 / Math.max(30, Number(score?.bpm) || 96))) / (Number(score?.beatsPerBar) || 4)) + 1);
+        const bar = locateMeasureAtTotalBeats(score, Math.max(0, curSec) / getSecPerBeat(score)).barIdx + 1;
         timeEl.textContent = `${fmtTime(curSec)} · M${bar}`;
       }
       const playBtn = root.querySelector('#osfDawPlayBtn');
@@ -3513,11 +3566,9 @@
       if (sub === 'tracks') {
         const miniTs = root.querySelector('#osfMixMiniTsCnv');
         if (miniTs) drawMiniTrackspacerCanvas(miniTs, cfg, tel);
-        if (typeof state !== 'undefined' && state.isPlaying) {
-          root.querySelectorAll('[data-lane-cnv]').forEach((cnv) => {
-            drawTimelineLaneCanvas(cnv, cnv.dataset.laneCnv, score, cfg, sync, curSec);
-          });
-        }
+        root.querySelectorAll('[data-lane-cnv]').forEach((cnv) => {
+          drawTimelineLaneCanvas(cnv, cnv.dataset.laneCnv, score, cfg, sync, curSec);
+        });
       } else if (sub === 'detail') {
         const mod = cfg.activePlugin || 'hpf_eq';
         const tid = mod === 'trackspacer' ? cfg.duckTargetTrack : cfg.selectedTrack;
@@ -3536,9 +3587,10 @@
           if (cnv) drawCompCanvas(cnv, tc.comp, tel, tid);
         }
       }
-      meterRaf = requestAnimationFrame(tick);
+      if (playing) wakeMeters();
     };
-    meterRaf = requestAnimationFrame(tick);
+    wakeMeters = () => { if (!meterRaf && root.isConnected) meterRaf = requestAnimationFrame(tick); };
+    wakeMeters();
   }
 
   // =========================================================================
@@ -3815,6 +3867,7 @@
       </section>
 
       <section class="osf-daw-mixer" aria-label="立式五轨调音台">
+        <button type="button" class="osf-daw-mixer-grip" aria-label="调整推子区高度" title="拖动调整高度，双击复位"></button>
         ${buildVerticalMixerHtml(s, cfg, sync)}
       </section>
 
@@ -4691,6 +4744,7 @@
     if (cfg.activeSubview === 'chain') bindRackDragDrop(root, s, cfg, commit);
     if (cfg.activeSubview === 'detail') bindDetailCanvases(root, s, commit);
     bindSmartMixRanges(root);
+    bindMixerHeight(root);
     startLiveMeters(root, s);
   }
 
@@ -4699,6 +4753,7 @@
       if (lastMobileState !== null && isMobileMix() !== lastMobileState && activeHost && document.contains(activeHost) && window.WorkbenchShell?.getActiveStep?.() === 'mix') {
         renderMixStep(activeHost, getScore());
       }
+      wakeMeters?.();
     });
     window.addEventListener('osf:ui-theme-change', () => {
       if (activeHost && document.contains(activeHost) && window.WorkbenchShell?.getActiveStep?.() === 'mix') {
@@ -4710,6 +4765,7 @@
   globalScope.MixStudioPage = {
     renderMixStep,
     stopMeters,
+    wakeMeters: () => wakeMeters?.(),
     refreshIfActive() {
       if (activeHost && document.contains(activeHost) && window.WorkbenchShell?.getActiveStep?.() === 'mix') {
         renderMixStep(activeHost, getScore());

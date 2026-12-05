@@ -126,14 +126,8 @@
 
   function redrawStageNow(score) {
     if (!score) return;
-    if (typeof invalidateMatteCache === 'function') invalidateMatteCache(score.id);
-    if (typeof renderFrameDeterministic === 'function' && typeof mainCanvas !== 'undefined' && mainCanvas) {
-      renderFrameDeterministic(state?.currentTimeSec || 0, mainCanvas, mainCanvas.getContext('2d'));
-    }
     if (typeof syncTransportUI === 'function') syncTransportUI();
-    if (typeof updateLcd === 'function') updateLcd(score, state?.currentTimeSec || 0);
     if (typeof persistScoreToBrowserCache === 'function' && !score.isPublicDemo) persistScoreToBrowserCache(score);
-    scheduleSyncOverlay();
   }
 
   function cloneMeasuresSnapshot(score) {
@@ -328,6 +322,9 @@
       ? (score.chordCropMode && score.chordCropMode !== 'off' && (score.chordCrops?.length || 0) > 0)
       : Boolean(state?.showChordDiagrams && !se.hideHeaderChords);
     const isStanding = state?.cameraMode === 'standing';
+    const standingMode = isStanding ? resolveActiveStandingVisualizerKind(score) : '';
+    const drumStage = isDrumStageMode(standingMode);
+    const drumTrack = isDrumTrack(score);
     const isFretOn = !score.matteOnly && (isStanding || (Boolean(state?.showFretboard) && !se.fretMinimized));
     const isFretMin = !score.matteOnly && Boolean(state?.showFretboard) && Boolean(se.fretMinimized) && !isStanding;
 
@@ -415,20 +412,24 @@
         </div>
       `;
     } else if (activePopover === 'fretboard') {
+      const dv = ensureScoreDrumVisual(score);
       popHtml = `
         <div class="osf-dl-dock-card" data-pop="fretboard">
           <div class="osf-dl-pop-head"><strong>指板与立式动态舞台直编</strong><button type="button" class="osf-dl-close" aria-label="关闭">×</button></div>
           <div class="osf-dl-chip-row">
-            <button type="button" data-dl-stage="page_fret" aria-pressed="${!isStanding && isFretOn}">多行谱+底指板</button>
-            <button type="button" data-dl-stage="guitar_grid" aria-pressed="${isStanding && (state?.standingInstrumentMode === 'guitar_grid' || state?.standingInstrumentMode === 'auto')}">立式双卡指板</button>
-            <button type="button" data-dl-stage="drum_pad" aria-pressed="${isStanding && state?.standingInstrumentMode === 'drum_pad'}">简笔画架子鼓</button>
+            ${!drumTrack ? `<button type="button" data-dl-stage="page_fret" aria-pressed="${!isStanding && isFretOn}">多行谱＋底指板</button>
+            <button type="button" data-dl-stage="guitar_grid" aria-pressed="${standingMode === 'guitar_grid'}">立式双卡指板</button>` : ''}
+            ${Object.entries(drumStageModes).map(([id, label]) => `<button type="button" data-dl-stage="${id}" aria-pressed="${standingMode === id}">${label}</button>`).join('')}
             <button type="button" data-dl-stage="piano_waterfall" aria-pressed="${isStanding && state?.standingInstrumentMode === 'piano_waterfall'}">钢琴瀑布流</button>
-            <button type="button" data-dl-stage="minimize" aria-pressed="${isFretMin}">最小化文字条</button>
-            <button type="button" data-dl-stage="off" aria-pressed="${!isStanding && !state?.showFretboard}">熄灭退回虚影</button>
+            ${!drumTrack ? `<button type="button" data-dl-stage="minimize" aria-pressed="${isFretMin}">收起指板</button>` : ''}
+            <button type="button" data-dl-stage="off" aria-pressed="${!isStanding && !state?.showFretboard}">返回平面谱</button>
           </div>
           <div class="osf-dl-dock-row">
-            <label class="osf-dl-range"><span>指板缩放</span><input type="range" id="osfDlFretSc" min="70" max="155" step="5" value="${Math.round((se.fretScale || 1) * 100)}"><b>${Math.round((se.fretScale || 1) * 100)}%</b></label>
-            <label class="osf-dl-range"><span>指板透明度</span><input type="range" id="osfDlFretOp" min="25" max="100" step="5" value="${Math.round((se.fretOpacity ?? 1) * 100)}"><b>${Math.round((se.fretOpacity ?? 1) * 100)}%</b></label>
+            ${drumStage ? `
+              <label class="osf-dl-range"><span>${standingMode === 'drum_lanes' ? '落点大小' : '鼓组大小'}</span><input type="range" id="osfDlDrumScale" min="55" max="125" step="5" value="${Math.round(dv.scale * 100)}"><b>${Math.round(dv.scale * 100)}%</b></label>
+              <label class="osf-dl-range"><span>舞台不透明度</span><input type="range" id="osfDlDrumOpacity" min="25" max="100" step="5" value="${Math.round(dv.opacity * 100)}"><b>${Math.round(dv.opacity * 100)}%</b></label>` : !drumTrack ? `
+              <label class="osf-dl-range"><span>指板缩放</span><input type="range" id="osfDlFretSc" min="70" max="155" step="5" value="${Math.round((se.fretScale || 1) * 100)}"><b>${Math.round((se.fretScale || 1) * 100)}%</b></label>
+              <label class="osf-dl-range"><span>指板透明度</span><input type="range" id="osfDlFretOp" min="25" max="100" step="5" value="${Math.round((se.fretOpacity ?? 1) * 100)}"><b>${Math.round((se.fretOpacity ?? 1) * 100)}%</b></label>` : ''}
           </div>
         </div>
       `;
@@ -465,10 +466,10 @@
           <em>改</em>
         </button>
 
-        <div class="osf-dl-element-box ${isChordOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'chords' ? 'is-open' : ''}" data-el="chords">
+        ${!drumTrack && !drumStage ? `<div class="osf-dl-element-box ${isChordOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'chords' ? 'is-open' : ''}" data-el="chords">
           <button type="button" class="osf-dl-el-check" data-dl-quick="chords" title="${isChordOn ? '点击展开和弦图属性或熄灭' : '点击点亮和弦图'}">${isChordOn ? '✓ 和弦图' : '✓ 点亮和弦图'}</button>
           <button type="button" class="osf-dl-el-gear" data-dl-open="chords" title="调整和弦图位置、缩放与透明度">调</button>
-        </div>
+        </div>` : ''}
 
         <button type="button" class="osf-dl-fx-badge ${activePopover === 'fx' ? 'is-open' : ''}" data-dl-open="fx" aria-expanded="${activePopover === 'fx'}">谱面配色</button>
 
@@ -493,7 +494,7 @@
           `}
         ` : ''}
 
-        <button type="button" class="osf-dl-pill ${activePopover === 'rows' ? 'is-open' : ''}" data-dl-open="rows" title="手动微调当前行上下左右对齐与多乐器堆叠间距">⇕ 行对齐</button>
+        ${!drumStage ? `<button type="button" class="osf-dl-pill ${activePopover === 'rows' ? 'is-open' : ''}" data-dl-open="rows" title="手动微调当前行上下左右对齐与多乐器堆叠间距">⇕ 行对齐</button>` : ''}
         <button type="button" class="osf-dl-pill" id="osfDlToggleShow" title="收起画布直编条，查看纯画面">收起</button>
       </div>
     `;
@@ -697,17 +698,23 @@
           state.cameraMode = 'page';
           state.showFretboard = false;
           se.fretMinimized = false;
+        } else if (isDrumStageMode(k)) {
+          setStandingDrumMode(score, k);
         } else {
           state.cameraMode = 'standing';
           state.standingInstrumentMode = k;
-          score.designCamera = 'standing';
         }
+        score.designCamera = state.cameraMode;
+        score.designStandingInstrument = state.standingInstrumentMode;
+        score.designOverlay = state.vidOverlayKind = state.cameraMode === 'standing' ? 'standing' : 'ribbon';
         redrawStageNow(score);
-        renderDirectOverlay();
+        window.WorkbenchShell?.refreshAppearancePanels();
       };
     });
     bindSlider('#osfDlFretSc', (v) => { se.fretScale = v / 100; });
     bindSlider('#osfDlFretOp', (v) => { se.fretOpacity = v / 100; });
+    bindSlider('#osfDlDrumScale', (v) => { ensureScoreDrumVisual(score).scale = v / 100; });
+    bindSlider('#osfDlDrumOpacity', (v) => { ensureScoreDrumVisual(score).opacity = v / 100; });
 
     // Popover: Row Alignment & Stack Gap
     const activeRowIdx = Math.max(0, Number(score.measures?.[getCurrentBarIndex(score)]?.row) || 0);
@@ -787,12 +794,12 @@
         <button type="button" class="osf-me-btn" id="osfMeInsert" title="在播放指针位置插入小节">${copiedMeasureBar ? `插入(M${copiedMeasureBar})` : '指针处插入'}</button>
         <button type="button" class="osf-me-btn is-rose" id="osfMeDelete" title="删除当前多余小节">删除小节</button>
       </div>
-      <div class="osf-me-group is-bar-zoom">
+      ${!(state.cameraMode === 'standing' && isDrumStageMode(resolveActiveStandingVisualizerKind(score))) ? `<div class="osf-me-group is-bar-zoom">
         <span class="osf-me-sub">单小节缩放</span>
         <button type="button" class="osf-me-btn" id="osfMeZOut" title="缩小本小节">−</button>
         <button type="button" class="osf-me-btn is-val" id="osfMeZReset" title="点击复位本小节 100%">${barZ}%</button>
         <button type="button" class="osf-me-btn" id="osfMeZIn" title="放大本小节（画幅不变）">+</button>
-      </div>
+      </div>` : ''}
       <div class="osf-me-group is-bar-undo">
         <button type="button" class="osf-me-btn" id="osfMeUndo" ${canUndo ? '' : 'disabled'} title="撤销上一步小节操作">↶ 撤销</button>
         <button type="button" class="osf-me-btn" id="osfMeRedo" ${canRedo ? '' : 'disabled'} title="重做">↷ 重做</button>
@@ -813,9 +820,10 @@
     measureBarEl.querySelector('#osfMeCut').onclick = cutCurrentMeasure;
     measureBarEl.querySelector('#osfMeInsert').onclick = insertMeasureAtPlayhead;
     measureBarEl.querySelector('#osfMeDelete').onclick = deleteCurrentMeasure;
-    measureBarEl.querySelector('#osfMeZOut').onclick = () => adjustSingleBarZoom(-0.15);
-    measureBarEl.querySelector('#osfMeZReset').onclick = () => adjustSingleBarZoom(0);
-    measureBarEl.querySelector('#osfMeZIn').onclick = () => adjustSingleBarZoom(0.15);
+    for (const [id, delta] of [['osfMeZOut', -0.15], ['osfMeZReset', 0], ['osfMeZIn', 0.15]]) {
+      const button = measureBarEl.querySelector(`#${id}`);
+      if (button) button.onclick = () => adjustSingleBarZoom(delta);
+    }
     measureBarEl.querySelector('#osfMeUndo').onclick = async () => {
       if (typeof CommandHistory !== 'undefined' && CommandHistory.undo) {
         await CommandHistory.undo();
@@ -830,21 +838,36 @@
     };
   }
 
-  function scheduleSyncOverlay() {
+  let needsOverlayRender = false;
+  const overlayPointers = new Set();
+  document.addEventListener('pointerdown', e => {
+    if ([directLayerEl, knobDockEl, measureBarEl].some(el => el?.contains(e.target))) overlayPointers.add(e.pointerId);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) {
+    document.addEventListener(type, e => { overlayPointers.delete(e.pointerId); }, true);
+  }
+  window.addEventListener('blur', () => overlayPointers.clear());
+
+  function scheduleSyncOverlay(playbackFrame = false) {
+    needsOverlayRender ||= !playbackFrame;
     if (syncRafId) return;
     syncRafId = requestAnimationFrame(() => {
       syncRafId = 0;
-      if (activePopover !== null || (directLayerEl && directLayerEl.contains(document.activeElement)) || (knobDockEl && knobDockEl.contains(document.activeElement))) {
-        const score = getScore();
-        if (score && measureBarEl) {
-          const barNumEl = measureBarEl.querySelector('#osfMeBarNum');
-          const barTotEl = measureBarEl.querySelector('#osfMeBarTotal');
-          if (barNumEl) barNumEl.textContent = String(getCurrentBarNumber(score));
-          if (barTotEl) barTotEl.textContent = String(score.measures?.length || 1);
+      const rebuild = needsOverlayRender;
+      needsOverlayRender = false;
+      const score = getScore();
+      const focused = [directLayerEl, knobDockEl, measureBarEl].some(el => el?.contains(document.activeElement));
+      if (rebuild && !state.isPlaying && activePopover === null && !focused && !overlayPointers.size) {
+        renderDirectOverlay();
+      } else if (score && measureBarEl) {
+        const bar = getCurrentBarNumber(score);
+        const zoom = Math.round((Number(ensureStageElements(score).barZoomMap[bar]) || 1) * 100);
+        const fields = [['#osfMeBarNum', bar], ['#osfMeBarTotal', score.measures?.length || 1], ['#osfMeZReset', `${zoom}%`]];
+        for (const [sel, value] of fields) {
+          const el = measureBarEl.querySelector(sel);
+          if (el && el.textContent !== String(value)) el.textContent = String(value);
         }
-        return;
       }
-      renderDirectOverlay();
     });
   }
 
@@ -866,13 +889,13 @@
     if (badgeBtn) {
       badgeBtn.dataset.mode = appMode;
       badgeBtn.innerHTML = appMode === 'advanced'
-        ? '<span class="osf-mode-dot is-adv"></span><span>实验性功能 · Beta</span>'
-        : '<span class="osf-mode-dot is-std"></span><span>标准模式 · 极速出片</span>';
+        ? '<span class="osf-mode-dot is-adv"></span><span>高级布局</span>'
+        : '<span class="osf-mode-dot is-std"></span><span>标准布局</span>';
     }
     if (!opts.silent && typeof showToast === 'function') {
       showToast(appMode === 'advanced'
-        ? '已开启实验性功能 (Beta)：解锁图片转 GP 开源格式、专属特效舞台与音符级编辑'
-        : '已切换至标准模式：界面清爽专注极速抠图、画幅比例与一键导出');
+        ? '已切换至高级布局'
+        : '已切换至标准布局');
     }
     if (window.WorkbenchShell?.refreshAll) window.WorkbenchShell.refreshAll();
     renderDirectOverlay();
@@ -891,12 +914,12 @@
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="欢迎使用流动谱面工作箱 v29.3.0">
+        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="欢迎使用流动谱面工作箱 v29.3.1">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.3.0 · 动态曲谱、音画对轨与混音工作站</span>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v29.3.1 · 动态曲谱、音画对轨与混音工作站</span>
                 <h2>选择工作模式</h2>
               </div>
             </div>

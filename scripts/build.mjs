@@ -17,7 +17,9 @@ const modules = [read('src/render/image_sharp_and_pdf.js'),read('src/render/drum
 }),read('src/audio/score_exporter.js'),read('src/video/clip_controls.js'),read('src/video/alpha_export.js'),read('src/ui/review.js'),read('src/ui/workspaces.js'),read('src/ui/timeline_dock.js'),read('src/ui/window_controller.js'),read('src/ui/stage_direct_editor.js'),read('src/ui/workflow_pages.js'),read('src/ui/mix_studio_page.js'),read('src/ui/workbench_shell.js')];
 modules.unshift(read('src/ui/01_boot_and_gp_musicxml_parsers.js'),read('src/audio/mix_master_engine.js'),read('src/audio/studio_sampler.js'),read('src/render/score_svg.js'),read('src/omr/omr_template_engine.js'),read('src/render/matte_worker.js'),read('src/omr/matte_structure.js'),read('src/render/motion_fx_engine.js'),read('src/ui/command_history.js'),read('src/audio/bgm_sync_engine.js'),read('src/render/export_fonts.js'),read('src/ui/raster_choice.js'),read('src/ui/matte_inspector.js'));
 const workerSource = read('src/render/matte_worker.js').replace(/<\/script/gi, '<\\/script');
-const workerAssets = `<script type="text/plain" id="matteWorkerSource">${workerSource}</script>`;
+modules.unshift(read('src/ui/local_jobs.js'));
+const mixWorkerSource = read('src/audio/mix_master_engine.js').replace(/<\/script/gi, '<\\/script');
+const workerAssets = `<script type="text/plain" id="matteWorkerSource">${workerSource}</script><script type="text/plain" id="mixWorkerSource">${mixWorkerSource}</script>`;
 const licenses = fs.readdirSync(vendor,{recursive:true}).filter(p=>/license/i.test(p)).map(p=>p+'\n'+read(vendor+p)).join('\n\n');
 const fonts = [['Inter','inter-latin-wght-normal.woff2','100 900'],['EB Garamond','eb-garamond-latin-500-normal.woff2','500'],['OpenScoreFlow CJK','osf-cjk.woff2','400'],['OpenScoreFlow Music','osf-music.woff2','400']].map(([family,file,weight])=>`@font-face{font-family:'${family}';font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${fs.readFileSync(vendor+file).toString('base64')}) format('woff2')}`).join('\n');
 const cmap = read(vendor+'export-font-cmap.json').replace(/</g,'\\u003c');

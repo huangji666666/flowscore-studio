@@ -488,6 +488,17 @@ function processMattePixels(rgba, w, h, options) {
   return out;
 }
 
+async function processMatteInBackground(rgba, w, h, settings, signal) {
+  try {
+    const source = document.getElementById('matteWorkerSource').textContent;
+    const result = await runLocalWorker(source, { rgba, w, h, settings }, [], signal);
+    return new Uint8ClampedArray(result.rgba);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return processMattePixels(rgba, w, h, settings);
+  }
+}
+
 if (typeof self !== 'undefined' && typeof self.document === 'undefined') {
   self.onmessage = ({ data }) => {
     try {

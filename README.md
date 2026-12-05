@@ -2,7 +2,7 @@
   <img src="src/pwa/icon.svg" width="96" height="96" alt="流动谱面工作箱图标" />
 </p>
 
-<h1 align="center">流动谱面工作箱 · FlowScore Studio v29.3.0</h1>
+<h1 align="center">流动谱面工作箱 · FlowScore Studio v29.3.1</h1>
 
 <p align="center">
   纯开源、可商用安全的离线 <strong>动态曲谱、音画对轨与多轨混音工作站</strong><br/>

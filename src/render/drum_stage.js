@@ -27,13 +27,27 @@ const DRUM_VISUAL_PALETTES = {
  }
 };
 
+const drumStageModes = { drum_hybrid: '鼓组＋落点', drum_pad: '仅鼓组', drum_lanes: '仅落点' };
+function isDrumStageMode(mode) { return Object.prototype.hasOwnProperty.call(drumStageModes, mode); }
+
+function setStandingDrumMode(score, mode) {
+ if (!isDrumStageMode(mode)) return;
+ ensureScoreDrumVisual(score).mode = mode;
+ score.designCamera = state.cameraMode = 'standing';
+ score.designSource = state.renderSource = 'engraved';
+ score.designStandingInstrument = state.standingInstrumentMode = mode;
+ score.designOverlay = state.vidOverlayKind = 'standing';
+}
+
 function ensureScoreDrumVisual(score) {
  const def = {
   mode: 'drum_hybrid',
   palette: 'studio_blue',
   customColor: '#0071E3',
   lookaheadBeats: 2.5,
-  showGuides: true
+   showGuides: true,
+   scale: 1,
+   opacity: 1
  };
  if (!score || typeof score !== 'object') return def;
  if (!score.drumVisual || typeof score.drumVisual !== 'object') {
@@ -41,11 +55,13 @@ function ensureScoreDrumVisual(score) {
   return score.drumVisual;
  }
  const dv = score.drumVisual;
- if (!['drum_hybrid', 'drum_pad', 'drum_lanes'].includes(dv.mode)) dv.mode = 'drum_hybrid';
+  if (!isDrumStageMode(dv.mode)) dv.mode = 'drum_hybrid';
  if (!DRUM_VISUAL_PALETTES[dv.palette] && dv.palette !== 'custom') dv.palette = 'studio_blue';
  if (typeof dv.customColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(dv.customColor)) dv.customColor = '#0071E3';
  dv.lookaheadBeats = Math.max(1.2, Math.min(4.5, Number(dv.lookaheadBeats) || 2.5));
  if (typeof dv.showGuides !== 'boolean') dv.showGuides = true;
+  dv.scale = Math.max(0.55, Math.min(1.25, Number(dv.scale) || 1));
+  dv.opacity = Math.max(0.25, Math.min(1, Number(dv.opacity) || 1));
  return dv;
 }
 
@@ -101,9 +117,10 @@ function renderDeterministicPointFX(c, x, y, t, duration, seed, scale, color, mo
  c.scale(scale, scale);
  c.strokeStyle = color;
  c.lineCap = 'round';
+ const opacity = c.globalAlpha;
  if (t < 0 && (mode === 'condense' || mode === 'combo_cinema')) {
   const u = 1 + t / 0.16;
-  c.globalAlpha = 0.36 * u;
+  c.globalAlpha *= 0.36 * u;
   c.lineWidth = 1.6;
   for (const side of [-1, 1]) {
    c.beginPath();
@@ -112,7 +129,7 @@ function renderDeterministicPointFX(c, x, y, t, duration, seed, scale, color, mo
   }
  } else if (t >= 0) {
   const u = Math.min(1, t / 0.34), tail = 1 - u;
-  c.globalAlpha = 0.78 * tail * tail;
+  c.globalAlpha = opacity * 0.78 * tail * tail;
   c.lineWidth = 1.15 + 1.2 * tail;
   if (mode === 'shatter' || mode === 'combo_cinema') {
    for (let i = 0; i < 6; i++) {
@@ -131,7 +148,7 @@ function renderDeterministicPointFX(c, x, y, t, duration, seed, scale, color, mo
    c.stroke();
   }
   if (mode === 'glow' || mode === 'combo_cinema') {
-   c.globalAlpha = 0.20 * tail;
+   c.globalAlpha = opacity * 0.20 * tail;
    c.fillStyle = color;
    c.beginPath();
    c.arc(0, 0, 14 + 10 * u, 0, Math.PI * 2);
@@ -452,6 +469,7 @@ function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent
  const tailTopY = Math.max(y0, ny - tailLen);
  const tailTopX = x0 + (x1 - x0) * Math.max(0, (tailTopY - y0) / Math.max(1, y1 - y0));
  c.save();
+ const opacity = c.globalAlpha;
  const trailGrad = c.createLinearGradient(tailTopX, tailTopY, nx, ny);
  trailGrad.addColorStop(0, drumHexToRgba(col, 0));
  trailGrad.addColorStop(0.55, drumHexToRgba(col, alpha * 0.22));
@@ -465,14 +483,14 @@ function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent
  c.stroke();
 
  // Soft ambient aura around approaching gem
- c.globalAlpha = alpha * 0.30;
+ c.globalAlpha = opacity * alpha * 0.30;
  c.fillStyle = col;
  c.beginPath();
  c.ellipse(nx, ny, w * 0.95, h * 1.15, 0, 0, Math.PI * 2);
  c.fill();
 
  // Crisp vector gem body (diamond for cymbals, sleek capsule for drums)
- c.globalAlpha = alpha;
+ c.globalAlpha = opacity * alpha;
  c.fillStyle = col;
  c.beginPath();
  if (isCym) {
@@ -489,7 +507,7 @@ function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent
  c.fill();
 
  // Inner white specular core highlight for ultra-crisp clarity
- c.globalAlpha = alpha * 0.82;
+ c.globalAlpha = opacity * alpha * 0.82;
  c.fillStyle = '#FFFFFF';
  c.beginPath();
  c.ellipse(nx, ny - h * 0.08, w * 0.26, h * 0.22, 0, 0, Math.PI * 2);
@@ -500,7 +518,7 @@ function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent
 function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, time, pal, scale, alpha, modeOverride) {
  const dv = ensureScoreDrumVisual(score);
  const resolvedKind = modeOverride || (typeof resolveActiveStandingVisualizerKind === 'function' ? resolveActiveStandingVisualizerKind(score) : dv.mode);
- const activeMode = ['drum_hybrid', 'drum_pad', 'drum_lanes'].includes(resolvedKind) ? resolvedKind : dv.mode;
+  const activeMode = isDrumStageMode(resolvedKind) ? resolvedKind : dv.mode;
  const secPerBeat = typeof getSecPerBeat === 'function' ? getSecPerBeat(score) : (60 / Math.max(30, Number(score?.bpm) || 96));
  const lookaheadSec = Math.max(0.65, Math.min(3.2, dv.lookaheadBeats * secPerBeat));
  const allHits = collectDrumHitsWindow(score, time, 0.45, lookaheadSec + 0.08);
@@ -525,7 +543,7 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
   const step = laneAreaW / slots.length;
   const strikeY = y + h * 0.83;
   const topY = y + 2;
-  const gemW = Math.max(10, Math.min(34, step * 0.54));
+   const gemW = Math.max(10, Math.min(34, step * 0.54)) * dv.scale;
   const gemH = Math.max(6, Math.min(15, gemW * 0.44));
 
   // Subtle top-fading lane rails
@@ -612,8 +630,8 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
  // Compute crisp high-DPI bounding box for the minimalist vector drum kit
  // In `drum_hybrid`, kit sits harmoniously in the lower 58% while falling lanes descend from the very top edge (y)
  const isHybrid = activeMode === 'drum_hybrid';
- const kitMaxH = isHybrid ? h * 0.58 : h * 0.88;
- const kitMaxW = w * 0.92;
+  const kitMaxH = h * Math.min(0.91, (isHybrid ? 0.58 : 0.86) * dv.scale);
+  const kitMaxW = w * Math.min(0.94, 0.89 * dv.scale);
  const kitAspect = 1.24;
  let kitW = Math.min(kitMaxW, kitMaxH * kitAspect);
  let kitH = kitW / kitAspect;

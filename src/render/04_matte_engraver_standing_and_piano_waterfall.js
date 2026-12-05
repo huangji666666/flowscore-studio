@@ -1,6 +1,13 @@
     // PATH 2 ENGINE: v25.0 ADAPTIVE ALPHA MATTE & WATERMARK CLEANROOM EXTRACTOR
     const transparentMatteCache = new Map();
+    const pendingMattes = new Map();
     function invalidateMatteCache(scoreId) {
+     for (const [key, controller] of pendingMattes) {
+      if (!scoreId || key.startsWith(`${scoreId}_`)) {
+       controller.abort();
+       pendingMattes.delete(key);
+      }
+     }
      for (const [key, cnv] of transparentMatteCache.entries()) {
       if (!scoreId || key.startsWith(`${scoreId}_`)) {
        if (cnv) { delete cnv._osfStaticSvgImage; cnv.width = 0; cnv.height = 0; }
@@ -8,7 +15,7 @@
       }
      }
     }
-    function getOrBuildTransparentScoreMatte(scoreId, pageIdx, srcImg, inkColorMode, cleanStrength) {
+    function getOrBuildTransparentScoreMatte(scoreId, pageIdx, srcImg, inkColorMode, cleanStrength, preview = false) {
      const scoreObj = getActiveScore();
      const pageCfg = typeof getEffectivePageMatte === 'function'
       ? getEffectivePageMatte(scoreObj, pageIdx)
@@ -55,12 +62,7 @@
      if (transparentMatteCache.has(cacheKey)) {
       return transparentMatteCache.get(cacheKey);
      }
-     if (transparentMatteCache.size >= 8) {
-      const oldestKey = transparentMatteCache.keys().next().value;
-      const oldCnv = transparentMatteCache.get(oldestKey);
-      if (oldCnv) { oldCnv.width = 0; oldCnv.height = 0; }
-      transparentMatteCache.delete(oldestKey);
-     }
+     if (preview && !state.isExporting && pendingMattes.has(cacheKey)) return null;
      const w = srcImg.naturalWidth || srcImg.width || 1000;
      const h = srcImg.naturalHeight || srcImg.height || 700;
      const outCnv = document.createElement('canvas');
@@ -69,12 +71,32 @@
      const ctx = outCnv.getContext('2d', { willReadFrequently: true });
      ctx.drawImage(srcImg, 0, 0, w, h);
      const imgData = ctx.getImageData(0, 0, w, h);
-     const cleaned = processMattePixels(imgData.data, w, h, settings);
-     imgData.data.set(cleaned);
-     ctx.putImageData(imgData, 0, 0);
-     outCnv._osfStaticSvgImage = true;
-     transparentMatteCache.set(cacheKey, outCnv);
-     return outCnv;
+     const store = cleaned => {
+      if (transparentMatteCache.size >= 8) transparentMatteCache.delete(transparentMatteCache.keys().next().value);
+      ctx.putImageData(new ImageData(cleaned, w, h), 0, 0);
+      outCnv._osfStaticSvgImage = true;
+      transparentMatteCache.set(cacheKey, outCnv);
+      return outCnv;
+     };
+     if (preview && !state.isExporting) {
+      const controller = new AbortController();
+      pendingMattes.set(cacheKey, controller);
+      processMatteInBackground(imgData.data, w, h, settings, controller.signal).then(cleaned => {
+       if (controller.signal.aborted) return;
+       pendingMattes.delete(cacheKey);
+       if (!transparentMatteCache.has(cacheKey)) store(cleaned);
+       if (getActiveScore().id !== scoreId || state.isExporting) return;
+       if (state.activeWorkspace === 'videostudio') renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+       else syncTransportUI(true);
+      }).catch(err => {
+       if (!controller.signal.aborted) {
+        pendingMattes.delete(cacheKey);
+        console.warn('Matte preview failed', err);
+       }
+      });
+      return null;
+     }
+     return store(processMattePixels(imgData.data, w, h, settings));
     }
     function hexToRgbaStr(hex, alpha) {
      if (!hex || typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return `rgba(0, 113, 227, ${alpha})`;
@@ -229,8 +251,9 @@
      const staffFilter = pageMatteCfg?.staff || 'all';
      const sourceToDraw = (mode === 'opaque')
       ? img
-      : getOrBuildTransparentScoreMatte(score.id, pageIdx, img, matteColorArg, state.matteCleanStrength);
+      : getOrBuildTransparentScoreMatte(score.id, pageIdx, img, matteColorArg, state.matteCleanStrength, true);
      const drawPage=()=>{
+      if (!sourceToDraw) return;
       const drawCrisp = (typeof ImageSharpPdf !== 'undefined' && ImageSharpPdf && ImageSharpPdf.drawCrispDownscaled)
        ? ImageSharpPdf.drawCrispDownscaled
        : (ctx2, s2, sx2, sy2, sw2, sh2, dx2, dy2, dw2, dh2) => ctx2.drawImage(s2, sx2, sy2, sw2, sh2, dx2, dy2, dw2, dh2);
@@ -2817,11 +2840,14 @@
       drawStandingNotationShowcaseStage(c, score, visKind, barIdx, beatInBar, timeSec, virtW, curTop, areaH, pal, uScale, pureAlpha, stMul, forceSingleCard);
       return;
      }
-     const isDrumVis = visKind === 'drum_hybrid' || visKind === 'drum_pad' || visKind === 'drum_lanes';
+     const isDrumVis = isDrumStageMode(visKind);
      if (isDrumVis) {
       const stageTop = pureAlpha ? 0 : Math.min(curTop, 8);
       const stageH = Math.max(120, curTop + areaH - stageTop);
+      c.save();
+      c.globalAlpha *= ensureScoreDrumVisual(score).opacity;
       drawStandingDrumPadCard(c, score, curM, barIdx, 0, stageTop, virtW, stageH, true, beatInBar, timeSec, pal, uScale, pureAlpha, visKind);
+      c.restore();
       return;
      }
      const stStyle = state.standingStyle || 'dual_deck';

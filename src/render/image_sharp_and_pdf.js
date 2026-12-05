@@ -222,7 +222,7 @@
 
     // Obj 3: Info
     offsets[3] = cursor;
-    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v29.3.0) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
+    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v29.3.1) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
 
     const availW = A4_W_PT - marginPt * 2;
     const availH = A4_H_PT - marginPt * 2;
@@ -524,7 +524,7 @@
       }
     }
 
-    const pdfBytes = buildA4PdfBytes(a4Pages, { title: score.title || 'OpenScoreFlow Score', fullBleed: true });
+    const pdfBytes = buildA4PdfBytes(a4Pages, { title: score.title || '流动谱面工作箱', fullBleed: true });
     const blob = new Blob([pdfBytes], { type: 'application/pdf' });
     const safeName = String(score.title || 'score').replace(/[\\/:*?"<>|]/g, '_').trim() || 'score';
     const filename = `${safeName}_A4_${a4Pages.length}页.pdf`;

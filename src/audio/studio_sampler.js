@@ -12,8 +12,7 @@
   let rawBytes = null;
   let manifest = null;
   let payloadOffset = 0;
-  let initialized = false;
-  let initFailed = false;
+  let preparation;
   const decodedCache = new Map();
   const busByCtx = new WeakMap();
 
@@ -32,31 +31,38 @@
     return bytes;
   }
 
-  function ensureLoaded() {
-    if (initialized) return !initFailed;
-    initialized = true;
-    try {
-      const el = typeof document !== 'undefined' ? document.getElementById('osf-asset-soundbank') : null;
-      if (!el || !el.textContent || el.textContent.trim().length < 24) {
-        initFailed = true;
-        return false;
-      }
-      rawBytes = b64ToUint8(el.textContent);
-      const magic = String.fromCharCode(...rawBytes.slice(0, 8));
-      if (magic !== 'OSF27SBK') {
-        initFailed = true;
-        return false;
-      }
-      const dv = new DataView(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
-      const hdrLen = dv.getUint32(8, true);
-      const hdrJson = new TextDecoder().decode(rawBytes.subarray(12, 12 + hdrLen));
-      manifest = JSON.parse(hdrJson);
-      payloadOffset = 12 + hdrLen;
+  function readSoundbank(text) {
+    const bytes = b64ToUint8(text);
+    if (String.fromCharCode(...bytes.subarray(0, 8)) !== 'OSF27SBK') throw Error('Invalid soundbank');
+    const offset = 12 + new DataView(bytes.buffer).getUint32(8, true);
+    const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(12, offset)));
+    return { bytes, offset, manifest };
+  }
+
+  function prepare() {
+    if (preparation) return preparation;
+    const text = typeof document !== 'undefined' ? document.getElementById('osf-asset-soundbank')?.textContent : null;
+    if (!text) return Promise.resolve(false);
+    const source = `${b64ToUint8}\n${readSoundbank}\nonmessage = ({data}) => {
+      const result = readSoundbank(data);
+      postMessage(result, [result.bytes.buffer]);
+    };`;
+    preparation = runLocalWorker(source, text).catch(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return readSoundbank(text);
+    }).then(result => {
+      rawBytes = result.bytes;
+      manifest = result.manifest;
+      payloadOffset = result.offset;
       return true;
-    } catch (_) {
-      initFailed = true;
-      return false;
-    }
+    }, () => false);
+    return preparation;
+  }
+
+  function ensureLoaded() {
+    if (manifest) return true;
+    prepare();
+    return false;
   }
 
   function decodeImaAdpcm(bytes, sampleCount) {
@@ -260,6 +266,7 @@
 
   globalScope.StudioSampler = {
     ensureLoaded,
+    prepare,
     playPitchedNote,
     playPercSample,
     playMetronomeSample,

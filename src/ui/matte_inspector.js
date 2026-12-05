@@ -374,18 +374,17 @@ function renderMatteCleanroomInto(container, score, compactMobile = false) {
   let previewSrcRgba = null;
   let previewW = 0;
   let previewH = 0;
-  let rafLiveTimer = 0;
+  let liveRefreshTimer = 0;
   const opLogByPage = new Map();
   let selectedBarIdx = 0;
   let barExportPad = 8;
   let barExportFrame = false;
 
   function scheduleLiveRefresh() {
-    if (rafLiveTimer) return;
-    rafLiveTimer = requestAnimationFrame(() => {
-      rafLiveTimer = 0;
-      notifyMatteVisualRefresh(score, activePageIdx);
-    });
+    clearTimeout(liveRefreshTimer);
+    liveRefreshTimer = setTimeout(() => {
+      if (root.isConnected && getActiveScore() === score) notifyMatteVisualRefresh(score, activePageIdx);
+    }, 100);
   }
 
   function recordPageOp(kind) {
@@ -613,8 +612,10 @@ function renderMatteCleanroomInto(container, score, compactMobile = false) {
   }
 
   async function loadPageSourceBitmap() {
+    const page = activePageIdx;
     const imgs = await hydrateScoreImages(score);
-    const img = imgs[Math.min(imgs.length - 1, Math.max(0, activePageIdx))];
+    if (page !== activePageIdx || !root.isConnected) return;
+    const img = imgs[page];
     if (!img) return;
     const iw = img.naturalWidth || img.width || 1000;
     const ih = img.naturalHeight || img.height || 700;
@@ -633,7 +634,11 @@ function renderMatteCleanroomInto(container, score, compactMobile = false) {
     paintPreview();
   }
 
+  let previewResult;
+  let previewJob;
+  let nextRect;
   function paintPreview(tempRect = null) {
+    nextRect = tempRect;
     if (!previewSrcRgba || !previewW || !previewH) return;
     if (holdingCompare) {
       ctx.clearRect(0, 0, previewW, previewH);
@@ -641,8 +646,21 @@ function renderMatteCleanroomInto(container, score, compactMobile = false) {
       return;
     }
     const eff = getEffectivePageMatte(score, activePageIdx);
-    const outRgba = processMattePixels(previewSrcRgba, previewW, previewH, eff);
-    const imgData = new ImageData(outRgba, previewW, previewH);
+    const pixels = previewSrcRgba;
+    const key = JSON.stringify(eff);
+    if (previewResult?.pixels !== pixels || previewResult.key !== key) {
+      if (previewJob) return;
+      previewJob = processMatteInBackground(pixels, previewW, previewH, eff).then(rgba => {
+        previewResult = { pixels, key, rgba };
+      }).catch(err => {
+        if (root.isConnected) showToast(`抠图预览失败：${err.message}`);
+      }).finally(() => {
+        previewJob = null;
+        if (root.isConnected && previewResult?.pixels === pixels && previewResult.key === key) paintPreview(nextRect);
+      });
+      return;
+    }
+    const imgData = new ImageData(previewResult.rgba, previewW, previewH);
     ctx.clearRect(0, 0, previewW, previewH);
     ctx.putImageData(imgData, 0, 0);
     if (previewBg === 'split') {
@@ -877,6 +895,7 @@ function renderMatteCleanroomInto(container, score, compactMobile = false) {
         scheduleLiveRefresh();
       });
       inp.addEventListener('change', () => {
+        clearTimeout(liveRefreshTimer);
         const val = Number(inp.value);
         const before = sliderBefore || structuredClone(score.matteConfig);
         sliderBefore = null;

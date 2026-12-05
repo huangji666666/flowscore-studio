@@ -1226,7 +1226,7 @@
         b.textContent = t.name || `音轨 ${t.id}`;
         b.setAttribute('aria-pressed', String(String(score.activeTrackId) === String(t.id)));
         b.onclick = () => {
-          const sel = flowId('scoreTrackField');
+          const sel = flowId('scoreTrack');
           if (sel) {
             sel.value = String(t.id);
             sel.dispatchEvent(new Event('change'));
@@ -1337,18 +1337,19 @@
       ['jianpu', '数字简谱'],
       ['drum', '鼓谱']
     ];
-    const curBits = typeof notationModes !== 'undefined' ? Math.max(0, notationModes.indexOf(state.staffMode)) : 2;
+    const drumOnly = isDrumTrack(score);
+    const curBits = drumOnly ? 0 : Math.max(0, notationModes.indexOf(state.staffMode));
     for (const [k, label] of layers) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
-      b.disabled = Boolean(score.matteOnly);
+      b.disabled = Boolean(score.matteOnly || (drumOnly && k !== 'drum') || (k === 'drum' && !drumOnly && !score.tracks?.some(t => t.drums)));
       const pressed = k === 'drum'
-        ? (score.notationKind === 'drum_5' || state.staffMode === 'drum')
+        ? (drumOnly || Boolean(score.showDrums))
         : Boolean(typeof layerBits !== 'undefined' && (curBits & layerBits[k]));
       b.setAttribute('aria-pressed', String(pressed));
       b.onclick = () => {
-        const origBtn = document.querySelector(`[data-layer="${k}"]`);
+        const origBtn = document.querySelector(`[data-layer="${k === 'drum' ? 'drums' : k}"]`);
         if (origBtn) origBtn.click();
         else if (typeof layerBits !== 'undefined' && layerBits[k]) {
           const nextBits = (Math.max(0, notationModes.indexOf(state.staffMode)) ^ layerBits[k]) || layerBits[k];
@@ -1742,7 +1743,7 @@
     const qualMeta = {
       bypass: '普通直出',
       lanczos_std: '超采 Lanczos-3',
-      zscale_dither: '母带 ZScale 16-bit'
+      zscale_dither: '超采样 · 抗色带'
     };
     const resText = (r) => (r === 2160 ? '4K' : (r === 1440 ? '2K' : '1080p'));
     if (!row1FmtMeta[expState.row1Format]) expState.row1Format = 'alpha_webm';
@@ -1882,7 +1883,7 @@
                   <div class="osf-exp-pills">
                     <button type="button" data-r1-qual="bypass" aria-pressed="${expState.row1Quality === 'bypass'}">普通直出</button>
                     <button type="button" data-r1-qual="lanczos_std" aria-pressed="${expState.row1Quality === 'lanczos_std'}">超采 Lanczos-3</button>
-                    <button type="button" data-r1-qual="zscale_dither" aria-pressed="${expState.row1Quality === 'zscale_dither'}">母带 ZScale</button>
+                    <button type="button" data-r1-qual="zscale_dither" aria-pressed="${expState.row1Quality === 'zscale_dither'}">超采样 · 抗色带</button>
                   </div>
                 </div>
               ` : `
@@ -2435,7 +2436,7 @@
     }
   }
 
-  function updateLcd(score, sec) {
+  function updateLcd(score, sec, playbackFrame = false) {
     if (!score || !els.lcdBar) return;
     const spb = typeof getSecPerBeat === 'function' ? getSecPerBeat(score) : (60 / (score.bpm || 96));
     const t = Math.max(0, Number(sec) || 0);
@@ -2467,7 +2468,7 @@
       window.TimelineDock.updatePlayhead(t);
     }
     if (activeStep === 'stage' && window.StageDirectEditor?.scheduleSyncOverlay) {
-      window.StageDirectEditor.scheduleSyncOverlay();
+      window.StageDirectEditor.scheduleSyncOverlay(playbackFrame);
     }
   }
 
@@ -2564,7 +2565,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-        <span class="osf-brand-name">流动谱面工作箱 <small>v29.3</small></span>
+        <span class="osf-brand-name">流动谱面工作箱 <small>v29.3.1</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -2598,8 +2599,8 @@
         <button type="button" id="osfBtnRedo" class="osf-icon-btn osf-desk-only" title="重做 (Ctrl+Y)" aria-label="重做" disabled>${svgEl(ICONS.redo)}</button>
         <button type="button" id="osfBtnToggleBottom" class="osf-icon-btn osf-desk-only" title="BGM 对拍时间轴" aria-label="切换底部时间轴">${svgEl(ICONS.dockB)}</button>
         <button type="button" id="osfBtnToggleRight" class="osf-icon-btn osf-desk-only" title="属性检查器" aria-label="切换右侧栏">${svgEl(ICONS.sidebarR)}</button>
-        <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="点击切换【标准模式（极速清爽）】或【高级模式（实验室满配特效）】">
-          <span class="osf-mode-dot is-std"></span><span>标准模式 · 极速直出</span>
+        <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="切换标准布局和高级布局">
+          <span class="osf-mode-dot is-std"></span><span>标准布局</span>
         </button>
         <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn" title="查看 v29.3 引导说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
@@ -3507,8 +3508,7 @@
       btnAppMode.onclick = () => {
         if (!window.StageDirectEditor) return;
         const next = window.StageDirectEditor.getMode() === 'advanced' ? 'standard' : 'advanced';
-        window.StageDirectEditor.setMode(next, next === 'advanced' ? { autoEnableLab: true } : { syncLabOff: true });
-        syncLabBetaUI(true);
+        window.StageDirectEditor.setMode(next);
       };
     }
     const btnWelcomeGuide = document.getElementById('osfBtnWelcomeGuide');

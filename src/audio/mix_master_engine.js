@@ -2506,18 +2506,12 @@
     const choDelR = ctx.createDelay(0.1);
     choDelL.delayTime.value = 0.014;
     choDelR.delayTime.value = 0.018;
-    const choLfo = ctx.createOscillator();
-    choLfo.type = 'sine';
-    choLfo.frequency.value = 0.85;
     const choModL = ctx.createGain();
     const choModR = ctx.createGain();
     choModL.gain.value = 0;
     choModR.gain.value = 0;
-    choLfo.connect(choModL);
-    choLfo.connect(choModR);
     choModL.connect(choDelL.delayTime);
     choModR.connect(choDelR.delayTime);
-    try { choLfo.start(); } catch (_) {}
     const choMerger = ctx.createChannelMerger(2);
     choDry.gain.value = 1;
     choWet.gain.value = 0;
@@ -2544,13 +2538,10 @@
     const revDry = ctx.createGain();
     const revWet = ctx.createGain();
     const revOut = ctx.createGain();
-    const convolver = ctx.createConvolver();
     revDry.gain.value = 1;
     revWet.gain.value = 0;
     revIn.connect(revDry);
     revDry.connect(revOut);
-    revIn.connect(convolver);
-    convolver.connect(revWet);
     revWet.connect(revOut);
 
     const delIn = ctx.createGain();
@@ -2608,9 +2599,9 @@
       toneLow, toneMid, toneAir,
       transShelf, transBody, transGain,
       excIn, excDry, excWet, excOut, excHpf, excShaper, lastExcKey: '',
-      choIn, choDry, choWet, choOut, choDelL, choDelR, choLfo, choModL, choModR,
+      choIn, choDry, choWet, choOut, choDelL, choDelR, choLfo: null, choModL, choModR,
       comp, compMakeup,
-      revIn, revDry, revWet, revOut, convolver,
+      revIn, revDry, revWet, revOut, convolver: null,
       delIn, delDry, delWet, delOut, delNodeL, delNodeR, delFbL, delFbR, delDampL, delDampR, delMerger,
       lastDelayPingPong: true,
       lastIrKey: '',
@@ -2637,11 +2628,12 @@
 
     ensure(audioContext, score) {
       if (!audioContext || typeof audioContext.createGain !== 'function') return null;
-      if (score) this.activeScore = score;
       if (this.ctx === audioContext && this.nodes) {
-        if (score) this.syncFromScore(score);
+        if (score && this.activeScore !== score) this.syncFromScore(score);
         return this.nodes;
       }
+      if (score) this.activeScore = score;
+      this.stopLoop();
       this.ctx = audioContext;
       const ctx = audioContext;
 
@@ -2694,6 +2686,7 @@
       splitter.connect(analyserR, 1);
 
       this.freqData = new Uint8Array(tracks.synth.keyTapAnalyser.frequencyBinCount);
+      this.bandBinRanges = buildBandBinRanges(tracks.synth.keyTapAnalyser.fftSize, ctx.sampleRate);
       this.rtaFreqData = new Float32Array(tracks.synth.rtaAnalyser.frequencyBinCount);
       this.timeDataL = new Float32Array(analyserL.fftSize);
       this.timeDataR = new Float32Array(analyserR.fftSize);
@@ -2707,7 +2700,6 @@
       };
       this.rewireAllTracks(ensureScoreMixConfig(score));
       if (score) this.syncFromScore(score);
-      this.startLoop();
       return this.nodes;
     },
 
@@ -2919,8 +2911,15 @@
         }
 
         // Stereo Chorus
-        const choOn = Boolean(tc.chorus?.enabled && tc.chorus.mix > 0);
+        const choOn = Boolean(!bypass && tc.chorus?.enabled && tc.chorus.mix > 0);
         if (choOn) {
+          if (!st.choLfo) {
+            st.choLfo = this.ctx.createOscillator();
+            st.choLfo.frequency.value = clamp(tc.chorus.rateHz, 0.15, 4.0);
+            st.choLfo.connect(st.choModL);
+            st.choLfo.connect(st.choModR);
+            st.choLfo.start();
+          }
           const cMix = clamp(tc.chorus.mix, 0, 70) / 100;
           const modDepthSec = (clamp(tc.chorus.depth, 0, 100) / 100) * 0.0048;
           st.choLfo.frequency.setTargetAtTime(clamp(tc.chorus.rateHz, 0.15, 4.0), now, 0.025);
@@ -2929,6 +2928,11 @@
           st.choDry.gain.setTargetAtTime(Math.cos(cMix * Math.PI * 0.45), now, 0.02);
           st.choWet.gain.setTargetAtTime(Math.sin(cMix * Math.PI * 0.5), now, 0.02);
         } else {
+          if (st.choLfo) {
+            st.choLfo.stop();
+            st.choLfo.disconnect();
+            st.choLfo = null;
+          }
           st.choDry.gain.setTargetAtTime(1, now, 0.02);
           st.choWet.gain.setTargetAtTime(0, now, 0.02);
           st.choModL.gain.setTargetAtTime(0, now, 0.02);
@@ -2943,8 +2947,13 @@
         st.comp.release.setTargetAtTime(cp.release, now, 0.02);
         st.compMakeup.gain.setTargetAtTime(cAmt > 0.01 ? dbToLin(cp.makeup * cAmt * 0.65) : 1, now, 0.02);
 
-        const revOn = tc.reverb.enabled && tc.reverb.preset !== 'off' && tc.reverb.mix > 0.005;
+        const revOn = !bypass && tc.reverb.enabled && tc.reverb.preset !== 'off' && tc.reverb.mix > 0.005;
         if (revOn) {
+          if (!st.convolver) {
+            st.convolver = this.ctx.createConvolver();
+            st.revIn.connect(st.convolver);
+            st.convolver.connect(st.revWet);
+          }
           const irKey = `${tc.reverb.preset}_${tc.reverb.decay.toFixed(2)}_${this.ctx.sampleRate}`;
           if (st.lastIrKey !== irKey) {
             const ir = buildProceduralStereoIR(this.ctx.sampleRate, tc.reverb.preset, tc.reverb.decay);
@@ -3027,20 +3036,32 @@
           this.bandReductions[i] = Math.abs(cutDb);
         }
       }
+      this.startLoop();
+    },
+
+    stopLoop() {
+      if (this.rafId) cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
     },
 
     startLoop() {
       if (this.rafId || typeof requestAnimationFrame !== 'function') return;
       const tick = () => {
-        this.rafId = requestAnimationFrame(tick);
-        if (!this.nodes || !this.ctx || this.ctx.state !== 'running') return;
+        this.rafId = 0;
+        if (!this.nodes || !this.ctx || !(typeof state !== 'undefined' && (state.isPlaying || (typeof isVidPlaying !== 'undefined' && isVidPlaying)))) return;
         const cfg = ensureScoreMixConfig(this.activeScore);
         const n = this.nodes;
         const now = this.ctx.currentTime;
         const focusStrip = n.tracks[cfg.focusTrack] || n.tracks.synth;
         const duckTs = cfg.tracks[cfg.duckTargetTrack]?.trackspacer;
+        const dynamic = !cfg.bypassAB && duckTs?.enabled && duckTs.mode === 'dynamic';
+        const gate = !cfg.bypassAB && TRACK_IDS.some(id => cfg.tracks[id].denoise.enabled && cfg.tracks[id].denoise.gateEnabled);
+        if (!dynamic && !gate) return;
+        this.rafId = requestAnimationFrame(tick);
+        if (this.ctx.state !== 'running') return;
+        if (dynamic) {
         focusStrip.keyTapAnalyser.getByteFrequencyData(this.freqData);
-        const ranges = buildBandBinRanges(focusStrip.keyTapAnalyser.fftSize, this.ctx.sampleRate);
+        const ranges = this.bandBinRanges;
         const depth = clamp(duckTs?.depth ?? 45, 0, 100) / 100;
         for (let b = 0; b < ranges.length; b++) {
           const { fc, b0, b1 } = ranges[b];
@@ -3048,11 +3069,12 @@
           for (let k = b0; k <= b1; k++) sum += this.freqData[k] || 0;
           const norm = clamp((sum / Math.max(1, b1 - b0 + 1)) / 210, 0, 1);
           this.keyBands[b] = this.keyBands[b] * 0.65 + norm * 0.35;
-          if (!cfg.bypassAB && duckTs && duckTs.enabled && duckTs.mode === 'dynamic') {
+          {
             const cutDb = -14 * depth * this.keyBands[b] * bandFocusWeight(fc, duckTs.focus, duckTs.lowHz, duckTs.highHz);
             n.tsBands[b].gain.setTargetAtTime(clamp(cutDb, -16, 0), now, 0.028);
             this.bandReductions[b] = Math.abs(cutDb);
           }
+        }
         }
         for (const tid of TRACK_IDS) {
           const tc = cfg.tracks[tid];

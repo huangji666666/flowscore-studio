@@ -666,8 +666,9 @@
       const srcImg = imgs[pIdx];
       if (!srcImg) continue;
       const srcMatte = isTransparentBg && typeof getOrBuildTransparentScoreMatte === 'function'
-        ? getOrBuildTransparentScoreMatte(score.id, pIdx, srcImg, matteColorArg, typeof state !== 'undefined' ? state.matteCleanStrength : 38)
+        ? getOrBuildTransparentScoreMatte(score.id, pIdx, srcImg, matteColorArg, typeof state !== 'undefined' ? state.matteCleanStrength : 38, true)
         : srcImg;
+      if (!srcMatte) continue;
       const sw = Math.max(4, (cr.x1 - cr.x0) * srcMatte.width);
       const sh = Math.max(4, (cr.y1 - cr.y0) * srcMatte.height);
       const scale = Math.min(maxSlotW / sw, innerH / sh);
@@ -787,7 +788,7 @@
       const pageCfg = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(score, clamped) : null;
       const src = mode === 'opaque'
         ? img
-        : getOrBuildTransparentScoreMatte(score.id, clamped, img, matteColorArg, cleanStrength);
+        : getOrBuildTransparentScoreMatte(score.id, clamped, img, matteColorArg, cleanStrength, true);
       if (!src || !src.width || !src.height) return { src: null, pageIdx: clamped, staffFilter: 'all' };
       return { src, pageIdx: clamped, staffFilter: pageCfg?.staff || 'all' };
     };

@@ -176,8 +176,6 @@
     if (typeof state !== 'undefined' && state.activeWorkspace === 'videostudio' && typeof renderVideoCompositeFrame === 'function') {
       const t = typeof getVideoStudioCurrentTime === 'function' ? getVideoStudioCurrentTime() : 0;
       renderVideoCompositeFrame(t, false);
-    } else if (typeof renderFrameDeterministic === 'function' && typeof mainCanvas !== 'undefined' && mainCanvas && typeof mainCtx !== 'undefined' && mainCtx) {
-      renderFrameDeterministic(state.currentTimeSec || 0, mainCanvas, mainCtx);
     }
     if (score && typeof persistScoreToBrowserCache === 'function') {
       persistScoreToBrowserCache(score);
@@ -1183,7 +1181,7 @@
     }
     for (const tb of ctrlCol.querySelectorAll('[data-tid]')) {
       tb.onclick = () => {
-        const sel = document.getElementById('scoreTrackField');
+        const sel = document.getElementById('scoreTrack');
         if (sel) { sel.value = tb.dataset.tid; sel.dispatchEvent(new Event('change')); }
         renderFrameSetupStep(container, score);
       };
@@ -1474,13 +1472,13 @@
 
       <div class="osf-cf-card osf-lab-crimson-card" id="osfCfLabBetaCard">
         <div class="osf-card-head">
-          <span class="osf-lab-crimson-title">实验室 Beta · 自动识谱与特效舞台</span>
-          <span class="osf-lab-pill-tag">${WorkflowPrefs.getLabBetaEnabled() ? 'BETA 已激活' : '高级模式'}</span>
+          <span class="osf-lab-crimson-title">实验性功能（Beta）</span>
+          <span class="osf-lab-pill-tag">${WorkflowPrefs.getLabBetaEnabled() ? '已开启' : '未开启'}</span>
         </div>
-        <p class="osf-muted-note">开启实验室功能后，将解锁对画面的逐音修改、本地离线 44×44 多风格模板识谱以及更多特效舞台（立式双卡指板、8垫鼓组、钢琴瀑布流与重拍光效），但图片/PDF 自动识别的精准度会有所下降，建议识别后在「校谱」页微调。</p>
+        <p class="osf-muted-note">可尝试把图片或 PDF 转成能逐音编辑的数字谱，并使用更多舞台样式。自动识别可能有误，可在「校谱」中修正。</p>
         <div class="osf-batch-row">
           <button type="button" class="osf-btn-lab-crimson" id="osfCfToggleLabBeta">
-            ${WorkflowPrefs.getLabBetaEnabled() ? '已开启实验室 Beta（点击关闭）' : '开启实验室 Beta 红框模式'}
+            ${WorkflowPrefs.getLabBetaEnabled() ? '关闭实验性功能' : '开启实验性功能'}
           </button>
           ${hasPages ? `
             <button type="button" class="osf-btn-lab-outline" id="osfCfRunLabOcr">
@@ -1626,7 +1624,7 @@
 
     for (const tb of leftPane.querySelectorAll('[data-tid]')) {
       tb.onclick = () => {
-        const sel = document.getElementById('scoreTrackField');
+        const sel = document.getElementById('scoreTrack');
         if (sel) {
           sel.value = tb.dataset.tid;
           sel.dispatchEvent(new Event('change'));
@@ -2238,6 +2236,8 @@
     const mv = typeof ensureScoreMetronomeVisual === 'function' ? ensureScoreMetronomeVisual(s) : {};
     const cropsCount = Array.isArray(s.chordCrops) ? s.chordCrops.length : 0;
     const hasPages = Array.isArray(s.pageDataUrls) && s.pageDataUrls.length > 0;
+    const drumStage = state.cameraMode === 'standing' && isDrumStageMode(resolveActiveStandingVisualizerKind(s));
+    const drumTrack = isDrumTrack(s);
 
     const flowModes = [
       { id: 'pointer_scroll', name: '指针跟拍', desc: '谱面不动，指针随拍走' },
@@ -2339,7 +2339,7 @@
         </section>
       ` : ''}
 
-      <section class="studio-subcard">
+      ${!drumStage ? `<section class="studio-subcard">
         <div class="osf-card-head"><span>分段切片${hasPages ? '与换段转场' : '与行布局'}</span></div>
         <div class="osf-seg-grid-4">
           ${segmentModes.map((sm) => `<button type="button" data-segmode="${sm.id}"${sm.title ? ` title="${sm.title}"` : ''} aria-pressed="${curSegMode === sm.id}">${sm.label}</button>`).join('')}
@@ -2369,7 +2369,7 @@
             </label>
           ` : ''}
         ` : ''}
-      </section>
+      </section>` : ''}
 
       ${hasPages ? `
         <section class="studio-subcard">
@@ -2465,7 +2465,7 @@
         </section>
       ` : `
         <section class="studio-subcard">
-          <div class="osf-card-head"><span>数字谱镜头流动与分镜</span></div>
+          ${!drumStage ? `<div class="osf-card-head"><span>数字谱镜头流动与分镜</span></div>
           <div class="osf-seg-grid-4">
             ${[
               { id: 'cursor', label: '指针跟拍' },
@@ -2473,29 +2473,25 @@
               { id: 'cinematic_dof', label: '小节聚焦' },
               { id: 'beat_bounce', label: '重拍弹跳' }
             ].map((gm) => `<button type="button" data-flow="${gm.id}" aria-pressed="${(cfg.flowMode || 'cursor') === gm.id}">${gm.label}</button>`).join('')}
-          </div>
-          <div class="osf-subdivider">每行显示小节</div>
-          <div class="osf-seg-grid-4">
-            ${segmentModes.slice(0, 4).map((sm) => `<button type="button" data-segmode="${sm.id}" aria-pressed="${curSegMode === sm.id}">${sm.label}</button>`).join('')}
-          </div>
-          <div class="osf-subdivider">立式动态舞台（一键直切，免翻二级菜单）</div>
+          </div>` : ''}
+          <div class="osf-subdivider">舞台形态</div>
           <div class="osf-metro-grid">
             <button type="button" data-topstage="page" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode !== 'standing')}">多行重排谱</button>
             <button type="button" data-topstage="guitar_grid" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode === 'standing' && (state.standingInstrumentMode === 'guitar_grid' || (state.standingInstrumentMode === 'auto' && s.notationKind !== 'drum_5' && s.notationKind !== 'jianpu_grand')))}">吉他双卡指板</button>
-            <button type="button" data-topstage="drum_hybrid" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode === 'standing' && (['drum_hybrid', 'drum_pad', 'drum_lanes'].includes(state.standingInstrumentMode) || (state.standingInstrumentMode === 'auto' && s.notationKind === 'drum_5')))}">矢量鼓组+落点轨</button>
+            <button type="button" data-topstage="drum_hybrid" aria-pressed="${drumStage}">架子鼓舞台</button>
             <button type="button" data-topstage="piano_waterfall" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode === 'standing' && (state.standingInstrumentMode === 'piano_waterfall' || (state.standingInstrumentMode === 'auto' && s.notationKind === 'jianpu_grand')))}">钢琴瀑布流</button>
           </div>
-          <div class="osf-subdivider">画幅比例、变调夹与字体配色直达</div>
+          <div class="osf-subdivider">画幅与配色</div>
           <div class="osf-seg-grid-4">
             ${['16:9', '9:16', '4:3', '3:4'].map((r) => `<button type="button" data-fxratio="${r}" aria-pressed="${Boolean(typeof state !== 'undefined' && state.ratioKey === r)}">${r}</button>`).join('')}
           </div>
           <div class="osf-top-quick-row">
-            <label class="osf-inline-capo">
+            ${!drumTrack && !drumStage ? `<label class="osf-inline-capo">
               <span>变调夹</span>
               <select id="osfFxCapoSel">
                 ${Array.from({ length: 13 }, (_, i) => `<option value="${i}" ${(s.capo || 0) === i ? 'selected' : ''}>${i === 0 ? '无变调夹' : `Capo ${i}`}</option>`).join('')}
               </select>
-            </label>
+            </label>` : ''}
             <button type="button" class="osf-mini-link" id="osfFxOpenTypoQuick">字体与配色精调</button>
           </div>
         </section>
@@ -2525,12 +2521,14 @@
             <span class="osf-src-badge">高清贝塞尔矢量</span>
           </div>
           <div class="osf-seg-grid-3">
-            ${[
-              { id: 'drum_hybrid', label: '鼓组+渐显落点' },
-              { id: 'drum_pad', label: '纯矢量鼓组' },
-              { id: 'drum_lanes', label: '纯下落轨道' }
-            ].map((dm) => `<button type="button" data-drummode="${dm.id}" aria-pressed="${dv.mode === dm.id}">${dm.label}</button>`).join('')}
+            ${Object.entries(drumStageModes).map(([id, label]) => `<button type="button" data-drummode="${id}" aria-pressed="${drumStage && activeVisKind === id}">${label}</button>`).join('')}
           </div>
+          ${drumStage ? `
+            <label class="osf-slider-row">
+              <span>${activeVisKind === 'drum_lanes' ? '落点大小' : '鼓组大小'}</span>
+              <input type="range" id="osfDrumSize" min="55" max="125" step="5" value="${Math.round(dv.scale * 100)}">
+              <output>${Math.round(dv.scale * 100)}%</output>
+            </label>` : ''}
           <div class="osf-subdivider">落点与击打光环配色</div>
           <div class="osf-drum-pal-row">
             ${drumPalItems.map((dp) => `
@@ -2647,7 +2645,7 @@
       <section class="studio-subcard osf-lab-crimson-card">
         <div class="osf-card-head">
           <span class="osf-lab-crimson-title">实验性功能 (Beta) · 开源识谱、谱型转换与专属动效</span>
-          <span class="osf-lab-pill-tag">${WorkflowPrefs.getLabBetaEnabled() ? 'BETA 已开启' : '测试版'}</span>
+          <span class="osf-lab-pill-tag">${WorkflowPrefs.getLabBetaEnabled() ? '已开启' : '未开启'}</span>
         </div>
         ${s.matteOnly && hasPages ? `
           <div class="osf-lab-unlock-banner">
@@ -2681,12 +2679,10 @@
           </div>
           <div class="osf-subdivider">演奏可视化舞台形态</div>
           <div class="osf-seg-grid-4">
-            <button type="button" data-labstage="raw_matte" aria-pressed="${Boolean(typeof state !== 'undefined' && String(state.renderSource || '').startsWith('raw'))}" ${hasPages ? '' : 'disabled'}>原谱透明流</button>
+            <button type="button" data-labstage="raw_matte" aria-pressed="${Boolean(typeof state !== 'undefined' && String(state.renderSource || '').startsWith('raw'))}" ${hasPages ? '' : 'disabled'}>透明原图谱</button>
             <button type="button" data-labstage="page_engraved" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'page')}" ${s.matteOnly ? 'disabled' : ''}>重排多行谱</button>
             <button type="button" data-labinst="guitar_grid" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'guitar_grid')}" ${s.matteOnly ? 'disabled' : ''}>吉他双卡指板</button>
-            <button type="button" data-labinst="drum_hybrid" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'drum_hybrid')}" ${s.matteOnly ? 'disabled' : ''}>矢量鼓组+落点</button>
-            <button type="button" data-labinst="drum_pad" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'drum_pad')}" ${s.matteOnly ? 'disabled' : ''}>纯矢量鼓组</button>
-            <button type="button" data-labinst="drum_lanes" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'drum_lanes')}" ${s.matteOnly ? 'disabled' : ''}>鼓点下落轨</button>
+            ${Object.entries(drumStageModes).map(([id, label]) => `<button type="button" data-labinst="${id}" aria-pressed="${drumStage && resolveActiveStandingVisualizerKind(s) === id}" ${s.matteOnly ? 'disabled' : ''}>${label}</button>`).join('')}
             <button type="button" data-labinst="piano_waterfall" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'piano_waterfall')}" ${s.matteOnly ? 'disabled' : ''}>钢琴双向瀑布</button>
             <button type="button" data-labinst="staff5_stage" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'staff5_stage')}" ${s.matteOnly ? 'disabled' : ''}>五线动态视奏</button>
             <button type="button" data-labinst="jianpu_stage" aria-pressed="${Boolean(typeof state !== 'undefined' && !String(state.renderSource || '').startsWith('raw') && state.cameraMode === 'standing' && state.standingInstrumentMode === 'jianpu_stage')}" ${s.matteOnly ? 'disabled' : ''}>简谱叠音视奏</button>
@@ -2702,22 +2698,22 @@
               { id: 'off', label: '无粒子' }
             ].map((fx) => `<button type="button" data-labfx="${fx.id}" aria-pressed="${(typeof state !== 'undefined' ? (state.standingFxMode || 'combo_cinema') : 'combo_cinema') === fx.id}" ${s.matteOnly ? 'disabled' : ''}>${fx.label}</button>`).join('')}
           </div>
-          <div class="osf-seg-row" style="margin-top:6px;">
+          ${!drumStage ? `<div class="osf-seg-row" style="margin-top:6px;">
             ${[
-              { id: 'dual_deck', label: '双卡平滑交接' },
-              { id: 'monolith_3d', label: '3D微透视立碑' },
-              { id: 'imprint_pure', label: '极简底印格' }
+              { id: 'dual_deck', label: '双卡交接' },
+              { id: 'monolith_3d', label: '立体单卡' },
+              { id: 'imprint_pure', label: '简洁网格' }
             ].map((st) => `<button type="button" data-labststyle="${st.id}" aria-pressed="${(typeof state !== 'undefined' ? (state.standingStyle || 'dual_deck') : 'dual_deck') === st.id}" ${s.matteOnly ? 'disabled' : ''}>${st.label}</button>`).join('')}
           </div>
           <label class="osf-slider-row" style="margin-top:6px;">
-            <span>立式把位 / 鼓垫尺寸</span>
+            <span>立式把位大小</span>
             <input type="range" id="osfLabStandingScale" min="0.8" max="3.6" step="0.1" value="${typeof state !== 'undefined' ? (state.standingScale ?? 1.8) : 1.8}" ${s.matteOnly ? 'disabled' : ''}>
             <output>${Math.round(((typeof state !== 'undefined' ? (state.standingScale ?? 1.8) : 1.8)) * 100)}%</output>
-          </label>
+          </label>` : ''}
           <div class="osf-batch-row" style="margin-top:6px;">
-            <button type="button" id="osfLabToggle3DFret" aria-pressed="${Boolean(typeof state !== 'undefined' && state.showFretboard)}" ${s.matteOnly ? 'disabled' : ''}>
+            ${!drumTrack && !drumStage ? `<button type="button" id="osfLabToggle3DFret" aria-pressed="${Boolean(typeof state !== 'undefined' && state.showFretboard)}" ${s.matteOnly ? 'disabled' : ''}>
               ${(typeof state !== 'undefined' && state.showFretboard) ? '底部3D动态指板：开' : '开启底部3D动态指板'}
-            </button>
+            </button>` : ''}
             <button type="button" id="osfFxDisableLabBeta" class="osf-text-btn">退出 Beta</button>
           </div>
         `}
@@ -2777,19 +2773,7 @@
     }
     for (const b of wrap.querySelectorAll('[data-drummode]')) {
       b.onclick = () => {
-        const dvCur = typeof ensureScoreDrumVisual === 'function' ? ensureScoreDrumVisual(s) : null;
-        const nextM = b.dataset.drummode || 'drum_hybrid';
-        if (dvCur) dvCur.mode = nextM;
-        if (typeof state !== 'undefined') {
-          state.renderSource = 'engraved';
-          state.cameraMode = 'standing';
-          state.standingInstrumentMode = nextM;
-          s.designSource = 'engraved';
-          s.designCamera = 'standing';
-          s.designStandingInstrument = nextM;
-          s.designOverlay = 'standing';
-          state.vidOverlayKind = 'standing';
-        }
+        setStandingDrumMode(s, b.dataset.drummode);
         if (typeof resizeStage === 'function') resizeStage();
         commitFx(true);
       };
@@ -3016,6 +3000,7 @@
     bindSlider('#osfLabStandingScale', (v) => {
       if (typeof state !== 'undefined') state.standingScale = v;
     }, (v) => `${Math.round(v * 100)}%`);
+    bindSlider('#osfDrumSize', (v) => { ensureScoreDrumVisual(s).scale = v / 100; }, (v) => `${v}%`);
 
     const trimClefChk = wrap.querySelector('#osfFxTrimRowClef');
     if (trimClefChk) {

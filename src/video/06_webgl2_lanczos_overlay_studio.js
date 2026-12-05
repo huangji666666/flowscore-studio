@@ -647,14 +647,13 @@
      ctx.save();
      const scoreOpacity = Math.max(0, Math.min(1.0, Number(box.scoreOpacity ?? 1)));
      ctx.globalAlpha *= scoreOpacity;
-     if (typeof ImageSharpPdf !== 'undefined' && ImageSharpPdf && typeof ImageSharpPdf.drawCrispDownscaled === 'function') {
-      ImageSharpPdf.drawCrispDownscaled(ctx, scoreOverlayCanvas, 0, 0, ovBackW, ovBackH, ovX, ovY, ovW, notationHeight, { crispAlpha: true });
-     } else {
-      ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
-     }
      if (vector) {
-      vector.globalAlpha = fade * scoreOpacity;
+       vector.globalAlpha = fade * scoreOpacity;
       vector.emit(`<svg x="${ovX}" y="${ovY}" width="${ovW}" height="${notationHeight}" viewBox="0 0 ${ovBackW} ${ovBackH}" overflow="hidden">${scoreVector.markup()}</svg>`);
+      } else if (typeof ImageSharpPdf !== 'undefined' && typeof ImageSharpPdf.drawCrispDownscaled === 'function') {
+       ImageSharpPdf.drawCrispDownscaled(ctx, scoreOverlayCanvas, 0, 0, ovBackW, ovBackH, ovX, ovY, ovW, notationHeight, { crispAlpha: true });
+      } else {
+       ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
      }
      if (hasNeck) renderMiniFretboard(foreground, ovX, ovY + notationHeight, ovW, neckHeight, frameInfo.activeMeasure, frameInfo.beatInBar, score, getPalette());
      if (vector) vector.globalAlpha = fade;
@@ -940,6 +939,7 @@
       pauseVideoStudioPlayback();
      } else {
       isVidPlaying = true;
+      window.MixMasterEngine?.LiveMixBus.startLoop();
       state._lastVidRafTs = 0;
       document.getElementById('vidIconPlay').classList.add('hidden');
       document.getElementById('vidIconPause').classList.remove('hidden');

@@ -7320,7 +7320,7 @@ body,
 }
 .osf-daw-upper-tracks,
 .osf-daw-upper-chain {
-  flex: 0 0 auto;
+  overflow-y: auto;
 }
 
 /* Subview 1: Tracks & Alignment */
@@ -7517,6 +7517,12 @@ body,
   font-weight: 600;
   cursor: pointer;
   overflow: hidden;
+  white-space: nowrap;
+}
+.osf-daw-tag-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .osf-daw-tag-pill {
   padding: 0 4px;
@@ -7822,12 +7828,11 @@ body,
   cursor: default;
 }
 .osf-daw-rack-list {
-  flex: 0 0 auto;
+  flex: 1 0 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  overflow: hidden;
 }
 .osf-daw-rack-slot {
   position: relative;
@@ -8239,20 +8244,34 @@ body,
 
 /* Permanent Lower Vertical Multi-Track Mixer (4 Tracks + Master) */
 .osf-daw-mixer {
-  height: 256px;
+  --osf-mixer-base: 204px;
+  position: relative;
+  height: clamp(min(118px, 44%), calc(var(--osf-mixer-base) + var(--osf-mixer-offset, 0px)), min(360px, 44%));
   flex-shrink: 0;
   border-top: 1px solid var(--osf-border-strong);
   background: var(--osf-bg);
   padding: 7px 12px;
 }
-.osf-daw-console.is-sub-tracks .osf-daw-mixer,
-.osf-daw-console.is-sub-chain .osf-daw-mixer {
-  flex: 1 1 0%;
-  height: auto;
-  min-height: 220px;
+.osf-daw-mixer-grip {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: -8px;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
 }
-.osf-daw-console.is-sub-detail .osf-daw-mixer {
-  height: 204px;
+.osf-daw-mixer-grip::after {
+  content: '';
+  width: 34px;
+  height: 4px;
+  border-radius: 3px;
+  background: var(--osf-ink-3);
+  opacity: .55;
 }
 .osf-daw-mixer-grid {
   height: 100%;
@@ -9008,7 +9027,8 @@ body,
     padding: 0 6px;
     gap: 4px;
   }
-  .osf-daw-chain-state {
+  .osf-daw-chain-strip .osf-daw-chain-state,
+  .osf-daw-bus-bar .osf-daw-chain-state {
     display: none;
   }
   .osf-daw-bus-all {
@@ -9035,6 +9055,7 @@ body,
   }
   .osf-daw-rack-meta {
     min-height: 22px;
+    flex-wrap: wrap;
   }
   .osf-daw-rack-trk strong {
     font-size: 11.5px;
@@ -9141,17 +9162,8 @@ body,
     font-size: 10px;
   }
   .osf-daw-mixer {
-    height: 168px;
+    --osf-mixer-base: 156px;
     padding: 5px 6px;
-  }
-  .osf-daw-console.is-sub-tracks .osf-daw-mixer,
-  .osf-daw-console.is-sub-chain .osf-daw-mixer {
-    flex: 1 1 0%;
-    height: auto;
-    min-height: 150px;
-  }
-  .osf-daw-console.is-sub-detail .osf-daw-mixer {
-    height: 156px;
   }
   .osf-daw-mixer-grid {
     gap: 4px;
@@ -9309,15 +9321,8 @@ body,
     height: 33px;
   }
   .osf-daw-mixer {
-    height: 132px;
+    --osf-mixer-base: 132px;
     padding: 4px 5px;
-  }
-  .osf-daw-console.is-sub-tracks .osf-daw-mixer,
-  .osf-daw-console.is-sub-chain .osf-daw-mixer {
-    min-height: 128px;
-  }
-  .osf-daw-console.is-sub-detail .osf-daw-mixer {
-    height: 132px;
   }
   .osf-daw-ch {
     padding: 2px 2px;
@@ -9493,13 +9498,20 @@ body,
   flex-shrink: 0;
 }
 .osf-drum-custom-color {
-  width: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 28px;
-  padding: 2px;
+  padding: 0 8px;
   border-radius: 8px;
   border: 1px solid var(--osf-border-strong);
   background: var(--osf-surface);
   cursor: pointer;
+  white-space: nowrap;
+}
+.osf-drum-custom-color input {
+  width: 22px;
+  height: 20px;
 }
 
 /* Step 5 Dynamic Plugin Rack, Categorized Picker Modal, Pro-Q Floating Popover & Smart Ranges */

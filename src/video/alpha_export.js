@@ -32,6 +32,8 @@ async function canEncodeAlpha(w, h, sound) {
 }
 // Schedule the same instrument synths as live playback against an offline clock.
 async function addClipAudio(mux, score, duration) {
+  await StudioSampler.prepare();
+  if (state.vidCancelExport) return;
   const sr = 48000;
   const totalSamples = Math.max(960, Math.ceil(duration * sr));
   const bgmOffline = new OfflineAudioContext(2, totalSamples, sr);
@@ -99,18 +101,38 @@ async function addClipAudio(mux, score, duration) {
     hasBgm ? bgmOffline.startRendering() : Promise.resolve(null),
     hasKey ? keyOffline.startRendering() : Promise.resolve(null)
   ]);
+  if (state.vidCancelExport) return;
   let samples;
   if (typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.renderOfflineMixedAudio) {
-    const mixed = MixMasterEngine.renderOfflineMixedAudio(score, {
+    const tracks = {
       sampleRate: sr,
       bgmLeft: bgmRendered ? bgmRendered.getChannelData(0) : null,
       bgmRight: bgmRendered ? bgmRendered.getChannelData(Math.min(1, bgmRendered.numberOfChannels - 1)) : null,
       keyLeft: keyRendered ? keyRendered.getChannelData(0) : null,
       keyRight: keyRendered ? keyRendered.getChannelData(Math.min(1, keyRendered.numberOfChannels - 1)) : null,
       gains: { bgm: mixGains.bgm, key: mixGains.synth, metro: 0 }
-    });
-    samples = new Float32Array(mixed.left.length);
-    for (let i = 0; i < samples.length; i++) samples[i] = 0.5 * (mixed.left[i] + mixed.right[i]);
+    };
+    const source = `${document.getElementById('mixWorkerSource').textContent}\nonmessage = ({data}) => {
+      const mixed = MixMasterEngine.renderOfflineMixedAudio(data.score, data.tracks);
+      const samples = mixed.left;
+      for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] + mixed.right[i]) * 0.5;
+      postMessage({samples}, [samples.buffer]);
+    };`;
+    const controller = new AbortController();
+    const cancel = document.getElementById('btnCancelCompExport');
+    const abort = () => controller.abort();
+    cancel.addEventListener('click', abort);
+    try {
+      const result = await runLocalWorker(source, {
+        score: { editBpm: score.editBpm, bpm: score.bpm, mixStudioConfig: MixMasterEngine.ensureScoreMixConfig(score) }, tracks
+      }, [], controller.signal);
+      samples = result.samples;
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      throw err;
+    } finally {
+      cancel.removeEventListener('click', abort);
+    }
   } else {
     samples = new Float32Array(totalSamples);
     const b0 = bgmRendered ? bgmRendered.getChannelData(0) : null;
@@ -191,9 +213,11 @@ async function encodeAlphaClip(canvas, paint, score, sound, duration, fps, progr
     firstTimestampBehavior: 'offset',
   });
   if (sound) await addClipAudio(mux, score, duration);
-  const ctx = canvas.getContext('2d'),
-    pixels = w * h,
-    mask = new Uint8Array(pixels * 1.5);
+  if (state.vidCancelExport) return null;
+  const ctx = canvas.getContext('2d');
+  const pixels = w * h;
+  const mask = new Uint8Array(pixels * 1.5);
+  const batchSize = pixels >= 4000000 ? 1 : 4;
   mask.fill(128, pixels);
   const frames = Math.ceil(duration * fps),
     parts = new Map();
@@ -227,7 +251,7 @@ async function encodeAlphaClip(canvas, paint, score, sound, duration, fps, progr
         encoders[index].encode(frame, { keyFrame: true });
         frame.close();
       }
-      if (i % 4 === 3 || i === frames - 1) {
+      if ((i + 1) % batchSize === 0 || i === frames - 1) {
         await Promise.all(encoders.map((e) => e.flush()));
         if (failure) throw failure;
         for (const ts of [...parts.keys()].sort((a, b) => a - b)) {

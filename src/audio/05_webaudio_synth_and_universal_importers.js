@@ -36,7 +36,7 @@
      ensureAudio();
      if (!audioCtx) return;
      const dot = document.getElementById('metroHeaderDot');
-     if (dot) { dot.classList.remove('beat-pulse'); void dot.offsetWidth; dot.classList.add('beat-pulse'); }
+     if (dot?.animate) dot.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 180 });
      const now = synthScheduleTime ?? audioCtx.currentTime;
      const isDown = beatIdx === 0;
      const metroDest = getLiveAudioOut('metro');
@@ -2473,14 +2473,17 @@
      }
      syncTransportUI();
     }
-    function syncTransportUI() {
+    function syncTransportUI(playbackFrame = false) {
      const _scSync = getActiveScore();
-     if(document.readyState!=='loading'){syncNotationLayers();syncBacking(_scSync);}
+     if(document.readyState!=='loading'){
+      if (!playbackFrame) syncNotationLayers();
+      syncBacking(_scSync);
+     }
      const _bpmInp = document.getElementById('stageBpmDirectInput');
      if (_scSync && _bpmInp && document.activeElement !== _bpmInp) {
       _bpmInp.value = String(Math.round(_scSync.bpm || 80));
      }
-     syncStandingInstUI();
+     if (!playbackFrame) syncStandingInstUI();
      const s = getActiveScore();
      const total = getExactScoreDurationSec(s);
      const info = renderFrameDeterministic(state.currentTimeSec);
@@ -2492,12 +2495,16 @@
      document.getElementById('timelineScrubber').value = total > 0 && state.currentTimeSec > 0
       ? Math.round((state.currentTimeSec / total) * 1000) : 0;
      document.getElementById('liveBarBadge').textContent = `第 ${info.barIdx + 1} / ${s.measures.length} 小节`;
-     window.WorkbenchShell?.updateLcd?.(s, state.currentTimeSec);
-     const capoTag = s.capo ? ` · Capo ${s.capo}` : '';
-     const curChordStr = (info.activeMeasure && info.activeMeasure.chord) || inferMeasureChordSymbol(info.activeMeasure, s) || '—';
-     document.getElementById('liveChordBadge').textContent = `${curChordStr}${capoTag}`;
+     window.WorkbenchShell?.updateLcd?.(s, state.currentTimeSec, playbackFrame);
+     const drum = isDrumTrack(s);
+     const capoTag = !drum && s.capo ? ` · Capo ${s.capo}` : '';
+     const curChordStr = drum ? '' : (info.activeMeasure?.chord || inferMeasureChordSymbol(info.activeMeasure, s) || '—');
+     const liveChord = document.getElementById('liveChordBadge');
+     liveChord.hidden = drum;
+     liveChord.textContent = `${curChordStr}${capoTag}`;
      const topChordEl = document.getElementById('stageTopChordName');
      if (topChordEl) topChordEl.textContent = curChordStr;
+     if (playbackFrame) return;
      const vPill = document.getElementById('vaultCountPill');
      if (vPill) vPill.textContent = String(1 + (state.cachedVault ? state.cachedVault.length : 0));
      document.getElementById('headerMeterBadge').textContent = `${s.beatsPerBar}/${s.beatUnit}`;
@@ -2505,6 +2512,7 @@
      document.getElementById('activeScoreSummary').textContent =
       `${s.title} · ♩=${s.bpm} · ${s.beatsPerBar}/${s.beatUnit}拍${capoTag} · 守恒 ${_consCnt}/${s.measures.length} 小节`;
     }
+    let nextPlaybackPaint = 0;
     function stepPlayback(ts) {
      if (!state.isPlaying) return;
      const nowTs = Number.isFinite(ts) ? ts : performance.now();
@@ -2559,33 +2567,32 @@
       }
       playMetroTick(metroBeatIdx);
      }
-     if (next >= 0) {
-      let barBeatAcc = 0;
-      s.measures.forEach((m, mIdx) => {
-       const curBarStart = barBeatAcc;
-       barBeatAcc += getMeasureEffectiveBeats(m, s);
-       m.events.forEach((ev, eIdx) => {
-        const evSec = (curBarStart + getSwungBeatOffset(ev.beat, state.swingRatio)) * getSecPerBeat(s);
+     if (next > Math.max(0, prev)) {
+      const start = locateMeasureAtTotalBeats(s, Math.max(0, prev) / secPerBeat);
+      let barStart = start.startBeat;
+      for (let mIdx = start.barIdx; mIdx < s.measures.length && barStart * secPerBeat < next; mIdx++) {
+       const measure = s.measures[mIdx];
+       measure.events.forEach((ev, eIdx) => {
+        const evSec = (barStart + getSwungBeatOffset(ev.beat, state.swingRatio)) * secPerBeat;
         const k = `${mIdx}-${eIdx}`;
         if (evSec >= Math.max(0, prev) && evSec < next && !state.triggeredKeys.has(k)) {
          state.triggeredKeys.add(k);
          playGuitarNotes(ev, s);
         }
        });
-      });
+       barStart += getMeasureEffectiveBeats(measure, s);
+      }
      }
      state.currentTimeSec = next;
-     try {
-      syncTransportUI();
-      if (window.TimelineDock && typeof window.TimelineDock.updatePlayhead === 'function') window.TimelineDock.updatePlayhead(next);
-      if (window.WorkbenchShell && typeof window.WorkbenchShell.updateLcd === 'function') window.WorkbenchShell.updateLcd(s, next);
-     } catch (err) {
-      console.error('syncTransportUI error:', err);
+     if (nowTs + 1 >= nextPlaybackPaint || !state.isPlaying) {
+      nextPlaybackPaint = Math.max(nowTs, nextPlaybackPaint) + 1000 / 30;
+      try { syncTransportUI(true); } catch (err) { console.error('syncTransportUI error:', err); }
      }
      if (state.isPlaying) state.rafId = requestAnimationFrame(stepPlayback);
     }
     function startPlayback() {
      ensureAudio();
+     StudioSampler.prepare();
      if (state.rafId) cancelAnimationFrame(state.rafId);
      const s = getActiveScore();
      const total = getExactScoreDurationSec(s);
@@ -2609,10 +2616,13 @@
       BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, state.currentTimeSec), spd);
      }
      state.isPlaying = true;
+     window.MixMasterEngine?.LiveMixBus.startLoop();
      state.lastFrameTs = 0;
+     nextPlaybackPaint = 0;
      document.getElementById('iconPlay').classList.add('hidden');
      document.getElementById('iconPause').classList.remove('hidden');
      if (window.WorkbenchShell && typeof window.WorkbenchShell.syncPlayButtons === 'function') window.WorkbenchShell.syncPlayButtons(true);
+     window.MixStudioPage?.wakeMeters?.();
      state.rafId = requestAnimationFrame(stepPlayback);
     }
     function stopPlayback() {
@@ -2623,6 +2633,7 @@
      document.getElementById('iconPlay').classList.remove('hidden');
      document.getElementById('iconPause').classList.add('hidden');
      if (window.WorkbenchShell && typeof window.WorkbenchShell.syncPlayButtons === 'function') window.WorkbenchShell.syncPlayButtons(false);
+     window.MixStudioPage?.wakeMeters?.();
     }
     let toastTimer = null;
     function showToast(msg) {
@@ -3469,9 +3480,16 @@
      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
      if (e.code === 'Space') { e.preventDefault(); state.isPlaying ? stopPlayback() : startPlayback(); }
     });
-    window.addEventListener('resize', resizeStage);
-    if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
- const CURRENT_APP_VERSION = '29.3.0';
+    let stageResizeRaf = 0;
+    function queueStageResize() {
+     if (stageResizeRaf) return;
+     stageResizeRaf = requestAnimationFrame(() => {
+      stageResizeRaf = 0;
+      resizeStage();
+     });
+    }
+    window.addEventListener('resize', queueStageResize);
+ const CURRENT_APP_VERSION = '29.3.1';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
