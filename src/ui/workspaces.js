@@ -1,5 +1,5 @@
 // Locate printed staves and vertical bar lines without classifying a single note.
-function locateMatteBars(canvas, pageIdx) {
+function locateMatteBars(canvas, pageIdx, source) {
   const full = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
   const gray = new Float32Array(full.length / 4),
     color = new Float32Array(gray.length);
@@ -10,7 +10,7 @@ function locateMatteBars(canvas, pageIdx) {
     gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
     color[i] = Math.max(r, g, b) - Math.min(r, g, b);
   }
-  const detected = scanPrintedScore(gray, color, canvas.width, canvas.height, pageIdx, 1, 0, null, [], true);
+  const detected = scanPrintedScore(gray, color, canvas.width, canvas.height, pageIdx, 1, 0, null, [], true, source);
   if (detected.length) return detected;
   const scale = Math.min(1, 1100 / canvas.width),
     small = document.createElement('canvas');
@@ -101,17 +101,71 @@ function locateMatteBars(canvas, pageIdx) {
     ? boxes
     : [{ row: 0, wholePage: true, origBox: { pageIdx, x0: 0, x1: 1, innerX0: 0, sysY0: 0, sysY1: 1 } }];
 }
-async function saveMattePages(name, canvases, urls, appendTo) {
-  const title = name.replace(/\.[^.]+$/, ''),
-    measures = [];
+async function saveMattePages(name, layouts, urls, appendTo, pdfText) {
+  const measures = [];
   let row = 0;
-  canvases.forEach((canvas, i) => {
-    const boxes = locateMatteBars(canvas, i);
+  layouts.forEach((boxes) => {
     for (const box of boxes)
       measures.push({ ...box, row: row + box.row, bar: measures.length + 1, events: [], effectiveBeats: 4 });
     row += boxes.at(-1).row + 1;
   });
   measures.at(-1).isFinalBar = true;
+  let firstCanvas = null;
+  let refinedMeasures = measures;
+  const calibRowNums = [];
+  if (!appendTo && urls && urls[0] && typeof document !== 'undefined' && typeof Image !== 'undefined') {
+    for (let pIdx = 0; pIdx < urls.length; pIdx++) {
+      try {
+        const imgP = await new Promise((res, rej) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = rej;
+          im.src = urls[pIdx];
+        });
+        const scale = Math.min(1, 1300 / Math.max(1, imgP.naturalWidth || imgP.width || 1));
+        const pageCnv = document.createElement('canvas');
+        pageCnv.width = Math.max(64, Math.round((imgP.naturalWidth || imgP.width || 1000) * scale));
+        pageCnv.height = Math.max(64, Math.round((imgP.naturalHeight || imgP.height || 1000) * scale));
+        pageCnv.getContext('2d').drawImage(imgP, 0, 0, pageCnv.width, pageCnv.height);
+        if (typeof MatteStructure !== 'undefined' && MatteStructure && typeof MatteStructure.refineRowBarlines === 'function') {
+          const pageWhole = refinedMeasures.some((m) => m.wholePage && (m.origBox?.pageIdx || 0) === pIdx);
+          if (!pageWhole) {
+            refinedMeasures = MatteStructure.refineRowBarlines(pageCnv, pIdx, refinedMeasures, 0.5);
+            if (Array.isArray(refinedMeasures._barCalibNums) && refinedMeasures._barCalibNums.length) {
+              calibRowNums.push(...refinedMeasures._barCalibNums);
+            }
+          }
+        }
+        if (pIdx === 0) firstCanvas = pageCnv;
+        else pageCnv.width = pageCnv.height = 0;
+      } catch (_) {
+        if (pIdx === 0) firstCanvas = null;
+      }
+    }
+  }
+  if (refinedMeasures !== measures && refinedMeasures.length) {
+    measures.length = 0;
+    measures.push(...refinedMeasures);
+  }
+  let smartMeta = {
+    title: name.replace(/\.[^.]+$/, ''),
+    bpm: 90,
+    bpmSource: 'default',
+    beatsPerBar: 4,
+    beatUnit: 4
+  };
+  let detectedChordCrops = [];
+  if (!appendTo && typeof MatteStructure !== 'undefined' && MatteStructure) {
+    try {
+      smartMeta = MatteStructure.extractSmartScoreMetadata(firstCanvas, name, pdfText, measures);
+      if (firstCanvas) {
+        detectedChordCrops = MatteStructure.detectCandidateChordCrops(firstCanvas, 0, measures) || [];
+      }
+    } catch (_) {}
+  }
+  if (firstCanvas) firstCanvas.width = firstCanvas.height = 0;
+  const title = smartMeta.title || name.replace(/\.[^.]+$/, '');
+  for (const m of measures) m.effectiveBeats = smartMeta.beatsPerBar || 4;
   if (appendTo) {
     const pageOffset = appendTo.pageDataUrls.length,
       rowOffset = appendTo.measures.at(-1).row + 1,
@@ -121,9 +175,11 @@ async function saveMattePages(name, canvases, urls, appendTo) {
       m.row += rowOffset;
       m.bar += barOffset;
     }
-    appendTo.measures.at(-1).isFinalBar = false;
+    if (appendTo.measures.length) appendTo.measures.at(-1).isFinalBar = false;
     appendTo.measures.push(...measures);
+    if (!Array.isArray(appendTo.pageDataUrls)) appendTo.pageDataUrls = [];
     appendTo.pageDataUrls.push(...urls);
+    if(pdfText)appendTo.pdfText=(appendTo.pdfText||'')+' '+pdfText;
     loadedPageImagesMap.delete(appendTo.id);
     await persistScoreToBrowserCache(appendTo);
     await selectScoreById(appendTo.id);
@@ -131,27 +187,44 @@ async function saveMattePages(name, canvases, urls, appendTo) {
     return appendTo.title;
   }
   const score = {
-    id: `matte_${crypto.randomUUID()}`,
+    id: `matte_${typeof osfRandomId === 'function' ? osfRandomId() : Date.now().toString(36)}`,
     matteOnly: true,
+    rasterView: 'matte',
+    pdfText,
     title,
     badge: title,
     subtitle: '原谱透明底图',
     staffKindLabel: '原谱底图',
     tuningKey: 'standard',
     capo: 0,
-    bpm: 90,
-    beatsPerBar: 4,
-    beatUnit: 4,
+    bpm: smartMeta.bpm || 90,
+    beatsPerBar: smartMeta.beatsPerBar || 4,
+    beatUnit: smartMeta.beatUnit || 4,
     measures,
     pageDataUrls: urls,
     debugPages: [],
     chordDiagrams: [],
+    chordCrops: detectedChordCrops,
+    chordCropMode: detectedChordCrops.length ? 'pinned_header' : 'off',
+    chordCropHeightPct: 24,
+    chordCropStripHide: true,
+    confirmMeta: {
+      bpmSource: smartMeta.bpmSource || 'default',
+      scoreType: 'auto',
+      confirmed: false,
+      calibRowNums: calibRowNums.slice(0, 24)
+    },
     savedAt: Date.now(),
   };
+  if (typeof window !== 'undefined' && window.WorkflowPrefs && typeof window.WorkflowPrefs.applyToScore === 'function') {
+    window.WorkflowPrefs.applyToScore(score);
+  }
   state.cachedVault.unshift(score);
   await persistScoreToBrowserCache(score);
   await selectScoreById(score.id);
-  showToast(`已导入 ${urls.length} 页底图`);
+  const bpmHint = smartMeta.bpmSource && smartMeta.bpmSource !== 'default' ? ` · 识别 ${score.bpm} BPM` : '';
+  const chordHint = detectedChordCrops.length ? ` · 发现 ${detectedChordCrops.length} 个和弦框` : '';
+  showToast(`已导入 ${urls.length} 页透明底图（${measures.length} 小节${bpmHint}${chordHint}）`);
   return title;
 }
 
@@ -221,7 +294,7 @@ function showFlowTools(name) {
   for (const [k, g] of flowGroups) g.hidden = k !== name;
   if (name === '逐音编辑') renderManualEditorPanel();
   if(name==='画幅与排版')syncLayoutSelection();
-  if (!dlg.open) dlg.showModal();
+  if (!dlg.open) dlg.show();
 }
 function syncLayoutSelection(){
   for(const b of document.querySelectorAll('.ratio-stage-pill')) b.setAttribute('aria-pressed',String(b.dataset.ratio===state.ratioKey));
@@ -255,10 +328,16 @@ function goWorkspace(key) {
   if (editor) {
     state.renderSource = 'engraved';
     state.cameraMode = 'page';
+    const drum=s.onlyDrums||s.notationKind==='drum_5';
+    const target=flowId('reviewTarget');target.querySelector('[value=drum]').hidden=!drum;
+    if(drum)target.value='drum';else if(target.value==='drum')target.value='tab';
+    if(!drum)target.closest('.review-options').dispatchEvent(new Event('change',{bubbles:true}));
   }
   if (design) {
     state.barsPerRowMode=s.designSettings?.barsPerRowMode || 'auto';
-    state.renderSource = s.matteOnly ? 'raw_alpha_dark' : s.designSource || 'engraved';
+    const pageMatte0 = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(s, 0) : null;
+    const rawDefault = pageMatte0?.inkMode === 'white' ? 'raw_alpha_white' : 'raw_alpha_dark';
+    state.renderSource = s.matteOnly ? rawDefault : s.designSource || 'engraved';
     state.cameraMode = s.designCamera || 'page';
   }
   state.showCompareSplit = editor && !!s.pageDataUrls?.length && s.compareEnabled !== false;
@@ -283,12 +362,34 @@ function refreshProjectWorkspace(changed) {
     key = state.activeWorkspace;
   if (changed) {
     reviewNote=0;
-    Object.assign(state, structuredClone(defaultDesign), structuredClone(s.designSettings || {}));
+    const baseDesign = structuredClone(defaultDesign);
+    const savedDesign = s.designSettings && typeof s.designSettings === 'object' ? structuredClone(s.designSettings) : {};
+    Object.assign(state, baseDesign, savedDesign);
+    for (const objKey of ['vidOvBox', 'overlayShowFlags', 'cropMargins', 'rowPadOffsets']) {
+      const baseObj = baseDesign[objKey];
+      const savedObj = savedDesign[objKey];
+      if (baseObj && typeof baseObj === 'object') {
+        state[objKey] = savedObj && typeof savedObj === 'object' && !Array.isArray(savedObj)
+          ? Object.assign({}, baseObj, savedObj)
+          : structuredClone(baseObj);
+      }
+    }
+    if (!(Number(state.ratioW) > 0) || !(Number(state.ratioH) > 0)) {
+      state.ratioKey = baseDesign.ratioKey;
+      state.ratioW = baseDesign.ratioW;
+      state.ratioH = baseDesign.ratioH;
+    }
     state.mixPreviousTime = null;
     resetVideoAnchors();
     state.vidScoreOffsetSec = s.editStart || 0;
     state.videoAnchors = s.editAnchors || [];
     renderAnchorList();
+    if (!savedDesign.cameraMode) {
+      state.cameraMode = s.designCamera || 'page';
+    }
+    if (!savedDesign.standingInstrumentMode && (s.isPublicDemo || s.designCamera === 'standing')) {
+      state.standingInstrumentMode = s.designStandingInstrument || 'auto';
+    }
     state.vidOverlayKind = s.matteOnly ? 'orig_alpha' : s.designOverlay || 'ribbon';
   }
   if (changed && s.matteOnly && key === 'editor') {
@@ -305,8 +406,8 @@ function refreshProjectWorkspace(changed) {
     const b = flowButton(song.title, () => selectScoreById(song.id));
     const meta = document.createElement('small');
     meta.textContent = song.matteOnly
-      ? `${song.pageDataUrls.length} 页 · 透明底图`
-      : `${song.measures.length} 小节 · ${song.staffKindLabel || '数字谱'}`;
+      ? `${(song.pageDataUrls || []).length} 页 · 透明底图`
+      : `${(song.measures || []).length} 小节 · ${song.staffKindLabel || '数字谱'}`;
     b.append(meta);
     b.setAttribute('aria-pressed', String(s.id === song.id));
     library.append(b);
@@ -318,11 +419,17 @@ function refreshProjectWorkspace(changed) {
     flowButton(s.matteOnly ? '去设计底图' : '去校谱', () => goWorkspace(s.matteOnly ? 'design' : 'editor')),
   );
   if (s.pageDataUrls?.length) flowId('intakeActions').append(flowButton('整理页面', () => openPageOrder(s)));
+  if (s.pageDataUrls?.length) flowId('intakeActions').prepend(flowButton('图谱处理方式', () => openRasterChoice(s)));
   if (s.matteOnly) flowId('intakeActions').append(flowButton('调整小节线', () => editMatteBars(s)));
   const tools = flowId('flowTools');
   tools.replaceChildren();
   const add = (name, handler, disabled = false) => {
     const b = flowButton(name, handler || (() => showFlowTools(name)));
+    b.setAttribute('aria-label',name);
+    if (!handler || name==='底图精修') {
+      b.setAttribute('aria-haspopup', 'dialog');
+      b.setAttribute('aria-controls', 'flowSheet');
+    }
     b.disabled = disabled;
     tools.append(b);
     return b;
@@ -332,12 +439,24 @@ function refreshProjectWorkspace(changed) {
       const b=add(label,()=>setReviewMode(mode),mode==='compare' && !(s.pageDataUrls?.length || s.sourceBars));b.dataset.view=mode;
     }
     add('校谱工具');
+    const flagged=s.measures.map((m,i)=>m.recognitionReview?i:-1).filter(i=>i>=0);
+    if(flagged.length){
+      const button=add(`待复核 ${flagged.length}`,()=>{
+        const bar=reviewMoment().bar;
+        const next=flagged.find(i=>i>bar)??flagged[0];
+        setReviewMode(s.pageDataUrls?.length?'compare':'single');
+        reviewSeek(next);
+        showToast(`第 ${next+1} 小节 · ${s.measures[next].recognitionReview}`);
+      });
+      button.prepend(studioIcon('compare'));
+      button.classList.add('review-pending');
+    }
   } else if (key === 'design') {
     add('画幅与排版');
     add('谱种与和弦', null, !!s.matteOnly);
     add('字体与配色');
     add('演奏动效');
-    if (s.pageDataUrls?.length) add('底图裁切');
+    if (s.pageDataUrls?.length) {add('底图精修', () => openMatteInspector(s));add('底图裁切');}
   } else if (key === 'videostudio') {
     add('添加视频', () => flowId('fileInputLocalVideo').click());
     add('对轨');
@@ -494,19 +613,21 @@ function openPageOrder(s) {
         s.pageDataUrls = order.map((i) => urls[i]);
         const debug = s.debugPages || [];
         s.debugPages = order.map((i) => debug[i]);
-        const bars = s.measures;
-        s.measures = order.flatMap((i) => bars.filter((m) => m.origBox?.pageIdx === i));
+        for(const key of ['measures','matteMeasures','noteMeasures']){
+        const bars=s[key];if(!bars)continue;
+        s[key] = order.flatMap((i) => bars.filter((m) => m.origBox?.pageIdx === i));
         let row = -1,
           last = '';
-        s.measures.forEach((m, i) => {
+        s[key].forEach((m, i) => {
           const tag = `${m.origBox.pageIdx}/${m.row}`;
           if (tag !== last) row++;
           last = tag;
           m.row = row;
           m.origBox.pageIdx = order.indexOf(m.origBox.pageIdx);
           m.bar = i + 1;
-          m.isFinalBar = i === s.measures.length - 1;
+          m.isFinalBar = i === s[key].length - 1;
         });
+        }
         loadedPageImagesMap.delete(s.id);
         transparentMatteCache.clear();
         await persistScoreToBrowserCache(s);
@@ -531,7 +652,8 @@ function renderMixTracks(s) {
     n.max = '10';
     n.value = s.mixOffsets?.[t.id] || 0;
     n.onchange = () => {
-      (s.mixOffsets ||= {})[t.id] = Math.min(10, Math.max(-10, Number(n.value) || 0));
+      if (!s.mixOffsets) s.mixOffsets = {};
+      s.mixOffsets[t.id] = Math.min(10, Math.max(-10, Number(n.value) || 0));
       n.value = s.mixOffsets[t.id];
       persistScoreToBrowserCache(s);
     };
@@ -570,7 +692,7 @@ function installProjectWorkspaces() {
   oldHeader.append(...header.children);
   header.append(brand);
   const title = document.createElement('strong');
-  title.textContent = 'OpenScoreFlow';
+  title.textContent = '流动谱面工作箱';
   header.append(title);
   const project = document.createElement('span');
   project.id = 'flowTitle';
@@ -677,13 +799,13 @@ function installProjectWorkspaces() {
     if (from('publishKind').value === 'video') lazyInitVideoSupersampleStudio();
   };
   from('sheetClose').onclick = () => from('flowSheet').close();
-  from('flowSheet').onclick = (e) => {
-    if (e.target === from('flowSheet')) {
-      const r = e.target.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
-        e.target.close();
-    }
-  };
+  const sheet = from('flowSheet');
+  document.addEventListener('pointerdown', (event) => {
+    if (sheet.open && !sheet.contains(event.target) && !event.target.closest('[aria-controls="flowSheet"]')) sheet.close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && sheet.open && !from('noteEditor').open) sheet.close();
+  });
   from('flowSound').onchange = (e) => {
     const s = getActiveScore();
     s.mixSound = e.target.checked;

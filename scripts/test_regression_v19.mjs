@@ -10,7 +10,10 @@ import './benchmark_omr_v16.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(__dirname);
-const distHtmlPath = path.join(root, 'dist/OpenScoreFlow_Studio.html');
+const distHtmlPath = path.join(root, 'dist/index.html');
+const legacyRedirectPath = path.join(root, 'dist/OpenScoreFlow_Studio.html');
+const headersPath  = path.join(root, 'dist/_headers');
+const swPath       = path.join(root, 'dist/sw.js');
 const verJsonPath  = path.join(root, 'dist/version.json');
 
 const html = fs.readFileSync(distHtmlPath, 'utf8');
@@ -18,9 +21,14 @@ const ver  = JSON.parse(fs.readFileSync(verJsonPath, 'utf8'));
 const actualSha = crypto.createHash('sha256').update(Buffer.from(html, 'utf8')).digest('hex');
 
 if (actualSha !== ver.sha256) {
-  console.error('[FAIL] dist/OpenScoreFlow_Studio.html SHA-256 out of sync with dist/version.json! Run `npm run build`.');
+  console.error('[FAIL] dist/index.html SHA-256 out of sync with dist/version.json! Run `npm run build`.');
   process.exit(1);
 }
+assert(ver.buildHash && html.includes(`<meta name="osf-build-hash" content="${ver.buildHash}"`), 'dist/index.html must embed matching osf-build-hash meta tag');
+assert(fs.readFileSync(swPath, 'utf8').includes(ver.buildHash), 'dist/sw.js must embed matching buildHash');
+assert(fs.existsSync(headersPath) && fs.readFileSync(headersPath, 'utf8').includes('/sw.js'), 'dist/_headers must configure no-cache for /sw.js');
+assert(fs.existsSync(legacyRedirectPath) && fs.statSync(legacyRedirectPath).size < 1024, 'dist/OpenScoreFlow_Studio.html must be lightweight redirect');
+assert(ver.sizeBytes < 25 * 1024 * 1024, 'dist/index.html must stay under Cloudflare Pages 25 MiB limit');
 
 // Guardrail invariants so future edits never regress core user requirements:
 const requiredMarkers = [

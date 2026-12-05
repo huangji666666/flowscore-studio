@@ -1,8 +1,9 @@
 // Chord boundaries are expressed in quarter-note beats, like the source events.
 const segmentCache = new WeakMap();
 function guitarSegments(m, score) {
+  if (!m || typeof m !== 'object') return [];
   const track = score.activeTrackId ?? '',
-    events = m.events || [],
+    events = Array.isArray(m.events) ? m.events : [],
     saved = m.editedChords?.[track];
   const old = segmentCache.get(m);
   if (old && old.events === events && old.track === track && old.saved === saved) return old.segments;
@@ -84,7 +85,8 @@ function guitarSegments(m, score) {
   return segments;
 }
 function segmentAt(m, score, beat) {
-  return guitarSegments(m, score).findLast((s) => s.beat <= beat + 0.00001) || guitarSegments(m, score)[0];
+  const segs = guitarSegments(m, score);
+  return segs.findLast((s) => s.beat <= beat + 0.00001) || segs[0] || null;
 }
 function isDrumTrack(score) {
   return (
@@ -109,7 +111,6 @@ function visibleSegmentNodes(seg, beat, score) {
       .map((p) => ({ ...p, opacity: 1 - phase, outgoing: true })),
   ];
 }
-let neckCache;
 function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
   const seg = segmentAt(measure, score, beat),
     nodes = visibleSegmentNodes(seg, beat, score),
@@ -131,17 +132,15 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
     (0.22 +
       ((s - 1) / (strings - 1)) * 0.58 +
       (px / W - 0.5) * (tilt + (state.neckTiltX || 0) * 0.15) * (1 + (0.5 * s) / strings));
-  const key = [W, H, strings, maxFret, tilt, state.neckTiltX, left, span, score.capo].join('/');
-  if (neckCache?.key !== key) {
-    const board = document.createElement('canvas');
-    board.width = W;
-    board.height = H;
-    const g = board.getContext('2d');
-    const metal = g.createLinearGradient(0, 0, 0, H);
-    metal.addColorStop(0, '#40526a');
-    metal.addColorStop(0.5, '#26394e');
-    metal.addColorStop(1, '#132336');
-    g.fillStyle = metal;
+  c.save();
+  c.translate(x, y);
+  c.scale(w / W, h / H);
+  c.beginPath();
+  c.rect(0, 0, W, H);
+  c.clip();
+  {
+    const g = c;
+    g.fillStyle = pal.cardBg;
     g.beginPath();
     g.roundRect(0, 0, W, H, H * 0.12);
     g.fill();
@@ -160,14 +159,14 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
         sy(1, px) - H * 0.04,
         px,
         sy(strings, px) + H * 0.04,
-        f ? '#8799ac' : '#e8edf2',
+        f ? pal.staffLine : pal.ink,
         H * (f ? 0.017 : 0.05),
       );
       if ([0, 3, 5, 7, 9, 12, 15, 17, 19, 24].includes(f)) {
         g.font = `600 ${H * 0.11}px Inter,sans-serif`;
-        g.fillStyle = '#c1d4e6';
+        g.fillStyle = pal.inkSub;
         g.textAlign = 'center';
-        g.fillText(
+        scoreFillText(g,
           f === 0 && score.capo ? 'C' + score.capo : String(f),
           f ? (fx(f - 1) + px) / 2 : px,
           H * 0.95,
@@ -180,18 +179,10 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
         sy(s, left),
         fx(maxFret),
         sy(s, fx(maxFret)),
-        s >= 4 ? '#e1c8a3' : '#dbe5ee',
+        pal.staffLine,
         H * (0.007 + s * 0.0018),
       );
-    neckCache = { key, board };
   }
-  c.save();
-  c.translate(x, y);
-  c.scale(w / W, h / H);
-  c.drawImage(neckCache.board, 0, 0);
-  c.beginPath();
-  c.rect(0, 0, W, H);
-  c.clip();
   for (const n of nodes) {
     c.save();
     c.globalAlpha *= n.opacity ?? 1;
@@ -214,7 +205,7 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
     c.fillStyle = 'white';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText(n.isDead ? '×' : String(n.fret), px, py);
+    scoreFillText(c, n.isDead ? '×' : String(n.fret), px, py);
     c.restore();
   }
   c.restore();

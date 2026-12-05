@@ -1,1 +1,115 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="38" fill="#0071e3"/><path fill="white" d="M66 52l78-16v91a19 15 0 1 1-10-13V61L76 73v68a19 15 0 1 1-10-13z"/></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="流动谱面工作箱">
+  <style>
+    @keyframes osfBrandSweepX { 0%, 100% { transform: translateX(-24px); } 50% { transform: translateX(24px); } }
+    .osf-brand-sweep { animation: osfBrandSweepX 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+    .osf-logo-light { display: inline; }
+    .osf-logo-dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      .osf-logo-light { display: none; }
+      .osf-logo-dark { display: inline; }
+    }
+    @media (prefers-reduced-motion: reduce) { .osf-brand-sweep { animation: none; } }
+  </style>
+  <defs>
+    <clipPath id="fs17_clip">
+      <path d="M 58 4 L 134 4 C 158 4 170 4 179 13 C 188 22 188 34 188 58 L 188 134 C 188 158 188 170 179 179 C 170 188 158 188 134 188 L 58 188 C 34 188 22 188 13 179 C 4 170 4 158 4 134 L 4 58 C 4 34 4 22 13 13 C 22 4 34 4 58 4 Z"/>
+    </clipPath>
+    <linearGradient id="fs17_l_bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E7EEF8"/>
+    </linearGradient>
+    <linearGradient id="fs17_l_rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.95)"/>
+      <stop offset="50%" stop-color="rgba(15,23,42,0.06)"/>
+      <stop offset="100%" stop-color="rgba(15,23,42,0.16)"/>
+    </linearGradient>
+    <radialGradient id="fs17_l_gloss" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.78)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+    </radialGradient>
+    <linearGradient id="fs17_d_bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#18202F"/>
+      <stop offset="100%" stop-color="#0A0E17"/>
+    </linearGradient>
+    <linearGradient id="fs17_d_rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.34)"/>
+      <stop offset="45%" stop-color="rgba(255,255,255,0.10)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0.28)"/>
+    </linearGradient>
+    <radialGradient id="fs17_d_gloss" cx="50%" cy="0%" r="75%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.14)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+    </radialGradient>
+  </defs>
+
+  <g class="osf-logo-light">
+    <g clip-path="url(#fs17_clip)">
+      <rect x="0" y="0" width="192" height="192" fill="url(#fs17_l_bg)"/>
+      <rect x="26" y="34" width="140" height="124" rx="20" fill="#F8FAFD" stroke="rgba(15,23,42,0.14)" stroke-width="2"/>
+      <g fill="rgba(15,23,42,0.22)">
+        <rect x="34" y="42" width="10" height="6" rx="2"/>
+        <rect x="52" y="42" width="10" height="6" rx="2"/>
+        <rect x="130" y="42" width="10" height="6" rx="2"/>
+        <rect x="148" y="42" width="10" height="6" rx="2"/>
+      </g>
+      <g stroke="#0071E3" stroke-width="3.2" stroke-linecap="round">
+        <line x1="44" y1="84" x2="44" y2="68"/>
+        <line x1="56" y1="90" x2="56" y2="62"/>
+        <line x1="68" y1="82" x2="68" y2="70"/>
+        <line x1="80" y1="94" x2="80" y2="58"/>
+        <line x1="92" y1="86" x2="92" y2="66"/>
+        <line x1="104" y1="96" x2="104" y2="56"/>
+        <line x1="116" y1="84" x2="116" y2="68"/>
+        <line x1="128" y1="92" x2="128" y2="60"/>
+        <line x1="140" y1="82" x2="140" y2="70"/>
+        <line x1="152" y1="88" x2="152" y2="64"/>
+      </g>
+      <rect x="36" y="108" width="120" height="36" rx="10" fill="rgba(0,113,227,0.09)" stroke="rgba(0,113,227,0.34)" stroke-width="1.5"/>
+      <g stroke="#1E293B" stroke-opacity="0.56" stroke-width="1.6">
+        <line x1="46" y1="119" x2="146" y2="119"/>
+        <line x1="46" y1="126" x2="146" y2="126"/>
+        <line x1="46" y1="133" x2="146" y2="133"/>
+      </g>
+      <rect x="94" y="54" width="3.5" height="94" rx="1.8" fill="#14171F" class="osf-brand-sweep"/>
+      <ellipse cx="96" cy="24" rx="76" ry="34" fill="url(#fs17_l_gloss)" pointer-events="none"/>
+    </g>
+    <path d="M 58 4 L 134 4 C 158 4 170 4 179 13 C 188 22 188 34 188 58 L 188 134 C 188 158 188 170 179 179 C 170 188 158 188 134 188 L 58 188 C 34 188 22 188 13 179 C 4 170 4 158 4 134 L 4 58 C 4 34 4 22 13 13 C 22 4 34 4 58 4 Z" fill="none" stroke="url(#fs17_l_rim)" stroke-width="2.2"/>
+    <path d="M 58 4 L 134 4 C 158 4 170 4 179 13 C 188 22 188 34 188 58 L 188 134 C 188 158 188 170 179 179 C 170 188 158 188 134 188 L 58 188 C 34 188 22 188 13 179 C 4 170 4 158 4 134 L 4 58 C 4 34 4 22 13 13 C 22 4 34 4 58 4 Z" fill="none" stroke="rgba(15,23,42,0.12)" stroke-width="1"/>
+  </g>
+
+  <g class="osf-logo-dark">
+    <g clip-path="url(#fs17_clip)">
+      <rect x="0" y="0" width="192" height="192" fill="url(#fs17_d_bg)"/>
+      <rect x="26" y="34" width="140" height="124" rx="20" fill="#101622" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>
+      <g fill="rgba(255,255,255,0.25)">
+        <rect x="34" y="42" width="10" height="6" rx="2"/>
+        <rect x="52" y="42" width="10" height="6" rx="2"/>
+        <rect x="130" y="42" width="10" height="6" rx="2"/>
+        <rect x="148" y="42" width="10" height="6" rx="2"/>
+      </g>
+      <g stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round">
+        <line x1="44" y1="84" x2="44" y2="68"/>
+        <line x1="56" y1="90" x2="56" y2="62"/>
+        <line x1="68" y1="82" x2="68" y2="70"/>
+        <line x1="80" y1="94" x2="80" y2="58"/>
+        <line x1="92" y1="86" x2="92" y2="66"/>
+        <line x1="104" y1="96" x2="104" y2="56"/>
+        <line x1="116" y1="84" x2="116" y2="68"/>
+        <line x1="128" y1="92" x2="128" y2="60"/>
+        <line x1="140" y1="82" x2="140" y2="70"/>
+        <line x1="152" y1="88" x2="152" y2="64"/>
+      </g>
+      <rect x="36" y="108" width="120" height="36" rx="10" fill="rgba(56,189,248,0.14)" stroke="rgba(56,189,248,0.45)" stroke-width="1.5"/>
+      <g stroke="#E2E8F0" stroke-opacity="0.55" stroke-width="1.6">
+        <line x1="46" y1="119" x2="146" y2="119"/>
+        <line x1="46" y1="126" x2="146" y2="126"/>
+        <line x1="46" y1="133" x2="146" y2="133"/>
+      </g>
+      <rect x="94" y="54" width="3.5" height="94" rx="1.8" fill="#FFFFFF" class="osf-brand-sweep"/>
+      <ellipse cx="96" cy="24" rx="76" ry="34" fill="url(#fs17_d_gloss)" pointer-events="none"/>
+    </g>
+    <path d="M 58 4 L 134 4 C 158 4 170 4 179 13 C 188 22 188 34 188 58 L 188 134 C 188 158 188 170 179 179 C 170 188 158 188 134 188 L 58 188 C 34 188 22 188 13 179 C 4 170 4 158 4 134 L 4 58 C 4 34 4 22 13 13 C 22 4 34 4 58 4 Z" fill="none" stroke="url(#fs17_d_rim)" stroke-width="2.2"/>
+    <path d="M 58 4 L 134 4 C 158 4 170 4 179 13 C 188 22 188 34 188 58 L 188 134 C 188 158 188 170 179 179 C 170 188 158 188 134 188 L 58 188 C 34 188 22 188 13 179 C 4 170 4 158 4 134 L 4 58 C 4 34 4 22 13 13 C 22 4 34 4 58 4 Z" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1"/>
+  </g>
+</svg>

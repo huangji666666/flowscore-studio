@@ -34,14 +34,18 @@ function harmonicOffset(n,tech=n.tech){
  return Math.round(12*Math.log2(best))-(n.harmonicType==='Natural'?n.fret:0);
 }
 async function clearStudioStaticCache(){
- if(!('caches' in window))return;
- const prefix='openscoreflow:'+new URL('./',location.href).href+':';
- await Promise.all((await caches.keys()).filter(key=>key.startsWith(prefix)).map(key=>caches.delete(key)));
+ try {
+  if(typeof window==='undefined'||!('caches' in window)||!window.caches)return;
+  const prefix='openscoreflow:'+new URL('./',location.href).href+':';
+  await Promise.all((await window.caches.keys()).filter(key=>key.startsWith(prefix)).map(key=>window.caches.delete(key)));
+ } catch (_) {}
 }
-if(/^https?:$/.test(location.protocol)&&'serviceWorker' in navigator){
- const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='./manifest.webmanifest';document.head.append(manifest);
- navigator.serviceWorker.register('./sw.js').catch(()=>{});
-}
+try {
+ if(typeof location!=='undefined'&&/^https?:$/.test(location.protocol)&&typeof navigator!=='undefined'&&'serviceWorker' in navigator&&navigator.serviceWorker){
+  const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='./manifest.webmanifest';document.head.append(manifest);
+  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ }
+} catch (_) {}
 
 function openDirectNoteEditor(hit){
  const score=getActiveScore(), m=score.measures[hit.mIdx], dialog=document.getElementById('noteEditor');
@@ -50,6 +54,7 @@ function openDirectNoteEditor(hit){
  const streams=m.voiceStreams||[];
  const groups=[m.vocalEvents,m.rhEvents,m.lhEvents,...streams,m.events].filter(Boolean);
  let source=groups.find(list=>list.includes(ev));
+ if(hit.draftSource)source=hit.draftSource;
  if(!source && n){source=groups.find(list=>list.some(e=>e.notes?.includes(n)));ev=source?.find(e=>e.notes?.includes(n));}
  if(!ev||!source) return false;
  if(streams.length && !streams.includes(source) && source===m.events){
@@ -62,18 +67,21 @@ function openDirectNoteEditor(hit){
  }
  stopPlayback();
  const form=dialog.querySelector('form'), f=form.elements;
- const tuning=getTuningMidiArray(score),key=resolveScoreJianpuKeyInfo(score);
+ const si=streams.indexOf(source),tag=si>=0?(m.voiceTags?.[si]??si):0;
+ const track=score.tracks?.find(t=>String(t.id)===String(n?.trackId??score.activeTrackId??score.tracks?.[Math.floor(tag/4)]?.id));
+ const tuning=track?.tuning?.length?track.tuning:getTuningMidiArray(score),key=resolveScoreJianpuKeyInfo(score);
  const pitched=['jianpu','jianpu_grand','staff5_only'].includes(score.notationKind)||source===m.vocalEvents;
- const cap=score.capo||0;
+ const cap=track?.capo??score.capo??0;
  const written=n?(pitched&&Number.isFinite(n.midi)?n.midi:getWrittenNoteMidiForNotation(n,score,tuning,key.useCapoMidi)):60;
  const degree=midiToJianpuDegree(written,key.tonicPc);
  dialog.querySelector('h2').textContent=`第 ${m.bar} 小节 · ${source===m.vocalEvents?'人声':({staff:'五线谱',tab:'六线谱',jianpu:'简谱',drum:'鼓谱'})[kind]}`;
  dialog.querySelectorAll('[data-kinds]').forEach(el=>el.hidden=!el.dataset.kinds.split(' ').includes(kind));
- f.string.max=tuning.length;f.string.value=n?.str||1; f.fret.value=n?.fret??0;
+ f.string.max=tuning.length;f.string.value=n?.str||hit.string||1; f.fret.value=n?.fret??0;
  f.degree.value=n?(n.jianpuNum??degree.num):0;f.octave.value=n?.octShift??degree.oct;f.accidental.value=n?.accidental??Number(degree.sharp);
  const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
  const nameOf=p=>names[p%12]+(Math.floor(p/12)-1);
- f.pitch.value=nameOf(written);
+ f.pitch.value=nameOf(n?written:hit.pitch??written);
+ if(!n && hit.pitch!=null){const d=midiToJianpuDegree(hit.pitch,key.tonicPc);f.degree.value=d.num;f.octave.value=d.oct;f.accidental.value=Number(d.sharp);}
  f.drum.querySelector('[data-imported]')?.remove();
  if(n?.drumRole && n.midi!=null && !Array.from(f.drum.options).some(o=>+o.value===n.midi)){const o=new Option(n.drumName||n.drumRole,String(n.midi));o.dataset.imported='';f.drum.add(o);}
  f.drum.value=n?.midi||38;
@@ -111,7 +119,13 @@ function openDirectNoteEditor(hit){
    delete target.jianpuNum;delete target.octShift;delete target.accidental;
    if(kind==='jianpu')Object.assign(target,{jianpuNum:+f.degree.value,octShift:+f.octave.value,accidental:+f.accidental.value});
   }
-  pushUndoSnapshot();ev.notes||=[];
+  if(hit.draftSource && rest && !n){dialog.close();return;}
+  pushUndoSnapshot();if(!ev.notes)ev.notes=[];
+  if(hit.draftSource&&!source.includes(ev)){source.push(ev);source.sort((a,b)=>a.beat-b.beat);}
+  if(!n && streams.includes(source)){
+   const si=streams.indexOf(source),tag=m.voiceTags?.[si]??si;
+   target.voiceIdx=tag;target.trackId=score.tracks?.[Math.floor(tag/4)]?.id;
+  }
   if(rest){if(n)ev.notes.splice(ev.notes.indexOf(n),1);} else if(action==='add'||!n)ev.notes.push(target);else Object.assign(n,target);
   if(n&&kind!=='jianpu'&&!rest&&action!=='add'){delete n.jianpuNum;delete n.octShift;delete n.accidental;}
   ev.isRestEvent=ev.notes.length===0; ev.tech=f.stroke.value||ev.notes.find(x=>x.tech)?.tech||'';
@@ -120,7 +134,7 @@ function openDirectNoteEditor(hit){
   if(streams.includes(source)){m.mergedEvents=fusePolyphonicVoiceStreams(streams,m.effectiveBeats||score.beatsPerBar);syncScoreActiveVoiceEvents(score);}
   if(source===m.rhEvents||source===m.lhEvents){
    const notes=[...(m.rhEvents||[]),...(m.lhEvents||[])].filter(e=>e.beat===ev.beat).flatMap(e=>e.notes||[]);
-   const timeline=m.events.find(e=>e.beat===ev.beat);if(timeline){timeline.notes=notes;timeline.isRestEvent=!notes.length;}
+   let timeline=m.events.find(e=>e.beat===ev.beat);if(!timeline){timeline={beat:ev.beat,dur:ev.dur};m.events.push(timeline);m.events.sort((a,b)=>a.beat-b.beat);} timeline.notes=notes;timeline.isRestEvent=!notes.length;
   }
   delete score._cachedPlayedTonicPc; refreshAllScoreChordsAndDiagrams(score);persistScoreToBrowserCache(score);
   if(!rest) playGuitarNotes({...ev,isRestEvent:false,notes:[target]},score);
@@ -159,14 +173,16 @@ document.getElementById('scoreTrack').onchange=e=>{
 };
 
 // Keep the same controls and listeners when changing between compact and desktop layouts.
-const compactStage=matchMedia('(max-width: 820px), (max-height: 540px)');
+const compactStage=matchMedia('(max-width: 820px), (max-height: 540px) and (max-width: 960px)');
 for(const bar of document.querySelectorAll('.osf-region-topbar')){
  const tools=bar.querySelector('.osf-pill-scroller');if(!tools)continue;
  const details=document.createElement('details'),summary=document.createElement('summary');
  const video=!!bar.closest('#videoStudioArea') || !bar.closest('#stageViewportArea');
  summary.textContent=video?'剪辑设置':'谱面设置'; details.className='stage-options'; details.append(summary);tools.before(details);
  const arrange=()=>{details.open=false;details.hidden=!compactStage.matches;if(compactStage.matches)details.append(tools);else details.after(tools);};
- arrange();compactStage.addEventListener('change',arrange);
+ arrange();
+ if (typeof compactStage.addEventListener === 'function') compactStage.addEventListener('change', arrange);
+ else if (typeof compactStage.addListener === 'function') compactStage.addListener(arrange);
  document.addEventListener('pointerdown',e=>{if(details.open&&!details.contains(e.target))details.open=false;});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&details.open){details.open=false;summary.focus();}});
  tools.addEventListener('click',e=>{if(e.target.closest('button')&&details.open)details.open=false;});

@@ -2,13 +2,26 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+  <meta name="renderer" content="webkit" />
+  <meta name="force-rendering" content="webkit" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
-  <title>OpenScoreFlow Studio v23.0.0 — 全比例响应式工作台 · 16分与鼓谱小打高精识谱 · 4K叠谱导出</title>
+  <title>流动谱面工作箱 v29.3.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
+  <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
+  <meta name="theme-color" content="#F3F4F7" />
+  <meta name="osf-build-hash" content="__OSF_BUILD_HASH__" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="流动谱面工作箱 · 开源离线动态曲谱、音画对轨与混音工作站" />
+  <meta property="og:description" content="纯浏览器端零上传离线运行：曲谱透明抠图、视频叠谱对轨、矢量鼓组落点、Pro-Q3 黑洞陷波多轨混音、无版权风险 SIL OFL 字体商用安全导出。" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link id="osfAppFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20192%20192%22%20width%3D%22192%22%20height%3D%22192%22%3E%3Cdefs%3E%3CclipPath%20id%3D%22flc%22%3E%3Cpath%20d%3D%22M%2058%204%20L%20134%204%20C%20158%204%20170%204%20179%2013%20C%20188%2022%20188%2034%20188%2058%20L%20188%20134%20C%20188%20158%20188%20170%20179%20179%20C%20170%20188%20158%20188%20134%20188%20L%2058%20188%20C%2034%20188%2022%20188%2013%20179%20C%204%20170%204%20158%204%20134%20L%204%2058%20C%204%2034%204%2022%2013%2013%20C%2022%204%2034%204%2058%204%20Z%22%2F%3E%3C%2FclipPath%3E%3ClinearGradient%20id%3D%22flb%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%25%22%20stop-color%3D%22%23FFFFFF%22%2F%3E%3Cstop%20offset%3D%22100%25%22%20stop-color%3D%22%23E7EEF8%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20clip-path%3D%22url(%23flc)%22%3E%3Crect%20width%3D%22192%22%20height%3D%22192%22%20fill%3D%22url(%23flb)%22%2F%3E%3Crect%20x%3D%2226%22%20y%3D%2234%22%20width%3D%22140%22%20height%3D%22124%22%20rx%3D%2220%22%20fill%3D%22%23F8FAFD%22%20stroke%3D%22rgba(15%2C23%2C42%2C0.14)%22%20stroke-width%3D%222%22%2F%3E%3Cg%20fill%3D%22rgba(15%2C23%2C42%2C0.22)%22%3E%3Crect%20x%3D%2234%22%20y%3D%2242%22%20width%3D%2210%22%20height%3D%226%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%2252%22%20y%3D%2242%22%20width%3D%2210%22%20height%3D%226%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%22130%22%20y%3D%2242%22%20width%3D%2210%22%20height%3D%226%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%22148%22%20y%3D%2242%22%20width%3D%2210%22%20height%3D%226%22%20rx%3D%222%22%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D%22%230071E3%22%20stroke-width%3D%223.2%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2244%22%20y1%3D%2284%22%20x2%3D%2244%22%20y2%3D%2268%22%2F%3E%3Cline%20x1%3D%2256%22%20y1%3D%2290%22%20x2%3D%2256%22%20y2%3D%2262%22%2F%3E%3Cline%20x1%3D%2268%22%20y1%3D%2282%22%20x2%3D%2268%22%20y2%3D%2270%22%2F%3E%3Cline%20x1%3D%2280%22%20y1%3D%2294%22%20x2%3D%2280%22%20y2%3D%2258%22%2F%3E%3Cline%20x1%3D%2292%22%20y1%3D%2286%22%20x2%3D%2292%22%20y2%3D%2266%22%2F%3E%3Cline%20x1%3D%22104%22%20y1%3D%2296%22%20x2%3D%22104%22%20y2%3D%2256%22%2F%3E%3Cline%20x1%3D%22116%22%20y1%3D%2284%22%20x2%3D%22116%22%20y2%3D%2268%22%2F%3E%3Cline%20x1%3D%22128%22%20y1%3D%2292%22%20x2%3D%22128%22%20y2%3D%2260%22%2F%3E%3Cline%20x1%3D%22140%22%20y1%3D%2282%22%20x2%3D%22140%22%20y2%3D%2270%22%2F%3E%3Cline%20x1%3D%22152%22%20y1%3D%2288%22%20x2%3D%22152%22%20y2%3D%2264%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%2236%22%20y%3D%22108%22%20width%3D%22120%22%20height%3D%2236%22%20rx%3D%2210%22%20fill%3D%22rgba(0%2C113%2C227%2C0.09)%22%20stroke%3D%22rgba(0%2C113%2C227%2C0.34)%22%20stroke-width%3D%221.5%22%2F%3E%3Cg%20stroke%3D%22%231E293B%22%20stroke-opacity%3D%220.56%22%20stroke-width%3D%221.6%22%3E%3Cline%20x1%3D%2246%22%20y1%3D%22119%22%20x2%3D%22146%22%20y2%3D%22119%22%2F%3E%3Cline%20x1%3D%2246%22%20y1%3D%22126%22%20x2%3D%22146%22%20y2%3D%22126%22%2F%3E%3Cline%20x1%3D%2246%22%20y1%3D%22133%22%20x2%3D%22146%22%20y2%3D%22133%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%2294%22%20y%3D%2254%22%20width%3D%223.5%22%20height%3D%2294%22%20rx%3D%221.8%22%20fill%3D%22%2314171F%22%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%22M%2058%204%20L%20134%204%20C%20158%204%20170%204%20179%2013%20C%20188%2022%20188%2034%20188%2058%20L%20188%20134%20C%20188%20158%20188%20170%20179%20179%20C%20170%20188%20158%20188%20134%20188%20L%2058%20188%20C%2034%20188%2022%20188%2013%20179%20C%204%20170%204%20158%204%20134%20L%204%2058%20C%204%2034%204%2022%2013%2013%20C%2022%204%2034%204%2058%204%20Z%22%20fill%3D%22none%22%20stroke%3D%22rgba(15%2C23%2C42%2C0.14)%22%20stroke-width%3D%221.4%22%2F%3E%3C%2Fsvg%3E" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
   <!-- OSF_LOCAL_DEPS -->
   <style>
 /* {{OSF_STYLES_CSS}} */  </style>
 </head>
 <body class="w-full h-full select-none overflow-hidden">
+  <noscript><p style="padding:24px;font-family:sans-serif;color:#14171F;background:#F3F4F7">请使用启用了 JavaScript 的现代浏览器（Chrome / Edge / Safari / Firefox）打开流动谱面工作箱。</p></noscript>
   <dialog id="noteEditor" aria-labelledby="noteEditorTitle"><form novalidate>
    <header><h2 id="noteEditorTitle">修改音符</h2><button value="cancel" aria-label="关闭">×</button></header>
    <div class="note-fields">
@@ -47,8 +60,8 @@
        </svg>
       </div>
       <div class="hidden xl:flex flex-col leading-none mr-0.5">
-       <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">OpenScoreFlow <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v23.0.0</span></span>
-       <span class="text-[9.5px] text-[#6E6E73] mt-0.5">全比例自适应 · 16分与小打精校 · 零溢出工作台</span>
+      <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">流动谱面工作箱 <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v29.3.0</span></span>
+       <span class="text-[9.5px] text-[#6E6E73] mt-0.5">动态曲谱 · 音画对轨 · 多轨混音工作站</span>
       </div>
       <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -184,10 +197,10 @@
     </div>
     <main class="osf-main">
      <section id="intakePage" class="flow-page">
-      <div class="flow-inner"><h1>导入曲谱</h1><div class="intake-grid"><div><label class="flow-label" for="rasterMode">图片与 PDF 的处理方式</label><select id="rasterMode"><option value="matte">保留原谱 · 透明底图</option><option value="notes">识别音符 · 可编辑重绘</option></select><button id="chooseSource" class="intake-drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><strong>选择曲谱文件</strong><small>或将文件拖到这里</small></button><p class="flow-help">GP、MusicXML 和 MIDI 直接读取数字谱。图片及 PDF 按所选方式处理。</p><div id="intakeExtras"></div></div><div><h2>本地谱库</h2><div id="flowLibrary"></div><div id="intakeActions"></div></div></div></div>
+      <div class="flow-inner"><h1>导入曲谱</h1><div class="intake-grid"><div><button id="chooseSource" class="intake-drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg><strong>选择曲谱文件</strong><small>或将文件拖到这里</small></button><p class="flow-help">GP、MusicXML 和 MIDI 直接读取。图片与 PDF 收录后可选择底图或识谱。</p><div id="intakeExtras"></div></div><div><h2>本地谱库</h2><div id="flowLibrary"></div><div id="intakeActions"></div></div></div></div>
      </section>
-     <section id="publishPage" class="flow-page" hidden><div class="flow-inner"><h1>导出作品</h1><p id="publishScore"></p><label class="flow-label" for="publishKind">输出内容</label><select id="publishKind"><option value="score">独立谱层</option><option value="video">视频与叠谱合成</option></select><div id="publishScoreTools"></div><div id="publishVideoTools" hidden><p class="flow-help">超采样用于缩放视频画面。快速模式适合预览，Lanczos 适合成片，线性光模式适合细线和渐变。更高分辨率需要更多内存。</p></div><details><summary>字体与授权</summary><p>内嵌 Inter、EB Garamond 拉丁字形，均采用 SIL OFL 1.1。中文使用设备字体回退。授权原文随单文件提供。</p></details></div></section>
-     <dialog id="flowSheet"><header><h2 id="sheetTitle"></h2><button id="sheetClose" aria-label="关闭">×</button></header><div id="sheetBody"></div></dialog>
+     <section id="publishPage" class="flow-page" hidden><div class="flow-inner"><h1>导出作品</h1><p id="publishScore"></p><label class="flow-label" for="publishKind">输出内容</label><select id="publishKind"><option value="score">独立谱层</option><option value="video">视频与叠谱合成</option></select><div id="publishScoreTools"></div><div id="publishVideoTools" hidden><p class="flow-help">超采样用于缩放视频画面。快速模式适合预览，Lanczos 适合成片，线性光模式适合细线和渐变。更高分辨率需要更多内存。</p></div><details><summary>字体与授权</summary><p>导出文字使用内嵌 SIL OFL 1.1 字体。请确认导入的曲谱、图片及视频具有所需的使用授权。</p></details></div></section>
+     <dialog id="flowSheet" aria-labelledby="sheetTitle"><header><h2 id="sheetTitle"></h2><button id="sheetClose" aria-label="关闭">×</button></header><div id="sheetBody"></div></dialog>
      <section id="stageViewportArea" class="osf-stage-workspace">
       <div class="osf-region-topbar z-10">
        <div class="flex items-center gap-1.5 min-w-0 shrink">
@@ -1384,7 +1397,7 @@
            <button type="button" data-acchex="#38BDF8" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#38BDF8]" title="霓虹天青"></button>
            <button type="button" data-acchex="#F59E0B" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#F59E0B]" title="琥珀流金"></button>
            <button type="button" data-acchex="#F43F5E" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#F43F5E]" title="珊瑚绯红"></button>
-           <button type="button" data-acchex="#A855F7" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#A855F7]" title="极光幻紫"></button>
+           <button type="button" data-acchex="#10B981" class="vid-acc-swatch w-5 h-5 rounded-full border border-black/15 bg-[#10B981]" title="清透翠绿"></button>
            <input id="pickerVidAccentColor" type="color" value="#0071E3" class="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0" title="自选跟拍高亮颜色" />
           </div>
          </div>
@@ -1676,7 +1689,7 @@
       <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
        <div>
         <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
-        <p class="text-[11.5px] text-[#6E6E73]">OpenScoreFlow v23.0.0 全谱种与轻量歌词OCR旗舰版 · 支持 GitHub Pages / Cloudflare Pages 在线热检</p>
+       <p class="text-[11.5px] text-[#6E6E73]">流动谱面工作箱 v29.3.0</p>
        </div>
        <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
       </div>
@@ -1684,7 +1697,7 @@
        <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
          <div>
-          <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v23.0.0</span></div>
+        <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v29.3.0</span></div>
           <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
          </div>
          <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>

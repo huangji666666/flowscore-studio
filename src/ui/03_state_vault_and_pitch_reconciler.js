@@ -46,10 +46,105 @@
     const IDB_STORE = 'cached_scores';
     const LS_FALLBACK_KEY = 'openscoreflow_cache_fallback_v7';
     const loadedPageImagesMap = new Map();
+    function normalizeScoreSchemaV2(score) {
+     if (!score || typeof score !== 'object') return score;
+     score.schemaVersion = 2;
+     if (!score.id || typeof score.id !== 'string') {
+      score.id = typeof osfRandomId === 'function' ? `score_${osfRandomId()}` : `score_${Date.now()}`;
+     }
+     if (typeof score.title !== 'string' || !score.title.trim()) score.title = '未命名曲谱';
+     const bpmNum = Number(score.bpm);
+     score.bpm = Number.isFinite(bpmNum) ? Math.min(320, Math.max(20, bpmNum)) : 96;
+     const bpb = Number(score.beatsPerBar);
+     score.beatsPerBar = Number.isFinite(bpb) && bpb > 0 ? bpb : 4;
+     const bu = Number(score.beatUnit);
+     score.beatUnit = Number.isFinite(bu) && bu > 0 ? bu : 4;
+     score.pageDataUrls = Array.isArray(score.pageDataUrls)
+      ? score.pageDataUrls.filter((u) => typeof u === 'string' && u.length > 0 && !u.startsWith('blob:'))
+      : [];
+     const rawMeasures = Array.isArray(score.measures) ? score.measures : [];
+     const cleanMeasures = rawMeasures
+      .filter((m) => m && typeof m === 'object')
+      .map((m, idx) => {
+       if (!Array.isArray(m.events)) m.events = [];
+       if (!Number.isFinite(Number(m.bar))) m.bar = idx + 1;
+       if (!Number.isFinite(Number(m.row))) m.row = Math.floor(idx / 4);
+       return m;
+      });
+     if (cleanMeasures.length === 0) {
+      cleanMeasures.push({
+       bar: 1,
+       row: 0,
+       effectiveBeats: score.beatsPerBar,
+       chord: '',
+       events: [{ beat: 0, dur: score.beatsPerBar, isRestEvent: true, notes: [] }]
+      });
+     }
+     score.measures = cleanMeasures;
+     if (score.designSettings !== undefined && score.designSettings !== null) {
+      if (typeof score.designSettings !== 'object' || Array.isArray(score.designSettings)) {
+       delete score.designSettings;
+      } else {
+       for (const objKey of ['vidOvBox', 'overlayShowFlags', 'cropMargins', 'rowPadOffsets']) {
+        const v = score.designSettings[objKey];
+        if (v !== undefined && (!v || typeof v !== 'object' || Array.isArray(v))) {
+         delete score.designSettings[objKey];
+        }
+       }
+      }
+     }
+     if (typeof ensureScoreMatteConfig === 'function') ensureScoreMatteConfig(score);
+     if (typeof ensureScoreAudioSync === 'function') ensureScoreAudioSync(score);
+     if (typeof ensureScoreMotionConfig === 'function') ensureScoreMotionConfig(score);
+     if (typeof ensureScoreMetronomeVisual === 'function') ensureScoreMetronomeVisual(score);
+     if (!Array.isArray(score.chordCrops)) score.chordCrops = [];
+     if (!score.chordCropMode) score.chordCropMode = score.chordCrops.length ? 'pinned_header' : 'off';
+     if (!Number.isFinite(Number(score.chordCropHeightPct))) score.chordCropHeightPct = 24;
+     if (typeof score.chordCropStripHide !== 'boolean') score.chordCropStripHide = true;
+     if (!score.confirmMeta || typeof score.confirmMeta !== 'object') {
+      score.confirmMeta = { bpmSource: score.matteOnly ? 'default' : 'symbolic', scoreType: 'auto', confirmed: false };
+     }
+     if (!score.layoutConfig || typeof score.layoutConfig !== 'object') {
+      score.layoutConfig = {
+       modules: {
+        scoreOverlay: { visible: true, locked: false },
+        standingCard: { visible: true, locked: false },
+        fretboard: { visible: false, locked: false },
+        chordHud: { visible: true, locked: false },
+        titleCaption: { visible: true, locked: false }
+       },
+       safeZone: 'none',
+       activePreset: ''
+      };
+     } else {
+      if (!score.layoutConfig.modules || typeof score.layoutConfig.modules !== 'object') {
+       score.layoutConfig.modules = {};
+      }
+      for (const mk of ['scoreOverlay', 'standingCard', 'fretboard', 'chordHud', 'titleCaption']) {
+       if (!score.layoutConfig.modules[mk] || typeof score.layoutConfig.modules[mk] !== 'object') {
+        score.layoutConfig.modules[mk] = { visible: mk !== 'fretboard', locked: false };
+       }
+      }
+     }
+     return score;
+    }
     function openCacheIdb() {
      return new Promise((resolve) => {
+      let settled = false;
+      const finish = (db) => {
+       if (settled) {
+        if (db && typeof db.close === 'function') {
+         try { db.close(); } catch (_) {}
+        }
+        return;
+       }
+       settled = true;
+       clearTimeout(timer);
+       resolve(db);
+      };
+      const timer = setTimeout(() => finish(null), 2500);
       try {
-       if (!('indexedDB' in window)) return resolve(null);
+       if (!('indexedDB' in window) || !window.indexedDB) return finish(null);
        const req = window.indexedDB.open(IDB_NAME, 1);
        req.onupgradeneeded = (e) => {
         const db = e.target.result;
@@ -57,10 +152,11 @@
          db.createObjectStore(IDB_STORE, { keyPath: 'id' });
         }
        };
-       req.onsuccess = (e) => resolve(e.target.result);
-       req.onerror = () => resolve(null);
+       req.onsuccess = (e) => finish(e.target.result);
+       req.onerror = () => finish(null);
+       req.onblocked = () => finish(null);
       } catch (_) {
-       resolve(null);
+       finish(null);
       }
      });
     }
@@ -73,24 +169,35 @@
         const req = tx.objectStore(IDB_STORE).getAll();
         req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => resolve([]);
+        tx.onabort = () => resolve([]);
        });
-       db.close();
-       return items.filter(item=>Array.isArray(item.measures)).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+       return items
+        .filter((item) => item && typeof item === 'object' && Array.isArray(item.measures))
+        .map(normalizeScoreSchemaV2)
+        .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
       } catch (_) {}
+      finally {
+       try { db.close(); } catch (_) {}
+      }
      }
      try {
       const raw = localStorage.getItem(LS_FALLBACK_KEY);
-      return raw ? JSON.parse(raw) : [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+       ? parsed.filter((item) => item && typeof item === 'object' && Array.isArray(item.measures)).map(normalizeScoreSchemaV2)
+       : [];
      } catch (_) {
       return [];
      }
     }
     async function persistScoreToBrowserCache(score) {
      if (!score || score.isPublicDemo) return;
+     normalizeScoreSchemaV2(score);
      score.savedAt = score.savedAt || Date.now();
      const serializable = {
       ...Object.fromEntries(Object.entries(score).filter(([key])=>!key.startsWith('_'))),
       id: score.id,
+      schemaVersion: 2,
       badge: score.badge,
       title: score.title,
       subtitle: score.subtitle,
@@ -107,6 +214,9 @@
       pageDataUrls: score.pageDataUrls || [],
       debugPages: score.debugPages || [],
       chordDiagrams: score.chordDiagrams || [],
+      matteConfig: score.matteConfig || null,
+      audioSync: score.audioSync || null,
+      layoutConfig: score.layoutConfig || null,
       measures: score.measures,
       savedAt: score.savedAt
      };
@@ -120,9 +230,11 @@
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
        });
-       db.close();
        if(saved) return;
       } catch (_) {}
+      finally {
+       try { db.close(); } catch (_) {}
+      }
      }
      try {
       const list = state.cachedVault.map(s => s.id===score.id ? serializable : s);
@@ -130,6 +242,10 @@
      } catch (_) {showToast('本地存储空间不足，本次修改仅在当前页面保留');}
     }
     async function deleteScoreFromBrowserCache(scoreId) {
+     if (typeof invalidateMatteCache === 'function') invalidateMatteCache(scoreId);
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.deleteBlob === 'function') {
+      BgmRuntime.deleteBlob(scoreId).catch(() => {});
+     }
      const db = await openCacheIdb();
      if (db) {
       try {
@@ -138,13 +254,50 @@
         tx.objectStore(IDB_STORE).delete(scoreId);
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
        });
-       db.close();
       } catch (_) {}
+      finally {
+       try { db.close(); } catch (_) {}
+      }
      }
      try {
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state.cachedVault.filter(s => s.id !== scoreId)));
      } catch (_) {}
+    }
+    async function clearAllBrowserCacheVault() {
+     const ids = (state.cachedVault || []).map((s) => s.id);
+     for (const sid of ids) {
+      if (typeof invalidateMatteCache === 'function') invalidateMatteCache(sid);
+      if (typeof loadedPageImagesMap !== 'undefined') loadedPageImagesMap.delete(sid);
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.deleteBlob === 'function') {
+       BgmRuntime.deleteBlob(sid).catch(() => {});
+      }
+     }
+     state.cachedVault = [];
+     const db = await openCacheIdb();
+     if (db) {
+      try {
+       await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+       });
+      } catch (_) {}
+      finally {
+       try { db.close(); } catch (_) {}
+      }
+     }
+     try { localStorage.removeItem(LS_FALLBACK_KEY); } catch (_) {}
+     const countLbl = document.getElementById('cachedCountLabel');
+     if (countLbl) countLbl.textContent = '0';
+     await selectScoreById('public_domain_romance');
+     renderVaultBar();
+     if (typeof window !== 'undefined' && window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') {
+      window.WorkbenchShell.refresh();
+     }
     }
     async function hydrateScoreImages(score) {
      if (!score || !score.pageDataUrls || !score.pageDataUrls.length) return [];
@@ -184,6 +337,9 @@
      audioEnabled: true,
      metronomeEnabled: true,
      metroTone: 'wood',
+     metroVolume: 0.85,
+     stageViewportZoom: 1.0,
+     vidViewportZoom: 1.0,
      countInEnabled: false,
      speed: 1.0,
      currentTimeSec: 0,
@@ -192,7 +348,7 @@
      lastMetroBeat: -999,
      triggeredKeys: new Set(),
      tapStamps: [],
-     showFretboard: true,
+     showFretboard: false,
      showAnnotations: true,
      showChordDiagrams: true,
      edSelectedStr: 1,
@@ -266,7 +422,17 @@
       scoreOpacity: 1.0,
       inkColor: '#1D1D1F',
       accentColor: '#0071E3',
-      customInkActive: false
+      customInkActive: false,
+      vidAdjust: {
+       brightness: 100,
+       contrast: 100,
+       saturate: 100,
+       cropTop: 0,
+       cropBottom: 0,
+       cropLeft: 0,
+       cropRight: 0,
+       fitMode: 'contain'
+      }
      },
      overlayShowFlags: {
       songTitle: false,
@@ -303,7 +469,13 @@
      vidCancelExport: false
     };
     function getActiveScore() {
-     return state.cachedVault.find(s => s.id === state.activeScoreId) || PUBLIC_DOMAIN_DEMO_SCORE;
+     const hit = state.cachedVault.find(s => s.id === state.activeScoreId);
+     if (hit) return hit;
+     if (typeof BUILTIN_DEMO_PACK !== 'undefined' && Array.isArray(BUILTIN_DEMO_PACK)) {
+      const demoHit = BUILTIN_DEMO_PACK.find(d => d.id === state.activeScoreId);
+      if (demoHit) return demoHit;
+     }
+     return PUBLIC_DOMAIN_DEMO_SCORE;
     }
     function getTuningMidiArray(score) {
      if (score && Array.isArray(score.customTuningMidi) && score.customTuningMidi.length >= 4) {
@@ -359,12 +531,11 @@
     async function initBrowserCacheVault() {
      const cached = await readAllCachedScores();
      state.cachedVault = cached;
-     document.getElementById('cachedCountLabel').textContent = String(cached.length);
-     if (cached.length > 0) {
-      await selectScoreById(cached[0].id);
-     } else {
-      await selectScoreById('public_domain_romance');
-     }
+     const countLbl = document.getElementById('cachedCountLabel');
+     if (countLbl) countLbl.textContent = String(cached.length);
+     // Always boot cleanly into the public-domain demo so user-imported local cache files
+     // never masquerade as built-in songs; local cache remains accessible in the separated drawer/strip.
+     await selectScoreById('public_domain_romance');
      renderVaultBar();
     }
     function renderVaultBar() {
@@ -422,6 +593,7 @@
      strip.appendChild(demoBtn);
     }
     function refreshPipelineAndCrossStaffUI(score) {
+     if (!score) return;
      const banner = document.getElementById('crossStaffAlertBanner');
      const alertTxt = document.getElementById('crossStaffAlertText');
      const btnInf = document.getElementById('btnApplyInferredTuning');
@@ -429,11 +601,13 @@
      const s2 = document.getElementById('pipelineStep2Label');
      const s3 = document.getElementById('pipelineStep3Label');
      const s4 = document.getElementById('pipelineStep4Label');
+     if (!banner || !alertTxt || !btnInf || !s1 || !s2 || !s3 || !s4) return;
      const tPreset = TUNING_PRESETS[score.tuningKey] || TUNING_PRESETS.standard;
-     const totalEvs = score.measures.reduce((s, m) => s + m.events.length, 0);
-     const rowsCnt = new Set(score.measures.map(m => m.row || 0)).size;
+     const measures = Array.isArray(score.measures) ? score.measures : [];
+     const totalEvs = measures.reduce((s, m) => s + (Array.isArray(m?.events) ? m.events.length : 0), 0);
+     const rowsCnt = new Set(measures.map(m => m?.row || 0)).size;
      s1.textContent = `1. 信息区：♩=${score.bpm} BPM · ${score.beatsPerBar}/${score.beatUnit}拍 · ${tPreset.name}${score.capo ? ` · Capo ${score.capo}` : ''}`;
-     s2.textContent = `2. 谱面区：${score.staffKindLabel || '连谱'} · ${rowsCnt} 个连谱行 · 共 ${score.measures.length} 小节`;
+     s2.textContent = `2. 谱面区：${score.staffKindLabel || '连谱'} · ${rowsCnt} 个连谱行 · 共 ${measures.length} 小节`;
      s3.textContent = `3. 双引擎：已同步提取 ${totalEvs} 列五线音高与六线弦品事件`;
      const cc = score.crossCheck || verifyAndInferTuningCrossStaff(score.measures, score.tuningKey, score.capo);
      score.crossCheck = cc;
@@ -467,10 +641,11 @@
      stopPlayback();
      state.activeScoreId = id;
      const s = getActiveScore();
+     normalizeScoreSchemaV2(s);
      state.currentTimeSec = 0;
      if(s.displayMode)state.staffMode=s.displayMode;
      const backing=document.getElementById('gpBackingAudio');
-     if(s.backing)backing.src=s.backing.data;else backing.removeAttribute('src');
+     if(s.backing&&s.backing.data)backing.src=s.backing.data;else backing.removeAttribute('src');
      document.getElementById('gpBackingControl').hidden=!s.backing;
      document.getElementById('gpBackingEnabled').checked=!!s.backing&&!s.backing.muted;
      state.triggeredKeys.clear();
@@ -478,6 +653,14 @@
      state.origSmoothedCamY = null;
      refreshAllScoreChordsAndDiagrams(s);
      await hydrateScoreImages(s);
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.hydrateScoreBgm === 'function') {
+      BgmRuntime.hydrateScoreBgm(s).then(() => {
+       if (getActiveScore().id === s.id) {
+        if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+        if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
+       }
+      }).catch(() => {});
+     }
      const hasOrigImg = Boolean(s.pageDataUrls && s.pageDataUrls.length > 0);
      state.showCompareSplit = hasOrigImg;
      document.getElementById('liveOriginalCompareBar').classList.toggle('hidden', !state.showCompareSplit);
@@ -502,6 +685,9 @@
       syncVideoStudioDurationToActiveScore(true);
      }
      if(typeof refreshProjectWorkspace==='function') refreshProjectWorkspace(true);
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+     if (window.WindowController && typeof window.WindowController.syncFromScore === 'function') window.WindowController.syncFromScore(s);
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
      setTimeout(resizeStage, 20);
     }
     async function saveActiveScoreExplicitly() {

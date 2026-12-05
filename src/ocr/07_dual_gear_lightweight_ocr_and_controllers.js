@@ -1,6 +1,6 @@
     // V12 MODULE 1: DUAL-GEAR <5MB COMMERCIAL-SAFE PRINTED CHINESE OCR ENGINE
     const COMMON_LYRIC_AND_SCORE_CHARS =
-     '的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原唱制谱编配前奏间奏尾声副歌主歌轻简版初级弹唱指吉尤克里架鼓认识基节奏型入门爱雨花海时间煮恋人小幸运蒲公英约定周杰伦杨丞琳风社听革命飞鸟蝉晴夜空星光梦泪笑痛哭走停忽遇滴淅沥青草远课钟声响却没有音认真呼唤姓名春跌撞旅行离别才觉刻骨铭心什发现及感谢窗静止所开遥清晰天闷很喜欢站那当拿起放弃由温柔拥抱孤单寂寞回忆思念诺言永远遗憾青春岁月世界微风阳光彩虹大海山川河流故乡远方自由飞翔翅膀希望未来昨天明天今天夜晚清晨黄昏落叶雪花秋冬季节温暖寒冷炽热眼泪微笑呼吸心跳影子脚印路口街角车站旅途终点起点故事结局旋律吉他琴弦和弦分解扫拍泛滑击勾推揉变调夹选品标准慢快渐弱强反复跳跃结束ABCDFGEmaj7912345680';
+     '的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经十三之进着等部度家电力里如水化高自二理起小物现实加量都两体制机当使点从业本去把性好应开它合还因由其些然前外天政四日那社义事平形相全表间样与关各重新线内数正心反你明看原唱制谱编配前奏间奏尾声副歌主歌轻简版初级弹唱指吉尤克里架鼓认识基节奏型入门旋律和声节拍速度调号拍号小节反复终止高音低音中音清音分解扫弦拍弦泛音滑音击弦勾弦推弦揉弦变调夹选品标准慢快渐弱渐强反复跳跃结束钢琴贝斯长笛小提琴大提琴合奏独奏练习曲前奏曲夜曲圆舞曲进行曲奏鸣曲风声雨声星光清晨黄昏四季山川河流大海微风阳光希望自由梦想故事旅程ABCDFGEmajmin7912345680';
     let _sysFontGlyphBank = null;
     function getSystemFontGlyphBank() {
      if (_sysFontGlyphBank) return _sysFontGlyphBank;
@@ -11,8 +11,8 @@
      const ctx = cnv.getContext('2d', { willReadFrequently: true });
      const uniq = Array.from(new Set(COMMON_LYRIC_AND_SCORE_CHARS.split('')));
      const fonts = [
-      '600 19px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif',
-      '600 19px "Songti SC", "STSong", "SimSun", "Noto Serif SC", serif'
+      '600 19px "OpenScoreFlow CJK", "Inter"',
+      '500 19px "EB Garamond", "OpenScoreFlow CJK"'
      ];
      for (const ch of uniq) {
       if (!ch.trim()) continue;
@@ -190,7 +190,7 @@
      return recognizedChars;
     }
     let _pendingMultiImageItems = [];
-    async function decodeImageFileToDualCanvases(file) {
+    async function decodeImageFileToDualCanvases(file, pageIdx = 0, startBar = 1, startRow = 0, inheritedMeter = null, layoutOnly = false) {
      let rawDataUrl = await readFileAsDataURL(file);
      let img = null;
      try {
@@ -224,7 +224,7 @@
      const hdCnv = document.createElement('canvas');
      hdCnv.width = Math.max(200, Math.round(origW * hdKeepScale));
      hdCnv.height = Math.max(150, Math.round(origH * hdKeepScale));
-     const hdCtx = hdCnv.getContext('2d');
+     const hdCtx = hdCnv.getContext('2d', {willReadFrequently:true});
      hdCtx.fillStyle = '#FFFFFF';
      hdCtx.fillRect(0, 0, hdCnv.width, hdCnv.height);
      hdCtx.drawImage(img, 0, 0, hdCnv.width, hdCnv.height);
@@ -233,17 +233,25 @@
      const omrCnv = document.createElement('canvas');
      omrCnv.width = Math.max(200, Math.round(origW * omrKeepScale));
      omrCnv.height = Math.max(150, Math.round(origH * omrKeepScale));
-     const c2d = omrCnv.getContext('2d');
+     const c2d = omrCnv.getContext('2d', {willReadFrequently:true});
      c2d.fillStyle = '#FFFFFF';
      c2d.fillRect(0, 0, omrCnv.width, omrCnv.height);
      c2d.drawImage(img, 0, 0, omrCnv.width, omrCnv.height);
-     omrCnv.drumRows=findDrumBarRows(hdCnv);
+     omrCnv.drumSource=hdCnv;
      omrCnv.detailImage=img;
-     const omrScan = runUniversalJsOmrOnCanvas(omrCnv, 0, 1, 0);
+     let omrScan;
+     try {
+      omrScan = layoutOnly ? {measures:locateMatteBars(omrCnv, pageIdx)}
+       : runUniversalJsOmrOnCanvas(omrCnv, pageIdx, startBar, startRow, inheritedMeter);
+     }
+     finally {
+      omrCnv.width = omrCnv.height = hdCnv.width = hdCnv.height = 0;
+      img.removeAttribute('src');
+     }
      return {
       name: (file.name || '曲谱页').replace(/\.[^.]+$/, ''),
       hdDataUrl,
-      omrCnv,
+      file,
       omrScan,
       detectedStartBar: (omrScan.header && omrScan.header.detectedStartBar) || 1,
       groupSlot: 1
@@ -258,9 +266,8 @@
      let detectedBeatsPerBar = 4, detectedBeatUnit = 4, detectedKeySharps = 0;
      let nextBar = 1, nextRow = 0;
      for (let pIdx = 0; pIdx < pagesArr.length; pIdx++) {
-      const res = pIdx === 0 && nextBar === 1 && nextRow === 0
-       ? pagesArr[pIdx].omrScan
-       : runUniversalJsOmrOnCanvas(pagesArr[pIdx].omrCnv, pIdx, nextBar, nextRow);
+      const inherited = pIdx ? {beatsPerBar:detectedBeatsPerBar,beatUnit:detectedBeatUnit,keySharps:detectedKeySharps} : null;
+      const res = (await decodeImageFileToDualCanvases(pagesArr[pIdx].file, pIdx, nextBar, nextRow, inherited)).omrScan;
       if (!firstHeader) {
        firstHeader = res.header;
        detectedNotationKind = res.notationKind || 'coupled_5_6';
@@ -336,7 +343,7 @@
      for (let i = 0; i < imageFiles.length; i++) {
       setLiveImportBanner(true, 30 + Math.round(((i + 1) / imageFiles.length) * 55), `正在预解析第 ${i + 1}/${imageFiles.length} 张曲谱 (${imageFiles[i].name})...`);
       await nextPaint();
-      const decoded = await decodeImageFileToDualCanvases(imageFiles[i]);
+      const decoded = await decodeImageFileToDualCanvases(imageFiles[i], 0, 1, 0, null, true);
       decoded.origOrder = i;
       items.push(decoded);
      }
@@ -350,7 +357,7 @@
        for (const it of items) {
         const pIdx = cur.pageDataUrls.length;
         cur.pageDataUrls.push(it.hdDataUrl);
-        const res = runUniversalJsOmrOnCanvas(it.omrCnv, pIdx, nextBar, nextRow);
+        const res = (await decodeImageFileToDualCanvases(it.file, pIdx, nextBar, nextRow, cur)).omrScan;
         cur.debugPages = cur.debugPages || [];
         cur.debugPages.push(res.debugOverlays);
         if (cur.measures.length) cur.measures[cur.measures.length - 1].isFinalBar = false;
@@ -379,7 +386,7 @@
         <img src="${it.hdDataUrl}" alt="" class="w-11 h-14 object-cover rounded-lg border border-black/10 shrink-0" />
         <div class="min-w-0">
          <div class="text-[12px] font-semibold text-[#1D1D1F] truncate">${it.name}</div>
-         <div class="text-[10.5px] text-[#6E6E73] truncate">${it.omrScan.staffKindLabel} · 识别 ${it.omrScan.measures.length} 小节</div>
+         <div class="text-[10.5px] text-[#6E6E73] truncate">预检约 ${it.omrScan.measures.length} 小节</div>
         </div>
        </div>
        <div class="flex items-center gap-2 shrink-0 text-[11px]">
@@ -930,7 +937,12 @@
     });
     document.getElementById('btnMetronomeToggle').addEventListener('click', () => {
      state.metronomeEnabled = !state.metronomeEnabled;
+     if (typeof ensureScoreAudioSync === 'function') {
+      ensureScoreAudioSync(getActiveScore()).mix.metroMuted = !state.metronomeEnabled;
+     }
      syncAllMetronomeUI();
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
      if (state.metronomeEnabled) playMetronomeWoodblockClick(true);
      showToast(state.metronomeEnabled ? `已开启节拍器滴答声 (${getActiveScore().bpm} BPM)` : '已关闭节拍器滴答声');
     });
@@ -968,7 +980,12 @@
      refreshBatchAnomalySummary();
      syncStandingAndFxUI();
      detectSmartHardwareProfile();
-     await initBrowserCacheVault();
+     try {
+      await initBrowserCacheVault();
+     } catch (err) {
+      console.warn('Cache vault init fallback:', err);
+      try { await selectScoreById('public_domain_romance'); } catch (_) {}
+     }
      refreshAllScoreChordsAndDiagrams(getActiveScore());
      syncFretboardButtonsUI();
      renderManualEditorPanel();
@@ -1118,9 +1135,13 @@
       const dodge1 = computeSmartDodgeForPair(cOuter, cFrameEl, activeStageOverlay);
       const px1 = Math.round(dodge1.dx + (state.stageFreePan ? state.stageFreePan.x : 0));
       const py1 = Math.round(dodge1.dy + (state.stageFreePan ? state.stageFreePan.y : 0));
-      cFrameEl.style.transform = (px1 || py1) ? `translate3d(${px1}px, ${py1}px, 0)` : '';
+      const z1 = Math.max(0.5, Math.min(3.2, Number(state.stageViewportZoom) || 1.0));
+      const t1 = [];
+      if (px1 || py1) t1.push(`translate3d(${px1}px, ${py1}px, 0)`);
+      if (Math.abs(z1 - 1) > 0.005) t1.push(`scale(${z1.toFixed(3)})`);
+      cFrameEl.style.transform = t1.join(' ');
       const rst1 = document.getElementById('btnResetStageWinPan');
-      if (rst1) rst1.classList.toggle('hidden', Math.hypot(state.stageFreePan.x, state.stageFreePan.y) < 3);
+      if (rst1) rst1.classList.toggle('hidden', Math.hypot(state.stageFreePan.x, state.stageFreePan.y) < 3 && Math.abs(z1 - 1) < 0.01);
      }
      const vOuter = document.getElementById('vidPreviewOuter');
      const vFrameEl = document.getElementById('vidStageFrame');
@@ -1129,11 +1150,16 @@
       const dodge2 = computeSmartDodgeForPair(vOuter, vFrameEl, vidDrw);
       const px2 = Math.round(dodge2.dx + (state.vidWindowPan ? state.vidWindowPan.x : 0));
       const py2 = Math.round(dodge2.dy + (state.vidWindowPan ? state.vidWindowPan.y : 0));
-      vFrameEl.style.transform = (px2 || py2) ? `translate3d(${px2}px, ${py2}px, 0)` : '';
+      const z2 = Math.max(0.45, Math.min(2.6, Number(state.vidViewportZoom) || 1.0));
+      const t2 = [];
+      if (px2 || py2) t2.push(`translate3d(${px2}px, ${py2}px, 0)`);
+      if (Math.abs(z2 - 1) > 0.005) t2.push(`scale(${z2.toFixed(3)})`);
+      vFrameEl.style.transform = t2.join(' ');
       const rst2 = document.getElementById('btnResetVidWinPan');
-      if (rst2) rst2.classList.toggle('hidden', Math.hypot(state.vidWindowPan.x, state.vidWindowPan.y) < 3);
+      if (rst2) rst2.classList.toggle('hidden', Math.hypot(state.vidWindowPan.x, state.vidWindowPan.y) < 3 && Math.abs(z2 - 1) < 0.01);
      }
     }
+    if (typeof window !== 'undefined') window.applySmartStageAndVideoTransform = applySmartStageAndVideoTransform;
     document.querySelectorAll('.btn-toggle-drawer-min').forEach((b) => {
      b.addEventListener('click', () => requestAnimationFrame(applySmartStageAndVideoTransform));
     });
@@ -1191,7 +1217,10 @@
        e.stopPropagation();
        panStateObj.x = 0;
        panStateObj.y = 0;
+       if (resetBtnId === 'btnResetStageWinPan') state.stageViewportZoom = 1.0;
+       if (resetBtnId === 'btnResetVidWinPan') state.vidViewportZoom = 1.0;
        applySmartStageAndVideoTransform();
+       window.WorkbenchShell?.syncZoomControls?.();
       });
      }
     }

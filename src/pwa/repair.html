@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+  <meta name="renderer" content="webkit" />
+  <meta name="force-rendering" content="webkit" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>流动谱面工作箱 · 应用缓存修复页</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+  <style>
+    :root {
+      --bg: #F3F4F6;
+      --card: #FFFFFF;
+      --ink: #14171F;
+      --muted: #525866;
+      --border: rgba(15, 23, 42, 0.12);
+      --accent: #0071E3;
+      --brand: #181B22;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    main {
+      width: 100%;
+      max-width: 460px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.15);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    h1 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
+    .brand-head { display: flex; align-items: center; gap: 12px; }
+    .brand-head img { width: 42px; height: 42px; flex-shrink: 0; filter: drop-shadow(0 6px 14px rgba(10, 14, 23, 0.22)); }
+    p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
+    .box {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #F7F8FA;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      font-size: 12.5px;
+      color: var(--ink);
+      line-height: 1.55;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    button, a {
+      flex: 1 1 160px;
+      min-height: 44px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      cursor: pointer;
+      padding: 0 14px;
+    }
+    .primary {
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    .secondary {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+    }
+    output {
+      font-size: 12.5px;
+      color: var(--accent);
+      min-height: 1.4em;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand-head">
+      <img src="./icon.svg" alt="流动谱面工作箱图标" />
+      <h1>流动谱面工作箱 · 缓存修复</h1>
+    </div>
+    <p>当离线缓存版本卡住或页面无法拉取最新更新时，可在此单独清除本应用的程序缓存与 Service Worker，无需清空整个浏览器数据。</p>
+    <div class="box">
+      <strong>安全保证</strong><br />
+      本操作仅删除本应用的离线外壳缓存，不会触碰您在浏览器 IndexedDB 中保存的本地曲谱库与 BGM 音频文件。
+    </div>
+    <div class="actions">
+      <button type="button" class="primary" id="btnClean">清除应用缓存并重启</button>
+      <a class="secondary" href="./">直接返回工作箱</a>
+    </div>
+    <output id="status" role="status" aria-live="polite"></output>
+  </main>
+  <script>
+    const status = document.getElementById('status');
+    document.getElementById('btnClean').addEventListener('click', async () => {
+      status.textContent = '正在清理应用缓存与 Service Worker…';
+      let removedCaches = 0;
+      let removedSw = 0;
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          for (const key of keys) {
+            if (key.startsWith('openscoreflow:') || key.startsWith('flowscore:')) {
+              await caches.delete(key);
+              removedCaches++;
+            }
+          }
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          for (const reg of regs) {
+            await reg.unregister();
+            removedSw++;
+          }
+        }
+        status.textContent = `清理完成（移除 ${removedCaches} 组缓存、${removedSw} 个离线线程），正在重新打开工作箱…`;
+        setTimeout(() => {
+          location.replace('./?repaired=' + Date.now());
+        }, 700);
+      } catch (err) {
+        status.textContent = '清理异常：' + (err && err.message ? err.message : String(err));
+      }
+    });
+  </script>
+</body>
+</html>

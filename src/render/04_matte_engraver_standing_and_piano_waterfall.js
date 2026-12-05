@@ -1,17 +1,61 @@
-    // PATH 2 ENGINE: ULTRA-HD PDF/JPG ADAPTIVE TRANSPARENT MATTE EXTRACTOR
+    // PATH 2 ENGINE: v25.0 ADAPTIVE ALPHA MATTE & WATERMARK CLEANROOM EXTRACTOR
     const transparentMatteCache = new Map();
+    function invalidateMatteCache(scoreId) {
+     for (const [key, cnv] of transparentMatteCache.entries()) {
+      if (!scoreId || key.startsWith(`${scoreId}_`)) {
+       if (cnv) { delete cnv._osfStaticSvgImage; cnv.width = 0; cnv.height = 0; }
+       transparentMatteCache.delete(key);
+      }
+     }
+    }
     function getOrBuildTransparentScoreMatte(scoreId, pageIdx, srcImg, inkColorMode, cleanStrength) {
-     const strength = Math.round(cleanStrength || 42);
-     const eraseStamps = state.eraseColorStamps !== false ? 1 : 0;
-     const cm = state.cropMargins || { top: 0, bottom: 0, left: 0, right: 0 };
      const scoreObj = getActiveScore();
+     const pageCfg = typeof getEffectivePageMatte === 'function'
+      ? getEffectivePageMatte(scoreObj, pageIdx)
+      : null;
+     const cm = state.cropMargins || { top: 0, bottom: 0, left: 0, right: 0 };
      const autoTopN = (scoreObj && scoreObj.zones && scoreObj.zones.headerTopNorm) ? scoreObj.zones.headerTopNorm : 0;
      const autoBotN = (scoreObj && scoreObj.zones && scoreObj.zones.scoreBotNorm) ? Math.min(0.995, scoreObj.zones.scoreBotNorm + 0.085) : 1;
-     const cacheKey = `${scoreId}_p${pageIdx}_${inkColorMode}_s${strength}_e${eraseStamps}_c${cm.top}_${cm.bottom}_${cm.left}_${cm.right}`;
+     const effTop = Math.max(autoTopN > 0.04 ? (autoTopN - 0.008) * 100 : 0, Number(pageCfg?.top ?? cm.top ?? 0));
+     const effBot = Math.max(autoBotN < 0.94 ? (1 - autoBotN) * 100 : 0, Number(pageCfg?.bottom ?? cm.bottom ?? 0));
+     const effLeft = Number(pageCfg?.left ?? cm.left ?? 0);
+     const effRight = Number(pageCfg?.right ?? cm.right ?? 0);
+     const isHexInk = typeof inkColorMode === 'string' && /^#[0-9a-fA-F]{6}$/.test(inkColorMode);
+     const effectiveInkMode = isHexInk
+      ? 'custom'
+      : (inkColorMode === 'white' ? 'white' : (pageCfg?.inkMode || 'dark'));
+     const effectiveInkColor = isHexInk ? inkColorMode : (pageCfg?.inkColor || '#14171f');
+     const settings = {
+      cleanStrength: Number(pageCfg?.cleanStrength ?? cleanStrength ?? 38),
+      watermarkCut: Number(pageCfg?.watermarkCut ?? 22),
+      removeColorStamps: pageCfg ? pageCfg.removeColorStamps !== false : (state.eraseColorStamps !== false),
+      stampSensitivity: Number(pageCfg?.stampSensitivity ?? 24),
+      strokeBoost: Number(pageCfg?.strokeBoost ?? 0),
+      cleanEdges: pageCfg ? pageCfg.cleanEdges !== false : true,
+      enhanceMode: pageCfg?.enhanceMode || 'adaptive',
+      unsharpAmount: Number(pageCfg?.unsharpAmount ?? 0),
+      shadowLift: Number(pageCfg?.shadowLift ?? 0),
+      morphBoost: Number(pageCfg?.morphBoost ?? 0),
+      removeColors: pageCfg?.removeColors || [],
+      top: effTop,
+      bottom: effBot,
+      left: effLeft,
+      right: effRight,
+      eraseRects: pageCfg?.eraseRects || [],
+      eraseStrokes: pageCfg?.eraseStrokes || [],
+      restoreStrokes: pageCfg?.restoreStrokes || [],
+      inkMode: effectiveInkMode,
+      inkColor: effectiveInkColor,
+      haloWidth: Number(pageCfg?.haloWidth ?? 0),
+      haloColor: pageCfg?.haloColor || (effectiveInkMode === 'white' ? '#0c1018' : '#ffffff'),
+      haloOpacity: Number(pageCfg?.haloOpacity ?? 0.78)
+     };
+     const revision = pageCfg?._rev || 0;
+     const cacheKey = `${scoreId}_p${pageIdx}_${effectiveInkMode}_${effectiveInkColor}_em${settings.enhanceMode}_us${Math.round(settings.unsharpAmount)}_sl${Math.round(settings.shadowLift)}_mb${settings.morphBoost}_s${Math.round(settings.cleanStrength)}_w${Math.round(settings.watermarkCut)}_h${settings.haloWidth}_${settings.haloColor}_${Math.round(settings.haloOpacity * 100)}_r${revision}_c${Math.round(effTop)}_${Math.round(effBot)}_${Math.round(effLeft)}_${Math.round(effRight)}`;
      if (transparentMatteCache.has(cacheKey)) {
       return transparentMatteCache.get(cacheKey);
      }
-     if (transparentMatteCache.size >= 6) {
+     if (transparentMatteCache.size >= 8) {
       const oldestKey = transparentMatteCache.keys().next().value;
       const oldCnv = transparentMatteCache.get(oldestKey);
       if (oldCnv) { oldCnv.width = 0; oldCnv.height = 0; }
@@ -25,79 +69,10 @@
      const ctx = outCnv.getContext('2d', { willReadFrequently: true });
      ctx.drawImage(srcImg, 0, 0, w, h);
      const imgData = ctx.getImageData(0, 0, w, h);
-     const d = imgData.data;
-     const totalPx = w * h;
-     const yCutTop = Math.round(h * Math.max(autoTopN > 0.04 ? autoTopN - 0.008 : 0, (cm.top || 0) / 100));
-     const yCutBot = Math.round(h * Math.min(autoBotN < 0.94 ? autoBotN : 1.0, 1.0 - (cm.bottom || 0) / 100));
-     const xCutLeft = Math.round(w * ((cm.left || 0) / 100));
-     const xCutRight = Math.round(w * (1.0 - (cm.right || 0) / 100));
-     const hist = new Uint32Array(256);
-     const step = Math.max(1, Math.floor(totalPx / 24000));
-     let sampleCnt = 0;
-     for (let y = yCutTop; y < yCutBot; y += Math.max(1, Math.round(Math.sqrt(step)))) {
-      for (let x = xCutLeft; x < xCutRight; x += Math.max(1, Math.round(Math.sqrt(step)))) {
-       const off = (y * w + x) * 4;
-       if (d[off + 3] < 20) continue;
-       const lum = (d[off] * 77 + d[off + 1] * 150 + d[off + 2] * 29) >> 8;
-       hist[lum]++;
-       sampleCnt++;
-      }
-     }
-     let acc = 0, paperLum = 242;
-     const targetRank = sampleCnt * 0.82;
-     for (let l = 255; l >= 120; l--) {
-      acc += hist[l];
-      if (acc >= sampleCnt - targetRank) { paperLum = l; break; }
-     }
-     paperLum = Math.max(185, paperLum);
-     const bgCut = Math.max(115, paperLum - (12 + strength * 0.62));
-     const inkSolid = Math.max(35, bgCut - Math.max(28, 78 - strength * 0.42));
-     const span = Math.max(14, bgCut - inkSolid);
-     const useWhiteInk = inkColorMode === 'white';
-     const isHexInk = typeof inkColorMode === 'string' && /^#[0-9a-fA-F]{6}$/.test(inkColorMode);
-     const hexR = isHexInk ? parseInt(inkColorMode.slice(1, 3), 16) : 255;
-     const hexG = isHexInk ? parseInt(inkColorMode.slice(3, 5), 16) : 255;
-     const hexB = isHexInk ? parseInt(inkColorMode.slice(5, 7), 16) : 255;
-     for (let y = 0; y < h; y++) {
-      const rowOut = y < yCutTop || y >= yCutBot;
-      for (let x = 0; x < w; x++) {
-       const p = (y * w + x) * 4;
-       if (rowOut || x < xCutLeft || x >= xCutRight) {
-        d[p + 3] = 0;
-        continue;
-       }
-       const origA = d[p + 3];
-       if (origA < 8) { d[p + 3] = 0; continue; }
-       const r = d[p], g = d[p + 1], b = d[p + 2];
-       let lum = (r * 77 + g * 150 + b * 29) >> 8;
-       if (eraseStamps) {
-        const cDiff = Math.max(Math.abs(r - g), Math.abs(r - b), Math.abs(g - b));
-        if (cDiff > 22 && r > lum + 14) {
-         lum = Math.min(255, r);
-        }
-       }
-       if (lum >= bgCut) {
-        d[p + 3] = 0;
-       } else {
-        let norm = (bgCut - lum) / span;
-        if (norm > 1) norm = 1;
-        const sharpA = norm >= 1 ? 255 : Math.round(Math.pow(norm, 0.85) * 255);
-        const finalA = Math.min(origA, sharpA);
-        if (isHexInk) {
-         d[p] = hexR; d[p + 1] = hexG; d[p + 2] = hexB;
-        } else if (useWhiteInk) {
-         d[p] = 255; d[p + 1] = 255; d[p + 2] = 255;
-        } else {
-         const darken = 0.55 * (1 - norm);
-         d[p]     = Math.round(r * darken);
-         d[p + 1] = Math.round(g * darken);
-         d[p + 2] = Math.round(b * darken);
-        }
-        d[p + 3] = finalA;
-       }
-      }
-     }
+     const cleaned = processMattePixels(imgData.data, w, h, settings);
+     imgData.data.set(cleaned);
      ctx.putImageData(imgData, 0, 0);
+     outCnv._osfStaticSvgImage = true;
      transparentMatteCache.set(cacheKey, outCnv);
      return outCnv;
     }
@@ -109,6 +84,7 @@
      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
     function drawOriginalScoreWithLivePointer(c, cw, ch, score, barIdx, beatInBar, isCountIn, allowSmoothCam, matteOpts = null) {
+     const foreground = matteOpts?.foreground || c;
      const imgs = loadedPageImagesMap.get(score.id) || [];
      const mode = (matteOpts && matteOpts.mode) || 'opaque'; // 'opaque' | 'alpha-dark' | 'alpha-white' | 'alpha-hex' | 'screen-black'
      const customInkHex = matteOpts && matteOpts.inkHex ? matteOpts.inkHex : null;
@@ -123,7 +99,10 @@
      const isWhiteInk = mode === 'alpha-white' || mode === 'screen-black';
      c.save();
      c.clearRect(0, 0, cw, ch);
-     if (mode === 'screen-black') {
+     if (matteOpts?.paper) {
+      c.fillStyle = matteOpts.paper;
+      c.fillRect(0, 0, cw, ch);
+     } else if (mode === 'screen-black') {
       c.fillStyle = '#000000';
       c.fillRect(0, 0, cw, ch);
      } else if (!isTransparentBg) {
@@ -135,13 +114,16 @@
       c.font = '500 13px Inter, "Noto Sans SC", sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('导入您的曲谱图片或 PDF 后，此处将实时显示五六线连谱原图与同步滑动指针', cw * 0.5, ch * 0.5);
+      scoreFillText(c, '导入您的曲谱图片或 PDF 后，此处将实时显示五六线连谱原图与同步滑动指针', cw * 0.5, ch * 0.5);
       c.restore();
       return null;
      }
      const m = score.measures[barIdx] || score.measures[0];
      const box = m.origBox || { pageIdx: 0, x0: 0.06, x1: 0.94, innerX0: 0.08, sysY0: 0.20, sysY1: 0.55 };
-     const pageIdx = Math.min(imgs.length - 1, box.pageIdx || 0);
+     const forceFullPage = Boolean(matteOpts && matteOpts.forceFullPage);
+     const pageIdx = (matteOpts && typeof matteOpts.forcePageIdx === 'number')
+      ? Math.max(0, Math.min(imgs.length - 1, matteOpts.forcePageIdx))
+      : Math.min(imgs.length - 1, box.pageIdx || 0);
      const img = imgs[pageIdx];
      const iw = img.naturalWidth || img.width || 1000;
      const ih = img.naturalHeight || img.height || 700;
@@ -157,10 +139,23 @@
      }
      const effBox = effM.origBox || box;
      const sameRowBars = state.activeWorkspace==='editor' && reviewMode==='compare' ? [m] : pageMeasures.filter(x => (x.row || 0) === activeRowNum);
+     const isEditorCompare = state.activeWorkspace === 'editor' && typeof reviewMode !== 'undefined' && reviewMode === 'compare';
+     if (!forceFullPage && state.origZoomMode === 'rowlock' && !state.origShowLaser && !isEditorCompare && typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.renderMotionMattedScore === 'function') {
+      const fxRes = MotionFxEngine.renderMotionMattedScore({
+       c, foreground, cw, ch, score, barIdx, beatInBar, isCountIn,
+       imgs, mode, customInkHex, customAccHex, zoomMul,
+       showBarNum, showPlayhead, showSongTitle, showTempoTime,
+       isTransparentBg, isWhiteInk
+      });
+      if (fxRes && fxRes.handled) {
+       c.restore();
+       return fxRes;
+      }
+     }
      let rowClipRect = null;
      const topHeaderReserve = (showSongTitle || showTempoTime) ? Math.min(28, ch * 0.18) : 0;
      const availCh = Math.max(40, ch - topHeaderReserve);
-     if (state.origZoomMode === 'rowlock' && sameRowBars.length > 0) {
+     if (!forceFullPage && state.origZoomMode === 'rowlock' && sameRowBars.length > 0) {
       const padT = ((state.rowPadOffsets && state.rowPadOffsets.top !== undefined) ? state.rowPadOffsets.top : 3) * 0.0068;
       const padB = ((state.rowPadOffsets && state.rowPadOffsets.bottom !== undefined) ? state.rowPadOffsets.bottom : 3) * 0.0068;
       const shiftN = (state.rowShiftY || 0) * 0.0045;
@@ -230,19 +225,51 @@
       drawY = topHeaderReserve + (availCh - drawH) * 0.5;
      }
      const matteColorArg = customInkHex ? customInkHex : (isWhiteInk ? 'white' : 'dark');
+     const pageMatteCfg = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(score, pageIdx) : null;
+     const staffFilter = pageMatteCfg?.staff || 'all';
      const sourceToDraw = (mode === 'opaque')
       ? img
       : getOrBuildTransparentScoreMatte(score.id, pageIdx, img, matteColorArg, state.matteCleanStrength);
+     const drawPage=()=>{
+      const drawCrisp = (typeof ImageSharpPdf !== 'undefined' && ImageSharpPdf && ImageSharpPdf.drawCrispDownscaled)
+       ? ImageSharpPdf.drawCrispDownscaled
+       : (ctx2, s2, sx2, sy2, sw2, sh2, dx2, dy2, dw2, dh2) => ctx2.drawImage(s2, sx2, sy2, sw2, sh2, dx2, dy2, dw2, dh2);
+      const crispOpt = { crispAlpha: mode !== 'opaque' };
+      if (staffFilter === 'all') {
+       const srcW = sourceToDraw.naturalWidth || sourceToDraw.width || 1;
+       const srcH = sourceToDraw.naturalHeight || sourceToDraw.height || 1;
+       drawCrisp(c, sourceToDraw, 0, 0, srcW, srcH, drawX, drawY, drawW, drawH, crispOpt);
+       return;
+      }
+      const list = rowClipRect ? sameRowBars : pageMeasures;
+      for (const bar of list) {
+       const b = bar.origBox;
+       if (!b) continue;
+       let topN = b.sysY0;
+       let botN = b.sysY1;
+       if (b.s5Y1 != null && b.tabY0 != null && b.tabY0 > b.s5Y1) {
+        const mid = (b.s5Y1 + b.tabY0) * 0.5;
+        if (staffFilter === 'tab') topN = mid;
+        if (staffFilter === 'staff') botN = mid;
+       }
+       const sw = Math.max(1, (b.x1 - b.x0) * sourceToDraw.width);
+       const sh = Math.max(1, (botN - topN) * sourceToDraw.height);
+       drawCrisp(c, sourceToDraw, b.x0 * sourceToDraw.width, topN * sourceToDraw.height, sw, sh, drawX + b.x0 * drawW, drawY + topN * drawH, (b.x1 - b.x0) * drawW, (botN - topN) * drawH, crispOpt);
+      }
+     };
      if (rowClipRect) {
       c.save();
       c.beginPath();
       c.rect(rowClipRect.x, rowClipRect.y, rowClipRect.w, rowClipRect.h);
       c.clip();
-      c.drawImage(sourceToDraw, drawX, drawY, drawW, drawH);
+      drawPage();
       c.restore();
      } else {
-      c.drawImage(sourceToDraw, drawX, drawY, drawW, drawH);
+      drawPage();
      }
+     c.restore();
+     c = foreground;
+     c.save();
      if (topHeaderReserve > 0) {
       const hdrCol = customInkHex || (isWhiteInk ? '#FFFFFF' : '#1D1D1F');
       const parts = [];
@@ -253,7 +280,7 @@
        c.fillStyle = hdrCol;
        c.textAlign = 'center';
        c.textBaseline = 'middle';
-       c.fillText(parts.join('  ·  '), cw * 0.5, topHeaderReserve * 0.52);
+       scoreFillText(c, parts.join('  ·  '), cw * 0.5, topHeaderReserve * 0.52);
       }
      }
      const dbgList = (score.debugPages && score.debugPages[pageIdx]) || [];
@@ -289,7 +316,8 @@
      const my0 = drawY + effBox.sysY0 * drawH;
      const my1 = drawY + effBox.sysY1 * drawH;
      const accHex = customAccHex || (isWhiteInk ? '#38BDF8' : '#0071E3');
-     if (showPlayhead) {
+     const isActiveBarOnPage = (effBox.pageIdx || 0) === pageIdx;
+     if (showPlayhead && isActiveBarOnPage) {
       c.fillStyle = hexToRgbaStr(accHex, 0.08);
       c.strokeStyle = hexToRgbaStr(accHex, 0.32);
       c.lineWidth = 1.25;
@@ -299,15 +327,15 @@
       c.fill();
       c.stroke();
      }
-     if (showBarNum) {
+     if (showBarNum && isActiveBarOnPage) {
       c.fillStyle = accHex;
       c.font = '700 10.5px Inter, sans-serif';
       c.textAlign = 'left'; c.textBaseline = 'bottom';
-      c.fillText(`第${effM.bar}小节`, mx0 + 2, Math.max(topHeaderReserve + 11, my0 - 2));
+      scoreFillText(c, `第${effM.bar}小节`, mx0 + 2, Math.max(topHeaderReserve + 11, my0 - 2));
      }
      const ptrNormX = computeExactPointerNormX(effM, isCountIn ? 0 : beatInBar, score.beatsPerBar);
      const px = drawX + ptrNormX * drawW;
-     if (showPlayhead) {
+     if (showPlayhead && isActiveBarOnPage) {
       c.save();
       c.strokeStyle = hexToRgbaStr(accHex, 0.24);
       c.lineWidth = 8;
@@ -346,9 +374,10 @@
       }
       c.restore();
      }
-     origCanvas._lastHitMap = { pageIdx, drawX, drawY, drawW, drawH };
+     const hitMap = { pageIdx, drawX, drawY, drawW, drawH };
+     if (c === origCtx) origCanvas._lastHitMap = hitMap;
      c.restore();
-     return { px, my0, my1 };
+     return { px, my0, my1, barLeft: mx0, barRight: mx1, hitMap };
     }
     function renderTopOriginalComparePane(barIdx, beatInBar, isCountIn) {
      if (!state.showCompareSplit) return;
@@ -657,12 +686,12 @@
      if (diag.name) {
       c.font = `700 ${Math.max(9, Math.round(12 * scale))}px ${titleFont}`;
       c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-      c.fillText(diag.name, x + gw * 0.5, y - 7.5 * scale);
+      scoreFillText(c, diag.name, x + gw * 0.5, y - 9.6 * scale);
      }
      if (diag.baseFret > 1) {
       c.font = `600 ${Math.max(8, Math.round(8.5 * scale))}px Inter, sans-serif`;
       c.fillStyle = inkSub; c.textAlign = 'right';
-      c.fillText(`${diag.baseFret}fr`, x - 3.5 * scale, y + dy * 0.78);
+      scoreFillText(c, `${diag.baseFret}fr`, x - 3.5 * scale, y + dy * 0.78);
      } else {
       c.fillStyle = ink;
       c.fillRect(x - 0.5 * scale, y - 1.5 * scale, gw + 1 * scale, 2.4 * scale);
@@ -675,7 +704,7 @@
       if (f === -1) {
        c.font = `600 ${Math.max(7, Math.round(8 * scale))}px Inter, sans-serif`;
        c.fillStyle = inkSub; c.textAlign = 'center';
-       c.fillText('×', sx, y - 2.5 * scale);
+       scoreFillText(c, '×', sx, y - 2.5 * scale);
       } else if (f === 0) {
        c.beginPath(); c.arc(sx, y - 4.2 * scale, 2.1 * scale, 0, Math.PI * 2);
        c.strokeStyle = ink; c.lineWidth = 1.0 * scale; c.stroke();
@@ -876,12 +905,12 @@
         c.font = `700 ${Math.max(8, Math.round(fontPx * 0.64))}px serif`;
         c.textAlign = 'right';
         c.textBaseline = 'bottom';
-        c.fillText(tok.jAcc < 0 ? '♭' : '♯', ex - fontPx * 0.34, cy + 1 * uScale);
+        scoreFillText(c, tok.jAcc < 0 ? '♭' : '♯', ex - fontPx * 0.34, cy + 1 * uScale);
        }
        c.font = `${isSubHarmony ? '600' : '700'} ${fontPx}px ${tabFont}`;
        c.textAlign = 'center';
        c.textBaseline = 'middle';
-       c.fillText(String(tok.jNum), ex, cy);
+       scoreFillText(c, String(tok.jNum), ex, cy);
        if (!isRest && tok.jOct > 0) {
         for (let d = 0; d < Math.min(2, tok.jOct); d++) {
          c.beginPath();
@@ -962,7 +991,7 @@
         if (isRest) {
          c.font = `700 ${numPx}px ${tabFont}`;
          c.textAlign = 'center'; c.textBaseline = 'middle';
-         c.fillText('0', dashX, rowMidY);
+         scoreFillText(c, '0', dashX, rowMidY);
         } else {
          c.beginPath();
          c.moveTo(dashX - 4.8 * uScale, rowMidY);
@@ -978,7 +1007,7 @@
        c.fillStyle = ev.remark && !ev.lyric ? '#B45309' : (isHit ? hitCol : pal.ink);
        c.textAlign = 'center';
        c.textBaseline = 'top';
-       c.fillText(txtBelow, ex, lastUlY + (!isRest && primary.jOct < 0 ? (5 + (-primary.jOct) * 4) : 3) * uScale);
+       scoreFillText(c, txtBelow, ex, lastUlY + (!isRest && primary.jOct < 0 ? (5 + (-primary.jOct) * 4) : 3) * uScale);
       }
      });
     }
@@ -1024,7 +1053,7 @@
        c.fillStyle = pal.accent;
        c.textAlign = 'left';
        c.textBaseline = 'bottom';
-       c.fillText(`${keyInfo.label}  ${score.beatsPerBar}/${score.beatUnit}`, mx + 6 * uScale, my - 3 * uScale);
+       scoreFillText(c, `${keyInfo.label}  ${score.beatsPerBar}/${score.beatUnit}`, mx + 6 * uScale, my - 3 * uScale);
        clefPad = 20 * uScale;
       } else {
        clefPad = 15 * uScale;
@@ -1044,7 +1073,7 @@
       c.fillStyle = pal.inkSub;
       c.textAlign = 'left';
       c.textBaseline = 'bottom';
-      c.fillText(String(measure.bar), mx + 3 * uScale, my + 2 * uScale);
+      scoreFillText(c, String(measure.bar), mx + 3 * uScale, my + 2 * uScale);
      }
      const chordTxt = measure.chord || inferMeasureChordSymbol(measure, score);
      if (chordTxt && state.showAnnotations && (!state._activeOverlayFlags || state._activeOverlayFlags.chordName)) {
@@ -1052,7 +1081,7 @@
       c.fillStyle = isActiveBar ? pal.accent : pal.ink;
       c.textAlign = 'left';
       c.textBaseline = 'bottom';
-      c.fillText(chordTxt, mx + clefPad + (measure.bar === 1 && showClefAndTime ? 118 * uScale : 2 * uScale), my - 2 * uScale);
+      scoreFillText(c, chordTxt, mx + clefPad + (measure.bar === 1 && showClefAndTime ? 118 * uScale : 2 * uScale), my - 2 * uScale);
      }
      const usableW = Math.max(36, mw - clefPad - 12 * uScale);
      const mEffBeats = getMeasureEffectiveBeats(measure, score);
@@ -1078,7 +1107,7 @@
          ? measure.lhEvents
          : measure.events.map(e => ({ ...e, notes: (e.notes || []).filter(n => n.isLeftHand) })).filter(e => e.notes.length > 0));
       drawSingleJianpuTrackRow(c, rhArr, beatToX, rhY, numPx, uScale, pal, activeBeat, isActiveBar, score, tuningMidi, pal.accent, mEffBeats, mIdxJianpu);
-      drawSingleJianpuTrackRow(c, lhArr, beatToX, lhY, numPx, uScale, pal, activeBeat, isActiveBar, score, tuningMidi, '#8B5CF6', mEffBeats, mIdxJianpu);
+     drawSingleJianpuTrackRow(c, lhArr, beatToX, lhY, numPx, uScale, pal, activeBeat, isActiveBar, score, tuningMidi, '#0D9488', mEffBeats, mIdxJianpu);
      } else {
       const rowY = my + chordHeadroom * 0.65 + (boxH - chordHeadroom * 0.65) * 0.55;
       drawSingleJianpuTrackRow(c, measure.events, beatToX, rowY, numPx, uScale, pal, activeBeat, isActiveBar, score, tuningMidi, pal.accent, mEffBeats, mIdxJianpu);
@@ -1088,7 +1117,7 @@
       mainCanvas._hitMeasures = mainCanvas._hitMeasures || [];
       mainCanvas._hitMeasures.push({
        mIdx: mIdxJianpu, x0: (mx + clefPad) * vsJ, x1: (mx + mw) * vsJ, y0: my * vsJ, y1: (my + boxH) * vsJ,
-       tabTopPx: null, tabGapPx: null, numStrings: 6
+       kind:'jianpu', beatEndPx:beatToX(mEffBeats)*vsJ, tabTopPx: null, tabGapPx: null, numStrings: 6
       });
       measure.events.forEach((ev, eIdx) => {
        const ex = beatToX(ev.beat);
@@ -1118,9 +1147,10 @@
      if (state.staffMode === 'jianpu') {
       return drawJianpuMeasureEngraving(c, score, measure, mx, my, mw, staff5H * 1.55, pal, activeBeat, isActiveBar, uScale, showClefAndTime);
      }
-     const showStd = ['both', 'standard', 'all3', 'std_jianpu'].includes(state.staffMode);
-     const showTab = ['both', 'tab', 'all3', 'tab_jianpu'].includes(state.staffMode);
-     const showCoupledJianpu = ['all3', 'std_jianpu', 'tab_jianpu'].includes(state.staffMode);
+     const isDrumMeasure = measure.projectedTrack === 'drums' || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit';
+     const showStd = isDrumMeasure || ['both', 'standard', 'all3', 'std_jianpu'].includes(state.staffMode);
+     const showTab = !isDrumMeasure && ['both', 'tab', 'all3', 'tab_jianpu'].includes(state.staffMode);
+     const showCoupledJianpu = !isDrumMeasure && ['all3', 'std_jianpu', 'tab_jianpu'].includes(state.staffMode);
      const tuningMidi = getTuningMidiArray(score);
      const titleFont = OFL_FONTS[state.titleFontKey] || OFL_FONTS.garamond;
      const tabFont = OFL_FONTS[state.tabFontKey] || OFL_FONTS.inter;
@@ -1170,30 +1200,30 @@
        } else {
         c.font = `${Math.round(staff5H * 1.48)}px serif`;
         c.fillStyle = pal.ink; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-        c.fillText('𝄞', mx + 4 * uScale, s5Bot - 2 * uScale);
+        scoreFillText(c, '𝄞', mx + 4 * uScale, s5Bot - 2 * uScale);
        }
        if (kSharps > 0) {
         const sharpYOffsets = [0, 1.5 * s5Gap, -0.5 * s5Gap, 1.0 * s5Gap];
         c.font = `700 ${Math.round(11 * uScale)}px serif`;
         c.textBaseline = 'middle';
         for (let ks = 0; ks < Math.min(4, kSharps); ks++) {
-         c.fillText('♯', mx + (21 + ks * 7.2) * uScale, s5Top + sharpYOffsets[ks]);
+         scoreFillText(c, '♯', mx + (21 + ks * 7.2) * uScale, s5Top + sharpYOffsets[ks]);
         }
        }
        if (measure.bar === 1) {
         c.font = `700 ${Math.round(staff5H * 0.56)}px ${titleFont}`;
         c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-        c.fillText(String(score.beatsPerBar), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.44);
-        c.fillText(String(score.beatUnit), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.94);
+        scoreFillText(c, String(score.beatsPerBar), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.44);
+        scoreFillText(c, String(score.beatUnit), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.94);
        }
       }
       if (showTab) {
        const tabFontSz = Math.round(tabH * 0.30);
        c.font = `700 ${tabFontSz}px Inter, sans-serif`;
        c.fillStyle = pal.ink; c.textAlign = 'center'; c.textBaseline = 'middle';
-       c.fillText('T', mx + 13 * uScale, tabTop + tabH * 0.20);
-       c.fillText('A', mx + 13 * uScale, tabTop + tabH * 0.50);
-       c.fillText('B', mx + 13 * uScale, tabTop + tabH * 0.80);
+       scoreFillText(c, 'T', mx + 13 * uScale, tabTop + tabH * 0.20);
+       scoreFillText(c, 'A', mx + 13 * uScale, tabTop + tabH * 0.50);
+       scoreFillText(c, 'B', mx + 13 * uScale, tabTop + tabH * 0.80);
       }
       clefPad = (measure.bar === 1 ? 44 : 28) * uScale + ksExtra;
      }
@@ -1213,18 +1243,18 @@
      if (!state._activeOverlayFlags || state._activeOverlayFlags.barNum) {
       c.font = `italic 500 ${Math.round(10 * uScale)}px ${titleFont}`;
       c.fillStyle = pal.inkSub; c.textAlign = 'left'; c.textBaseline = 'bottom';
-      c.fillText(String(measure.bar), mx + 3 * uScale, my - 3 * uScale);
+      scoreFillText(c, String(measure.bar), mx + 3 * uScale, my - 3 * uScale);
      }
      if (measure.sectionLabel && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
       c.save();
       c.font = `700 ${Math.round(9.8 * uScale)}px Inter, "Noto Sans SC", sans-serif`;
-      const sw = c.measureText(measure.sectionLabel).width + 8 * uScale;
+      const sw = scoreMeasureText(c, measure.sectionLabel).width + 8 * uScale;
       const sx = mx + 18 * uScale, sy = my - 17 * uScale;
       c.fillStyle = hexToRgbaStr(pal.accent || '#0071E3', 0.14);
       c.fillRect(sx, sy, sw, 13 * uScale);
       c.fillStyle = pal.accent || '#0071E3';
       c.textAlign = 'left'; c.textBaseline = 'middle';
-      c.fillText(measure.sectionLabel, sx + 4 * uScale, sy + 6.5 * uScale);
+      scoreFillText(c, measure.sectionLabel, sx + 4 * uScale, sy + 6.5 * uScale);
       c.restore();
      }
      const mIdxForChord = score.measures.indexOf(measure);
@@ -1232,17 +1262,28 @@
      const isChordChange = Boolean(measure.chord && (!prevMeasureObj || prevMeasureObj.chord !== measure.chord || mIdxForChord === 0));
      if (state.showAnnotations) {
       if (measure.chord && (!state._activeOverlayFlags || state._activeOverlayFlags.chordName)) {
-       const chordX = mx + clefPad;
-       const chordY = my - 15 * uScale;
-       c.font = `700 ${Math.round(13.5 * uScale * state.titleScale)}px ${titleFont}`;
-       c.fillStyle = isActiveBar ? pal.accent : pal.ink;
-       c.fillText(measure.chord, chordX, chordY);
-       if (state.showChordDiagrams && isChordChange && my > 48 * uScale) {
-        const diag = (Array.isArray(measure.chordFrets) && measure.chordFrets.length === 6) ? { name: measure.chord, baseFret: 1, frets: measure.chordFrets } : (measure._smartDiagram || buildSmartChordDiagram(measure.chord, measure, score));
-        const diagScale = 0.54 * uScale;
-        const textW = c.measureText(measure.chord).width;
-        drawChordDiagramMini(c, { ...diag, name: '' }, chordX + textW + 8 * uScale, my - 30 * uScale, diagScale, isActiveBar ? pal.accent : pal.ink, pal.inkSub, titleFont);
-       }
+      const se = score.stageElements || {};
+      const chordDy = (Number(se.chordOffsetY) || 0) * uScale;
+      const chordMul = Math.max(0.65, Math.min(1.65, Number(se.chordScale) || 1.0));
+      const chordAlpha = Math.max(0.15, Math.min(1.0, se.chordOpacity != null ? Number(se.chordOpacity) : 1.0));
+      const secAvoidX = measure.sectionLabel ? (mx + Math.max(54 * uScale, clefPad)) : (mx + clefPad);
+      const chordX = Math.max(mx + clefPad, secAvoidX);
+      const showInlineDiag = Boolean(state.showChordDiagrams && isChordChange && my > 54 * uScale);
+      const diagScale = 0.52 * uScale * chordMul;
+      const diagH = 38 * diagScale;
+      const diagTopY = my - 18 * uScale - diagH + chordDy;
+      const chordY = showInlineDiag ? (diagTopY + diagH * 0.64) : (my - 18 * uScale + chordDy);
+      c.save();
+      c.globalAlpha *= chordAlpha;
+      c.font = `700 ${Math.round(13.5 * uScale * state.titleScale * chordMul)}px ${titleFont}`;
+      c.fillStyle = isActiveBar ? pal.accent : pal.ink;
+      scoreFillText(c, measure.chord, chordX, chordY);
+      if (showInlineDiag) {
+       const diag = (Array.isArray(measure.chordFrets) && measure.chordFrets.length === 6) ? { name: measure.chord, baseFret: 1, frets: measure.chordFrets } : (measure._smartDiagram || buildSmartChordDiagram(measure.chord, measure, score));
+       const textW = scoreMeasureText(c, measure.chord).width;
+       drawChordDiagramMini(c, { ...diag, name: '' }, chordX + textW + 9 * uScale, diagTopY, diagScale, isActiveBar ? pal.accent : pal.ink, pal.inkSub, titleFont);
+      }
+      c.restore();
        if (c.canvas === mainCanvas && !state.isExporting && mainCanvas._currentVirtScale && mIdxForChord >= 0) {
         const vs = mainCanvas._currentVirtScale;
         mainCanvas._hitChords = mainCanvas._hitChords || [];
@@ -1250,16 +1291,16 @@
          mIdx: mIdxForChord,
          chord: measure.chord,
          x0: (chordX - 6 * uScale) * vs,
-         x1: (chordX + 68 * uScale) * vs,
-         y0: (my - 36 * uScale) * vs,
-         y1: (my - 2 * uScale) * vs
+        x1: (chordX + 76 * uScale) * vs,
+        y0: (diagTopY - 8 * uScale) * vs,
+        y1: (my - 10 * uScale) * vs
         });
        }
       }
       if (measure.bar === 1 && score.capo > 0) {
        c.font = `500 ${Math.round(10.5 * uScale)}px ${titleFont}`;
        c.fillStyle = pal.ink;
-       c.fillText(`Capo. fret ${score.capo}`, mx + clefPad, my - 6 * uScale);
+      scoreFillText(c, `Capo. fret ${score.capo}`, mx + clefPad, my - 6 * uScale + (measure.chord ? -36 * uScale : 0));
       }
       if (score.letRing && showStd && showTab) {
        const lrY = s5Bot + gapMid * 0.42;
@@ -1267,7 +1308,7 @@
        if (measure.bar === 1) {
         c.font = `italic 500 ${Math.round(10.5 * uScale)}px ${titleFont}`;
         c.fillStyle = pal.ink;
-        c.fillText('let ring', mx + clefPad - 6 * uScale, lrY + 3 * uScale);
+        scoreFillText(c, 'let ring', mx + clefPad - 6 * uScale, lrY + 3 * uScale);
         lrX0 = mx + clefPad + 32 * uScale;
        }
        c.save();
@@ -1303,7 +1344,7 @@
       c.fillRect(barX1 - 1.8 * uScale, s5Top + s5Gap, 1.8 * uScale, s5Gap * 2);
       c.font = `700 ${Math.round(13 * uScale)}px ${tabFont}`;
       c.textAlign = 'center'; c.textBaseline = 'bottom';
-      c.fillText(String(measure.multiRestBars), (barX0 + barX1) * 0.5, s5Top - 3 * uScale);
+      scoreFillText(c, String(measure.multiRestBars), (barX0 + barX1) * 0.5, s5Top - 3 * uScale);
       c.restore();
       return { clefPad, usableW, sysBot };
      }
@@ -1317,12 +1358,49 @@
       }
       let minStep = 99, maxStep = -99;
       const pitchItems = ev.notes.map((n, nIdx) => {
-       if (isDrumScore && n.step !== undefined) {
-        minStep = Math.min(minStep, n.step);
-        maxStep = Math.max(maxStep, n.step);
-        const isCym = ['crash','splash','china','hihat','hihat_open','ride'].includes(n.drumRole);
+       if (isDrumScore || n.drumRole) {
+        const drumStepByRole = {
+         hihat_pedal: -1,
+         kick: 1,
+         bass: 1,
+         floor_tom: 3,
+         tom_floor: 3,
+         tom3: 3,
+         snare: 5,
+         snare_ghost: 5,
+         rim: 5,
+         sidestick: 5,
+         tom2: 6,
+         tom_mid: 6,
+         tom1: 7,
+         tom_high: 7,
+         ride: 8,
+         ride_bell: 8,
+         hihat: 9,
+         hihat_closed: 9,
+         hihat_open: 9,
+         crash: 10,
+         splash: 10,
+         china: 10
+        };
+        const rawMidi = Number(n.midi || n.fret || 0);
+        const fallbackStepByMidi = rawMidi === 35 || rawMidi === 36 ? 1
+         : (rawMidi === 38 || rawMidi === 40 || rawMidi === 37 ? 5
+          : (rawMidi === 41 || rawMidi === 43 ? 3
+           : (rawMidi === 44 ? -1
+            : (rawMidi === 45 || rawMidi === 47 ? 6
+             : (rawMidi === 48 || rawMidi === 50 ? 7
+              : (rawMidi === 51 || rawMidi === 53 || rawMidi === 59 ? 8
+               : (rawMidi === 42 || rawMidi === 46 ? 9
+                : (rawMidi === 49 || rawMidi === 52 || rawMidi === 55 || rawMidi === 57 ? 10 : 5))))))));
+        const drumStep = Number.isFinite(n.step)
+         ? n.step
+         : (drumStepByRole[n.drumRole] ?? fallbackStepByMidi);
+        minStep = Math.min(minStep, drumStep);
+        maxStep = Math.max(maxStep, drumStep);
+        const isCym = ['crash','splash','china','hihat','hihat_closed','hihat_open','hihat_pedal','ride','ride_bell'].includes(n.drumRole);
         const isGhost = Boolean(n.ghost || n.drumRole === 'snare_ghost');
-        return { ...n, nIdx, midi: 0, step: n.step, isSharp: false, isDead: isCym, isGhost, isOpenCym: n.drumRole === 'hihat_open', isCrash: n.drumRole === 'crash' };
+        return { ...n, nIdx, midi: 0, step: drumStep, isSharp: false, isDead: isCym, isGhost, isOpenCym: n.drumRole === 'hihat_open', isCrash: n.drumRole === 'crash' };
        }
        if (n.isDead) {
         const resolvedFret = n.isPluckX ? resolveChordFretForString(measure, score, n.str) : -1;
@@ -1450,7 +1528,7 @@
          c.font = `700 ${Math.round(10.5 * uScale * densityFactor)}px serif`;
          c.fillStyle = isHit ? pal.accent : pal.ink;
          c.textAlign = 'right'; c.textBaseline = 'middle';
-         c.fillText('♯', ex - 5.2 * uScale * densityFactor, ny);
+         scoreFillText(c, '♯', ex - 5.2 * uScale * densityFactor, ny);
         }
         if (p.isDead) {
          if(!state.isExporting && mIdxInScore>=0 && c.canvas===mainCanvas){const v=mainCanvas._currentVirtScale;mainCanvas._hitNotes.push({mIdx:mIdxInScore,eIdx:re.eIdx,nIdx:p.nIdx,kind:'staff',event:ev,note:ev.notes[p.nIdx],x0:(ex-6*uScale)*v,x1:(ex+6*uScale)*v,y0:(ny-4*uScale)*v,y1:(ny+4*uScale)*v});}
@@ -1489,7 +1567,7 @@
           c.font = `700 ${Math.max(7, Math.round(7.8 * uScale))}px Inter, sans-serif`;
           c.fillStyle = pal.accent;
           c.textAlign = 'left'; c.textBaseline = 'middle';
-          c.fillText(hTxt, ex + nhRx + 2.2 * uScale, ny);
+          scoreFillText(c, hTxt, ex + nhRx + 2.2 * uScale, ny);
          }
          if (c.canvas === mainCanvas && !state.isExporting && mainCanvas._currentVirtScale && mIdxInScore >= 0 && p.nIdx !== undefined) {
           const vs5 = mainCanvas._currentVirtScale;
@@ -1506,9 +1584,9 @@
           c.fillStyle = isHit ? pal.accent : pal.inkSub;
           c.textBaseline = 'middle';
           c.textAlign = 'right';
-          c.fillText('(', ex - 4.5 * uScale * densityFactor, ny + 0.3 * uScale);
+          scoreFillText(c, '(', ex - 4.5 * uScale * densityFactor, ny + 0.3 * uScale);
           c.textAlign = 'left';
-          c.fillText(')', ex + 4.5 * uScale * densityFactor, ny + 0.3 * uScale);
+          scoreFillText(c, ')', ex + 4.5 * uScale * densityFactor, ny + 0.3 * uScale);
           c.restore();
          }
         }
@@ -1523,7 +1601,7 @@
         const rawFretTxt = p.isDead ? '×' : harmonic && touch>0 ? `${p.fret}〈${p.harmonicType==='Natural'?touch:p.fret+touch}〉` : harmonic?`〈${p.fret}〉`:String(p.fret);
         const txt = p.isTiedDest ? `(${rawFretTxt})` : rawFretTxt;
         c.font = `${p.isTiedDest ? '500' : '600'} ${digitPx}px ${tabFont}`;
-        const maskW = Math.max(digitPx*.72,c.measureText(txt).width)+2*uScale;
+        const maskW = Math.max(digitPx*.72,scoreMeasureText(c, txt).width)+2*uScale;
         const maskH = 11.2 * (state.tabFontSize / 13) * uScale;
         if (pal.bg) {
          c.fillStyle = isHit ? pal.accent : pal.bg;
@@ -1546,7 +1624,7 @@
         c.font = `${p.isTiedDest ? '500' : '600'} ${digitPx}px ${tabFont}`;
         c.fillStyle = isHit ? '#FFFFFF' : (isSelTabNote ? '#D97706' : (isSecVoice ? pal.accent : pal.ink));
         c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(txt, ex, ty + 0.5 * uScale);
+        scoreFillText(c, txt, ex, ty + 0.5 * uScale);
         if (c.canvas === mainCanvas && !state.isExporting && mainCanvas._currentVirtScale && mIdxInScore >= 0) {
          const vsT = mainCanvas._currentVirtScale;
          mainCanvas._hitNotes = mainCanvas._hitNotes || [];
@@ -1586,14 +1664,14 @@
         c.font = `700 ${Math.round(12 * uScale)}px ${tabFont}`;
         c.fillStyle = isHit ? pal.accent : pal.inkSub;
         c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(d >= 1.8 ? '𝄻' : (d >= 0.85 ? '𝄽' : '𝄾'), ex, midTab);
+        scoreFillText(c, d >= 1.8 ? '𝄻' : (d >= 0.85 ? '𝄽' : '𝄾'), ex, midTab);
        }
       }
       if (ev.remark && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
        c.save();
        const remPx = Math.max(9, Math.round(10.5 * uScale));
        c.font = `700 ${remPx}px Inter, "Noto Sans SC", sans-serif`;
-       const rw = c.measureText(ev.remark).width + 7 * uScale;
+       const rw = scoreMeasureText(c, ev.remark).width + 7 * uScale;
        const remX = ex;
        const ryMid = (showStd && showTab) ? ((s5Bot + tabTop) * 0.5) : ((showStd ? s5Top : tabTop) - 28 * uScale);
        c.fillStyle = 'rgba(254, 243, 199, 0.94)';
@@ -1602,7 +1680,7 @@
        c.strokeStyle = 'rgba(217, 119, 6, 0.45)'; c.lineWidth = 0.9 * uScale; c.stroke();
        c.fillStyle = '#B45309';
        c.textAlign = 'center'; c.textBaseline = 'middle';
-       c.fillText(ev.remark, remX, ryMid + 0.3 * uScale);
+       scoreFillText(c, ev.remark, remX, ryMid + 0.3 * uScale);
        c.restore();
       }
       if (state.showAnnotations && !re.isRest) {
@@ -1621,11 +1699,11 @@
         c.stroke();
         c.font = `700 ${Math.round(9 * uScale)}px Inter, sans-serif`;
         c.fillStyle = pal.ink; c.textAlign = 'center'; c.textBaseline = 'bottom';
-        c.fillText(ev.tech === 'hammer' ? 'H' : 'P', midX, arcY - 4 * uScale);
+        scoreFillText(c, ev.tech === 'hammer' ? 'H' : 'P', midX, arcY - 4 * uScale);
         c.restore();
        } else if (ev.tech === 'hammer' || ev.tech === 'pull') {
         c.font = `700 ${Math.round(9.5 * uScale)}px Inter, sans-serif`;
-        c.textAlign = 'center'; c.fillText(ev.tech === 'hammer' ? 'H' : 'P', ex, techTopY);
+        c.textAlign = 'center'; scoreFillText(c, ev.tech === 'hammer' ? 'H' : 'P', ex, techTopY);
        }
        if (ev.tech === 'slide_up' || ev.tech === 'slide_down') {
         const sx0 = prevRe ? Math.max(prevRe.ex + 5 * uScale, ex - 13 * uScale) : (ex - 10 * uScale);
@@ -1638,7 +1716,7 @@
         c.stroke();
         c.font = `italic 600 ${Math.round(8.5 * uScale)}px ${titleFont}`;
         c.fillStyle = pal.inkSub; c.textAlign = 'center';
-        c.fillText('sl.', (sx0 + ex) * 0.5, techTopY);
+        scoreFillText(c, 'sl.', (sx0 + ex) * 0.5, techTopY);
         c.restore();
        }
        if (ev.tech === 'bend_full' || ev.tech === 'bend_half') {
@@ -1657,25 +1735,25 @@
         c.closePath(); c.fill();
         c.font = `600 ${Math.round(8.5 * uScale)}px Inter, sans-serif`;
         c.textAlign = 'center';
-        c.fillText(ev.tech === 'bend_full' ? 'full' : '½', ex + 8 * uScale, byTop - 3.5 * uScale);
+        scoreFillText(c, ev.tech === 'bend_full' ? 'full' : '½', ex + 8 * uScale, byTop - 3.5 * uScale);
         c.restore();
        }
        if (ev.tech === 'tap' || ev.tech === 'harmonic') {
         c.font = `700 ${Math.round(9.5 * uScale)}px Inter, sans-serif`;
         c.fillStyle = pal.accent; c.textAlign = 'center';
-        c.fillText(ev.tech === 'harmonic' ? (ev.notes.some(n=>n.legato==='pull')?'AH · P':'AH') : 'T', ex, techTopY);
+        scoreFillText(c, ev.tech === 'harmonic' ? (ev.notes.some(n=>n.legato==='pull')?'AH · P':'AH') : 'T', ex, techTopY);
        }
        if (ev.grace && pitchItems[0]) {
         const gx = ex - 7.5 * uScale;
         const gy = showTab ? (tabTop + (pitchItems[0].str - 1) * tabGap) : (s5Bot - pitchItems[0].step * (s5Gap * 0.5));
         c.font = `700 ${Math.round(8 * uScale)}px ${tabFont}`;
         c.fillStyle = pal.inkSub; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText(String(Math.max(0, pitchItems[0].fret - 2)), gx, gy);
+        scoreFillText(c, String(Math.max(0, pitchItems[0].fret - 2)), gx, gy);
        }
        if (ev.vibrato) {
         c.font = `700 ${Math.round(9 * uScale)}px monospace`;
         c.fillStyle = pal.inkSub; c.textAlign = 'center';
-        c.fillText('~~~', ex, techTopY - 6 * uScale);
+        scoreFillText(c, '~~~', ex, techTopY - 6 * uScale);
        }
        if (ev.arpeggio && showTab) {
         c.save();
@@ -1696,7 +1774,7 @@
        if (ev.accent) {
         c.font = `700 ${Math.round(11 * uScale)}px Inter, sans-serif`;
         c.fillStyle = pal.ink; c.textAlign = 'center';
-        c.fillText('>', ex, (showStd ? s5Top : tabTop) - 5 * uScale);
+        scoreFillText(c, '>', ex, (showStd ? s5Top : tabTop) - 5 * uScale);
        }
        if (ev.tech === 'strum_down' || ev.tech === 'strum_up') {
         const stTop = showTab ? tabTop + 2 * uScale : s5Top + 2 * uScale;
@@ -1736,7 +1814,7 @@
        if (ev.dyn) {
         c.font = `italic 700 ${Math.round(11.5 * uScale)}px ${titleFont}`;
         c.fillStyle = pal.accent; c.textAlign = 'center';
-        c.fillText(ev.dyn, ex, sysBot + 12 * uScale);
+        scoreFillText(c, ev.dyn, ex, sysBot + 12 * uScale);
        }
       }
       if (ev.lyric || ev.lyric2) {
@@ -1745,10 +1823,10 @@
        c.fillStyle = isHit ? pal.accent : pal.ink;
        c.textAlign = 'center'; c.textBaseline = 'top';
        const lyBase = sysBot + 6 * uScale;
-       if (ev.lyric) c.fillText(ev.lyric, ex, lyBase);
+       if (ev.lyric) scoreFillText(c, ev.lyric, ex, lyBase);
        if (ev.lyric2) {
         c.fillStyle = isHit ? pal.accent : pal.inkSub;
-        c.fillText(ev.lyric2, ex, lyBase + lyrPx + 2 * uScale);
+        scoreFillText(c, ev.lyric2, ex, lyBase + lyrPx + 2 * uScale);
        }
       }
       if (re.isSelectedForEdit && !state.isExporting) {
@@ -1878,7 +1956,7 @@
         const kInf = resolveScoreJianpuKeyInfo(score);
         c.font = `700 ${Math.round(8.8 * uScale)}px ${tabFont}`;
         c.fillStyle = pal.accent; c.textAlign = 'left'; c.textBaseline = 'bottom';
-        c.fillText(kInf.label.split(' ')[0], mx + 5 * uScale, vocMidY - 8 * uScale);
+        scoreFillText(c, kInf.label.split(' ')[0], mx + 5 * uScale, vocMidY - 8 * uScale);
        }
        c.restore();
       }
@@ -1889,6 +1967,10 @@
       c.lineTo(mx + mw, vocMidY + 9 * uScale);
       c.stroke();
       const vocNumPx = Math.max(10, Math.round(13.2 * uScale));
+      if(c.canvas===mainCanvas&&!state.isExporting&&mIdxInScore>=0){
+       const vs=mainCanvas._currentVirtScale;
+       mainCanvas._hitMeasures.push({kind:'jianpu',mIdx:mIdxInScore,x0:beatToX(0)*vs,x1:beatToX(mEffBeatsStd)*vs,beatEndPx:beatToX(mEffBeatsStd)*vs,y0:(vocMidY-9*uScale-stackExtra)*vs,y1:finalSysBot*vs});
+      }
       drawSingleJianpuTrackRow(c, jSrcEvs, beatToX, vocMidY, vocNumPx, uScale * 0.88, pal, activeBeat, isActiveBar, score, tuningMidi, '#0071E3', mEffBeatsStd, mIdxInScore);
      } else if (false) {
       const vocMidY = tabRhythmBottomY + 15 * uScale;
@@ -1923,6 +2005,7 @@
        x1: (mx + mw) * vs,
        y0: my * vs,
        y1: (finalSysBot || sysBot) * vs,
+       beatEndPx:beatToX(mEffBeatsStd)*vs,staffBottom:showStd?s5Bot*vs:null,staffGap:s5Gap*vs,
        tabTopPx: showTab ? tabTop * vs : null,
        tabGapPx: showTab ? tabGap * vs : null,
        numStrings
@@ -1935,6 +2018,8 @@
      if (state._customPaletteOverride) {
       return state._customPaletteOverride;
      }
+     const appearance = stagePalette(getActiveScore());
+     if (appearance) return appearance;
      switch (state.theme) {
       case 'warm-cream':
        return { bg: '#FAF6EC', ink: '#2B2118', inkSub: '#6E5D4F', staffLine: 'rgba(43,33,24,0.30)', accent: '#C25900', cursorFill: 'rgba(194,89,0,0.09)', cardBg: '#F2ECE0', cardBorder: 'rgba(43,33,24,0.10)' };
@@ -2142,7 +2227,7 @@
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       const modeTitle = isWaterfall ? (isFlowUp ? '钢琴上引浮升瀑布' : '钢琴下引落帧瀑布') : '钢琴立式定格卡';
-      c.fillText(`${modeTitle}${barTxt}${chordTxt}`, rx + rw * 0.5, ry + hdrH * 0.52);
+      scoreFillText(c, `${modeTitle}${barTxt}${chordTxt}`, rx + rw * 0.5, ry + hdrH * 0.52);
      }
      const activeKeyHits = new Map();
      const stampedMeasureKeys = new Map();
@@ -2210,7 +2295,7 @@
        const isStriking = startRel <= 0.04 && endRel >= 0;
        const rhBase = pal.accent || '#0071E3';
        const baseCol = it.isLH
-        ? (isStriking ? '#C084FC' : '#8B5CF6')
+        ? (isStriking ? '#2DD4BF' : '#0D9488')
         : (isStriking ? '#38BDF8' : rhBase);
        c.save();
        c.globalAlpha = isStriking ? 0.98 : 0.86;
@@ -2230,7 +2315,7 @@
         c.fillStyle = '#FFFFFF';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(lbl, bx + bw * 0.5, yTop + bh * 0.5);
+        scoreFillText(c, lbl, bx + bw * 0.5, yTop + bh * 0.5);
        }
        c.restore();
       });
@@ -2270,9 +2355,9 @@
       const depressY = hit ? 2.5 * uScale : 0;
       drawSafeBottomRoundedKey(c, kx, kbY + depressY, kw, kbH - depressY, 5 * uScale);
       if (hit) {
-       c.fillStyle = hit.isLH ? '#8B5CF6' : '#0071E3';
+       c.fillStyle = hit.isLH ? '#0D9488' : '#0071E3';
       } else if (imprinted) {
-       c.fillStyle = imprinted.isLH ? 'rgba(139, 92, 246, 0.24)' : 'rgba(56, 189, 248, 0.26)';
+       c.fillStyle = imprinted.isLH ? 'rgba(13, 148, 136, 0.22)' : 'rgba(56, 189, 248, 0.24)';
       } else {
        c.fillStyle = pureAlpha
         ? (useDarkSurface ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.94)')
@@ -2289,20 +2374,20 @@
        c.fillStyle = hit ? '#FFFFFF' : (pc === 0 ? '#0071E3' : '#6E6E73');
        c.textAlign = 'center';
        c.textBaseline = 'bottom';
-       c.fillText(pc === 0 ? `C${oct}` : (jianpuWhiteMap[pc] || ''), kx + kw * 0.5, kbY + kbH - 4 * uScale);
+       scoreFillText(c, pc === 0 ? `C${oct}` : (jianpuWhiteMap[pc] || ''), kx + kw * 0.5, kbY + kbH - 4 * uScale);
       }
       if (imprinted && !hit && kw >= 11 * uScale) {
        c.beginPath();
        c.arc(kx + kw * 0.5, kbY + kbH * 0.62, Math.min(kw * 0.36, 8.5 * uScale), 0, Math.PI * 2);
-       c.fillStyle = imprinted.isLH ? '#8B5CF6' : '#0071E3';
+       c.fillStyle = imprinted.isLH ? '#0D9488' : '#0071E3';
        c.fill();
        c.font = `700 ${Math.max(7, Math.round(8.5 * uScale))}px ${tabFont}`;
        c.fillStyle = '#FFFFFF';
        c.textBaseline = 'middle';
-       c.fillText(String(imprinted.order), kx + kw * 0.5, kbY + kbH * 0.62);
+       scoreFillText(c, String(imprinted.order), kx + kw * 0.5, kbY + kbH * 0.62);
       }
       if (hit && fxMode !== 'off') {
-       renderDeterministicPointFX(c, kx + kw * 0.5, isFlowUp ? (kbY + kbH - 5 * uScale) : (kbY + 6 * uScale), hit.dtSec, hit.durSec, hit.seed, uScale, hit.isLH ? '#C084FC' : (pal.accent || '#38BDF8'), fxMode);
+       renderDeterministicPointFX(c, kx + kw * 0.5, isFlowUp ? (kbY + kbH - 5 * uScale) : (kbY + 6 * uScale), hit.dtSec, hit.durSec, hit.seed, uScale, hit.isLH ? '#2DD4BF' : (pal.accent || '#38BDF8'), fxMode);
       }
      });
      for (let m = lo; m <= hi; m++) {
@@ -2314,7 +2399,7 @@
       const hit = activeKeyHits.get(m);
       const imprinted = !isWaterfall && stampedMeasureKeys.get(m);
       drawSafeBottomRoundedKey(c, kx, kbY, kw, bh, 3.5 * uScale);
-      c.fillStyle = hit ? (hit.isLH ? '#A855F7' : '#38BDF8') : (imprinted ? '#3B82F6' : '#1D1D1F');
+      c.fillStyle = hit ? (hit.isLH ? '#14B8A6' : '#38BDF8') : (imprinted ? '#3B82F6' : '#1D1D1F');
       c.fill();
       c.strokeStyle = hit ? '#FFFFFF' : 'rgba(255,255,255,0.22)';
       c.lineWidth = 0.9 * uScale;
@@ -2380,7 +2465,7 @@
      if (!state._activeOverlayFlags || state._activeOverlayFlags.barNum || chordStr) {
       const prefix = morph < 0.45 ? '下小节预备 · ' : '';
       const hdrTxt = chordStr ? `${prefix}${chordStr} · 第${measure.bar}小节${ morph > 0.5 ? capoTag : '' }` : `${prefix}第 ${measure.bar} 小节${ morph > 0.5 ? capoTag : '' }`;
-      c.fillText(hdrTxt, cardX + cardW * 0.5, cardY + 6 * uScale);
+      scoreFillText(c, hdrTxt, cardX + cardW * 0.5, cardY + 6 * uScale);
      }
      const gx0 = cardX + cardW * (isMono3D ? 0.20 : 0.15);
      const gw  = cardW * (isMono3D ? 0.64 : 0.70);
@@ -2411,7 +2496,7 @@
       c.fillStyle = accentCol;
       c.textAlign = 'right';
       c.textBaseline = 'middle';
-      c.fillText(`${baseFret}品`, nL.x - 6 * uScale, nL.y + dy * 0.5);
+      scoreFillText(c, `${baseFret}品`, nL.x - 6 * uScale, nL.y + dy * 0.5);
      } else {
       c.strokeStyle = inkCol;
       c.lineWidth = 4.2 * uScale;
@@ -2428,7 +2513,7 @@
       c.fillStyle = subCol;
       c.textAlign = 'left';
       c.textBaseline = 'middle';
-      c.fillText(`${realFret}`, pR.x + 5 * uScale, (nL.y + (r - 0.5) * dy));
+      scoreFillText(c, `${realFret}`, pR.x + 5 * uScale, (nL.y + (r - 0.5) * dy));
       if ([3, 5, 7, 9, 12, 15, 17].includes(realFret)) {
        const midPt = mapBoardPt(cols * 0.5, r - 0.5);
        c.fillStyle = useLightInk ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.06)';
@@ -2475,7 +2560,7 @@
       c.fillStyle = subCol;
       c.textAlign = 'center';
       c.textBaseline = 'top';
-      c.fillText(`${strNum}弦`, pB.x, pB.y + 5 * uScale);
+      scoreFillText(c, `${strNum}弦`, pB.x, pB.y + 5 * uScale);
      }
      if (showShiftArcs && uniqueNodes.length > 1) {
       const byStr = new Map();
@@ -2576,7 +2661,7 @@
        c.fillStyle = isNowHit ? (nd.tech==='harmonic'?nodeCol:'#FFFFFF') : inkCol;
        c.textAlign = 'center';
        c.textBaseline = 'middle';
-       c.fillText(fretLabel, drawX, drawY + 0.4 * uScale);
+       scoreFillText(c, fretLabel, drawX, drawY + 0.4 * uScale);
       }
       c.restore();
       if (recordHits && isMainCard && !nd.outgoing && !state.isExporting && mainCanvas._currentVirtScale) {
@@ -2599,7 +2684,7 @@
        c.font = `700 ${Math.round(12.5 * uScale)}px ${tabFont}`;
        c.fillStyle = accentCol;
        c.textAlign = 'center'; c.textBaseline = 'bottom';
-       c.fillText(activeLyricOrRemarkNow, cardX + cardW * 0.5, cardY + cardH - 16 * uScale);
+       scoreFillText(c, activeLyricOrRemarkNow, cardX + cardW * 0.5, cardY + cardH - 16 * uScale);
       }
       const bTot = Math.max(1, Math.round(score.beatsPerBar));
       const curWholeBeat = Math.floor(Math.max(0, beatInBar));
@@ -2618,7 +2703,9 @@
     function resolveActiveStandingVisualizerKind(score) {
      const mode = state.standingInstrumentMode || 'auto';
      if (mode !== 'auto') return mode;
-     if (score.onlyDrums || score.tracks?.find(t=>String(t.id)===String(score.activeTrackId))?.drums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') return 'drum_pad';
+     if (score.onlyDrums || score.tracks?.find(t=>String(t.id)===String(score.activeTrackId))?.drums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') {
+      return (typeof ensureScoreDrumVisual === 'function' ? ensureScoreDrumVisual(score).mode : 'drum_hybrid') || 'drum_hybrid';
+     }
      if (score.notationKind === 'jianpu_grand' || score.notationKind === 'jianpu' || score.notationKind === 'staff5_only') return 'piano_waterfall';
      return 'guitar_grid';
     }
@@ -2665,11 +2752,11 @@
      c.font = `700 ${Math.round(12.5 * uScale)}px Inter, "Noto Sans SC", sans-serif`;
      c.fillStyle = pal.accent;
      c.textAlign = 'left'; c.textBaseline = 'top';
-     c.fillText(`${modeTitle} · 第 ${curM.bar} 小节`, cardX + 16 * uScale, cardY + 10 * uScale);
+     scoreFillText(c, `${modeTitle} · 第 ${curM.bar} 小节`, cardX + 16 * uScale, cardY + 10 * uScale);
      if (liveTones.length > 0) {
       c.textAlign = 'right';
       c.fillStyle = pal.ink;
-      c.fillText(`当前发音: ${liveTones.slice(0, 6).join(' + ')}`, cardX + cardW - 16 * uScale, cardY + 10 * uScale);
+      scoreFillText(c, `当前发音: ${liveTones.slice(0, 6).join(' + ')}`, cardX + cardW - 16 * uScale, cardY + 10 * uScale);
      }
      const savedStaffMode = state.staffMode;
      const savedHelper = state.staff5NoteHelper;
@@ -2730,8 +2817,14 @@
       drawStandingNotationShowcaseStage(c, score, visKind, barIdx, beatInBar, timeSec, virtW, curTop, areaH, pal, uScale, pureAlpha, stMul, forceSingleCard);
       return;
      }
+     const isDrumVis = visKind === 'drum_hybrid' || visKind === 'drum_pad' || visKind === 'drum_lanes';
+     if (isDrumVis) {
+      const stageTop = pureAlpha ? 0 : Math.min(curTop, 8);
+      const stageH = Math.max(120, curTop + areaH - stageTop);
+      drawStandingDrumPadCard(c, score, curM, barIdx, 0, stageTop, virtW, stageH, true, beatInBar, timeSec, pal, uScale, pureAlpha, visKind);
+      return;
+     }
      const stStyle = state.standingStyle || 'dual_deck';
-     const isDrumVis = visKind === 'drum_pad' || visKind === 'drum_lanes';
      const isGiantSingle = forceSingleCard || isDrumVis || state.barsPerRowMode === '1bar' || stMul >= 2.15 || stStyle !== 'dual_deck';
      const useDual = !isGiantSingle && nextM && virtW >= 480;
      const mEffBeats = Math.max(0.5, getMeasureEffectiveBeats(curM, score));
@@ -2742,7 +2835,7 @@
      const easeU = rawPhase * rawPhase * (3 - 2 * rawPhase); // smoothstep: u(0)=0, u(1)=1, u'(0)=u'(1)=0!
      const maxAllowH = pureAlpha ? (areaH * Math.min(1.26, 0.65 + stMul * 0.18)) : (areaH * 0.99);
      const targetH = Math.min(maxAllowH, 235 * uScale * stMul);
-     const cardH = Math.max(145, targetH);
+      const cardH = isDrumVis ? Math.min(virtW * 0.9, areaH * 0.94, Math.max(targetH, areaH * 0.76)) : Math.max(145, targetH);
      const aspectRatioCard = isDrumVis ? 1.12 : 0.94;
      const cardW = Math.min(virtW * (useDual ? 0.54 : 0.98), cardH * aspectRatioCard);
      const effUScale = uScale * Math.max(0.85, Math.min(3.4, cardH / 225));
@@ -2801,7 +2894,7 @@
       c.restore();
      } else {
       const mainX = (virtW - cardW) * 0.5;
-      if (easeU > 0.01 && nextM) {
+      if (!isDrumVis && easeU > 0.01 && nextM) {
        c.save();
        c.globalAlpha *= (1.0 - easeU);
        renderChosenCard(curM, barIdx, mainX - easeU * cardW * 0.28, cardY, cardW, cardH, true, beatInBar, effUScale, easeU < 0.5, 1.0);
@@ -2824,13 +2917,27 @@
       };
      }
     }
-    function renderFrameDeterministic(timeSec, targetCanvas, targetCtx) {
-     const info=drawScoreFrame(timeSec,targetCanvas,targetCtx);
-     if(state.activeWorkspace==='editor'&&!targetCanvas){drawReviewSelection();return info;}
-     const s=getActiveScore(),canvas=targetCanvas||mainCanvas,c=targetCtx||mainCtx;
+    function renderFrameDeterministic(timeSec, targetCanvas, targetCtx, foreground) {
+     const canvas = targetCanvas || mainCanvas;
+     const score = getActiveScore();
+     const images = loadedPageImagesMap.get(score.id) || [];
+     const live = canvas === mainCanvas && !state.isExporting;
+     const review = live && state.activeWorkspace === 'editor';
+     const vector = foreground || (live ? new ScoreSvgContext(canvas, 'score-live') : null);
+     const ctx = targetCtx || mainCtx;
+     const c = vector || ctx;
+     if (live) ctx.clearRect(0, 0, canvas.width, canvas.height);
+     const info = drawScoreFrame(timeSec, canvas, c, vector);
+     if (!review) drawScoreCaptionAndHit(timeSec, vector || c, canvas, score, info);
+     if (review) drawReviewSelection(vector || c);
+     if (live) showScoreSvg(canvas, vector);
+     return info;
+    }
+
+    function drawScoreCaptionAndHit(timeSec,c,canvas,s,info) {
      if(!s.caption&&(!s.hitEffect||s.hitEffect==='none'))return info;
      const w=canvas.width,h=canvas.height,unit=Math.min(w,h);c.save();c.setTransform(1,0,0,1,0,0);
-     if(s.caption && (s.matteOnly||state.renderSource.startsWith('raw')||state.cameraMode==='standing'||state.cameraMode==='ribbon')){c.font=`600 ${Math.max(11,unit*.036)}px Inter,system-ui`;c.fillStyle=state.theme==='alpha-light'?'white':getPalette().ink;c.textAlign='right';c.textBaseline='bottom';c.fillText(s.caption,w*.975,h*.99,w*.60);}
+     if(s.caption && (s.matteOnly||state.renderSource.startsWith('raw')||state.cameraMode==='standing'||state.cameraMode==='ribbon')){c.font=`600 ${Math.max(11,unit*.036)}px Inter,system-ui`;c.fillStyle=state.theme==='alpha-light'?'white':getPalette().ink;c.textAlign='right';c.textBaseline='bottom';scoreFillText(c, s.caption,w*.975,h*.99,w*.60);}
      if(s.hitEffect && s.hitEffect!=='none' && timeSec>=0 && !reducedScoreMotion.matches){
       const events=info.activeMeasure?.events||[],attack=events.filter(e=>e.beat<=info.beatInBar&&e.notes?.some(n=>!n.isTiedDest)).at(-1);
       const since=s.matteOnly?info.beatInBar%1:attack?info.beatInBar-attack.beat:Infinity;
@@ -2844,13 +2951,13 @@
      }
      c.restore();return info;
     }
-    function drawScoreFrame(timeSec, targetCanvas, targetCtx) {
+    function drawScoreFrame(timeSec, targetCanvas, targetCtx, foreground) {
      const cnv = targetCanvas || mainCanvas;
      const c = targetCtx || mainCtx;
      const realW = cnv.width;
      const realH = cnv.height;
      const aspect = realW / Math.max(1, realH);
-     const isLiveMobileNarrow = !state.isExporting && window.innerWidth < 680;
+     const isLiveMobileNarrow = cnv === mainCanvas && !state.isExporting && window.innerWidth < 680;
      const virtW = isLiveMobileNarrow
       ? (aspect < 0.85 ? 540 : 780)
       : (aspect < 0.85 ? 760 : 1280);
@@ -2884,16 +2991,52 @@
      const imgs = loadedPageImagesMap.get(score.id) || [];
      if ((score.matteOnly || state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && imgs.length > 0) {
       let mMode = 'opaque';
+      const activePageIdx = Math.min(imgs.length - 1, activeM?.origBox?.pageIdx || 0);
+      const activePageMatte = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(score, activePageIdx) : null;
+      const pageCustomHex = activePageMatte && activePageMatte.inkMode === 'custom' && /^#[0-9a-fA-F]{6}$/.test(activePageMatte.inkColor || '') ? activePageMatte.inkColor : null;
       if (state.theme === 'screen-black') mMode = 'screen-black';
       else if (state._rawOverlayMatteOpts && state._rawOverlayMatteOpts.inkHex) mMode = 'alpha-hex';
+      else if (pageCustomHex && state.renderSource !== 'rawslice') mMode = 'alpha-hex';
+      else if (activePageMatte && activePageMatte.inkMode === 'white' && state.renderSource !== 'rawslice') mMode = 'alpha-white';
       else if (state.renderSource === 'raw_alpha_white' || state.theme === 'alpha-light') mMode = 'alpha-white';
       else if (state.renderSource === 'raw_alpha_dark' || state.theme === 'alpha-ink') mMode = 'alpha-dark';
-      const mOpts = Object.assign({ mode: score.matteOnly && mMode==='opaque'?'alpha-dark':mMode }, state._rawOverlayMatteOpts || {});
-      drawOriginalScoreWithLivePointer(c, realW, realH, score, barIdx, beatInBar, isCountIn, !state.isExporting, mOpts);
+      const mOpts = Object.assign({
+        mode: score.matteOnly && mMode === 'opaque' ? 'alpha-dark' : mMode,
+        inkHex: pageCustomHex || undefined
+      }, state._rawOverlayMatteOpts || {});
+      if (!state._rawOverlayMatteOpts?.inkHex && !pageCustomHex && score.stageAppearance && state.renderSource !== 'rawslice') {
+       mOpts.mode = 'alpha-hex';
+       mOpts.inkHex = pal.ink;
+      }
+      mOpts.accentHex ||= pal.accent;
+      mOpts.paper = score.stageAppearance && c.canvas === mainCanvas ? pal.bg : null;
+      mOpts.foreground = foreground;
+      const rawGeom = drawOriginalScoreWithLivePointer(c, realW, realH, score, barIdx, beatInBar, isCountIn, !state.isExporting, mOpts);
+     if (typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
+       MotionFxEngine.drawGraphicalMetronomeOverlay(foreground || c, realW, realH, score, barIdx, beatInBar, isCountIn, {
+       accentHex: (mOpts && mOpts.accentHex) || pal.accent,
+       isDarkBg: mMode === 'alpha-white' || mMode === 'screen-black',
+       barGeom: rawGeom,
+       skipCorner: Boolean(state._suppressInnerMetronome)
+      });
+     }
+     if (cnv === mainCanvas && !state.isExporting) {
+      mainCanvas._stageHitBoxes = {
+       w: realW, h: realH, isMatte: true,
+       title: { x: realW * 0.28, y: 6, w: realW * 0.44, h: 30 },
+       tempo: { x: 16, y: 8, w: 150, h: 28 },
+       chords: { x: realW * 0.62, y: 8, w: realW * 0.24, h: 52 },
+       metronome: { x: realW - 146, y: 10, w: 132, h: 72 },
+       fretboard: { x: realW * 0.08, y: realH - 72, w: realW * 0.84, h: 62 },
+       activeBar: rawGeom ? { bar: activeM?.bar || 1, x: rawGeom.barLeft, y: rawGeom.my0, w: Math.max(24, rawGeom.barRight - rawGeom.barLeft), h: Math.max(24, rawGeom.my1 - rawGeom.my0) } : null
+      };
+     }
       return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
      }
      if (c.setTransform) c.setTransform(1, 0, 0, 1, 0, 0);
      c.save();
+    let gpActiveBarGeom = null;
+    const stageHits = (cnv === mainCanvas && !state.isExporting) ? { w: realW, h: realH, isMatte: false, bars: [], rows: [] } : null;
      try {
      c.clearRect(0, 0, realW, realH);
      if (pal.bg) {
@@ -2923,31 +3066,57 @@
      const titleFont = OFL_FONTS[state.titleFontKey] || OFL_FONTS.garamond;
      const isRibbonStrip = aspect >= 3.0;
      const sidePad = Math.max(28, virtW * 0.042);
+    const se = score.stageElements || {};
+    const hasHeaderChords = Boolean(state.showAnnotations && state.showChordDiagrams && score.chordDiagrams && score.chordDiagrams.length > 0 && !se.hideHeaderChords);
      let curTop = topOffsetVirt + (isRibbonStrip ? 14 : (topOffsetVirt > 0 ? 14 : 24));
      if (!isRibbonStrip && topOffsetVirt === 0 && !(state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') && !isLiveMobileNarrow && state.cameraMode === 'page') {
       c.font = `700 ${Math.round(24 * state.titleScale)}px ${titleFont}`;
       c.fillStyle = pal.ink; c.textAlign = 'center';
-      c.fillText(score.title, virtW * 0.5, curTop + 20);
+      scoreFillText(c, score.title, virtW * 0.5, curTop + 20);
       if (score.subtitle) {
        c.font = `500 ${Math.round(12 * state.titleScale)}px ${titleFont}`;
        c.fillStyle = pal.inkSub;
-       c.fillText(score.subtitle, virtW * 0.5, curTop + 39);
+       scoreFillText(c, score.subtitle, virtW * 0.5, curTop + 39);
       }
       const preset = TUNING_PRESETS[score.tuningKey] || TUNING_PRESETS.standard;
       c.font = `500 11.5px ${titleFont}`;
       c.fillStyle = pal.inkSub; c.textAlign = 'left';
-      c.fillText(preset.name, sidePad, curTop + 34);
+      scoreFillText(c, preset.name, sidePad, curTop + 34);
       c.font = `700 14px ${titleFont}`;
       c.fillStyle = pal.ink;
-      c.fillText(`♩ = ${score.bpm}`, sidePad, curTop + 54);
-      if (state.showAnnotations && state.showChordDiagrams && score.chordDiagrams && score.chordDiagrams.length > 0) {
-       const totalDiagW = score.chordDiagrams.length * 64;
-       const startDX = virtW - sidePad - totalDiagW;
-       score.chordDiagrams.forEach((dg, dIdx) => {
-        drawChordDiagramMini(c, dg, startDX + dIdx * 64, curTop + 12, 0.86, pal.ink, pal.inkSub, titleFont);
+     scoreFillText(c, `♩ = ${Math.round(score.bpm || 96)}  (${score.beatsPerBar || 4}/${score.beatUnit || 4})${score.capo > 0 ? `  ·  Capo ${score.capo}` : ''}`, sidePad, curTop + 54);
+     if (stageHits) {
+      stageHits.title = { x: (virtW * 0.22) * vScale, y: (curTop - 2) * vScale, w: (virtW * 0.56) * vScale, h: 46 * vScale };
+      stageHits.tempo = { x: (sidePad - 6) * vScale, y: (curTop + 20) * vScale, w: 220 * vScale, h: 42 * vScale };
+     }
+     let hdrChordsWrapped = false;
+     if (hasHeaderChords) {
+      const cMul = Math.max(0.65, Math.min(1.5, Number(se.chordScale) || 1.0));
+      const cAlpha = Math.max(0.15, Math.min(1.0, se.chordOpacity != null ? Number(se.chordOpacity) : 1.0));
+      const cDy = Number(se.chordOffsetY) || 0;
+      const stepW = 64 * cMul;
+      const maxPerRow = Math.max(1, Math.min(score.chordDiagrams.length, Math.floor((virtW - sidePad * 2) / stepW)));
+      const shownDiags = score.chordDiagrams.slice(0, maxPerRow);
+      const totalDiagW = shownDiags.length * stepW;
+      const mvCur = typeof MotionFxEngine !== 'undefined' && MotionFxEngine.ensureScoreMetronomeVisual ? MotionFxEngine.ensureScoreMetronomeVisual(score) : null;
+      const rightReserve = (mvCur && mvCur.mode !== 'off' && mvCur.mode !== 'barline_pulse' && (!mvCur.corner || mvCur.corner === 'top-right')) ? 148 : 0;
+      c.font = `700 ${Math.round(24 * state.titleScale)}px ${titleFont}`;
+      const titleRightX = virtW * 0.5 + scoreMeasureText(c, score.title || '').width * 0.5 + 22;
+      const rightStartDX = virtW - sidePad - rightReserve - totalDiagW;
+      hdrChordsWrapped = virtW < 940 || rightStartDX < Math.max(sidePad + 200, titleRightX);
+      const startDX = hdrChordsWrapped ? Math.max(sidePad, (virtW - totalDiagW) * 0.5 + 8 * cMul) : rightStartDX;
+      const diagRowY = (hdrChordsWrapped ? curTop + 78 : curTop + 20) + cDy;
+      c.save();
+      c.globalAlpha *= cAlpha;
+       shownDiags.forEach((dg, dIdx) => {
+       drawChordDiagramMini(c, dg, startDX + dIdx * stepW, diagRowY, 0.78 * cMul, pal.ink, pal.inkSub, titleFont);
        });
+      c.restore();
+      if (stageHits) {
+       stageHits.chords = { x: (startDX - 8) * vScale, y: (diagRowY - 16) * vScale, w: (totalDiagW + 16) * vScale, h: (58 * cMul) * vScale };
       }
-      curTop += 74;
+      }
+     curTop += hasHeaderChords ? (hdrChordsWrapped ? 142 : 100) : 74;
      } else if (state._activeOverlayFlags) {
       const fl = state._activeOverlayFlags;
       const hdrParts = [];
@@ -2956,21 +3125,33 @@
       if (hdrParts.length > 0) {
        c.font = `700 ${Math.round(15 * state.titleScale)}px ${titleFont}`;
        c.fillStyle = pal.ink; c.textAlign = 'center';
-       c.fillText(hdrParts.join('  ·  '), virtW * 0.5, curTop + 14);
+       scoreFillText(c, hdrParts.join('  ·  '), virtW * 0.5, curTop + 14);
        curTop += 28;
       }
      } else if (!isRibbonStrip) {
       c.font = `700 ${Math.round(15 * state.titleScale)}px ${titleFont}`;
       c.fillStyle = pal.ink; c.textAlign = 'left';
-      c.fillText(`${score.caption||score.title}  ·  ♩=${score.bpm}  (${score.beatsPerBar}/${score.beatUnit})`, sidePad, curTop + 14);
+      scoreFillText(c, `${score.caption||score.title}  ·  ♩=${score.bpm}  (${score.beatsPerBar}/${score.beatUnit})`, sidePad, curTop + 14);
+     if (stageHits) {
+      stageHits.title = { x: sidePad * vScale, y: (curTop - 2) * vScale, w: (virtW * 0.56) * vScale, h: 28 * vScale };
+      stageHits.tempo = { x: sidePad * vScale, y: (curTop - 2) * vScale, w: 220 * vScale, h: 28 * vScale };
+     }
       curTop += 32;
      }
-     const showFret = !score.matteOnly && !isDrumTrack(score) && state.showFretboard && state.cameraMode !== 'standing' && !isRibbonStrip && (virtH - curTop > 225);
-     const fretH = showFret ? 78 * uScale : 0;
+    const fretMin = Boolean(se.fretMinimized);
+    const fretScaleMul = Math.max(0.65, Math.min(1.6, Number(se.fretScale) || 1.0));
+    const showFret = !score.matteOnly && !isDrumTrack(score) && state.showFretboard && !fretMin && state.cameraMode !== 'standing' && !isRibbonStrip && (virtH - curTop > 225);
+    const fretH = showFret ? (78 * uScale * fretScaleMul) : 0;
      const scoreAreaH = Math.max(96, virtH - curTop - fretH - (showFret ? 20 : 12));
      const s5H = 29 * uScale;
-     const midG = 32 * uScale;
+    const stackGapMul = Math.max(0.55, Math.min(2.2, Number(se.staffStackGap) || 1.0));
+    const midG = 32 * uScale * stackGapMul;
      const tbH = 50 * uScale;
+    const hasInlineChordDiag = Boolean(state.showAnnotations && state.showChordDiagrams && score.measures.some((m) => Boolean(m.chord)));
+    const chordTopPad = (hasInlineChordDiag ? 58 : (state.showAnnotations && score.measures.some((m) => Boolean(m.chord)) ? 32 : 16)) * uScale;
+    const flowModeGp = (score.motionConfig && score.motionConfig.flowMode) || 'cursor';
+    const phStyleGp = (score.motionConfig && score.motionConfig.playheadStyle) || 'line';
+    const useConveyorGp = (state.cameraMode === 'ribbon' || state.cameraMode === 'dof' || flowModeGp === 'conveyor');
      const hasCoupledVocalTrack = score.measures.some(m => m.vocalEvents && m.vocalEvents.length > 0);
      const isGrandPianoJianpu = score.notationKind === 'jianpu_grand' || score.measures.some(m => m.lhEvents && m.lhEvents.length > 0);
      const coupledJpExtra = 46 * uScale;
@@ -2989,13 +3170,25 @@
                 : s5H))))));
      if (state.cameraMode === 'standing') {
       drawStandingChordGridStage(c, score, barIdx, beatInBar, Math.max(0, timeSec), virtW, curTop, scoreAreaH, pal, uScale, virtW < 460);
-     } else if (state.cameraMode === 'page' || state.cameraMode === 'wipe') {
+    } else if ((state.cameraMode === 'page' || state.cameraMode === 'wipe') && !useConveyorGp) {
       let cleanRows = [];
-      if (state.barsPerRowMode === '1bar') {
+      const segMode = score.motionConfig?.segmentMode || 'auto';
+      if (segMode === '1bar' || (segMode === 'auto' && state.barsPerRowMode === '1bar')) {
        cleanRows = score.measures.map(m => [m]);
-      } else if (state.barsPerRowMode === '2bar') {
+      } else if (segMode === '2bar' || (segMode === 'auto' && state.barsPerRowMode === '2bar')) {
        for (let k = 0; k < score.measures.length; k += 2) {
         cleanRows.push(score.measures.slice(k, k + 2));
+       }
+      } else if (segMode === '4bar') {
+       for (let k = 0; k < score.measures.length; k += 4) {
+        cleanRows.push(score.measures.slice(k, k + 4));
+       }
+      } else if (segMode === 'custom_phrase' && Array.isArray(score.motionConfig?.customBreaks) && score.motionConfig.customBreaks.length) {
+       const brks = [...new Set([1, ...score.motionConfig.customBreaks.map(n => Math.max(1, Math.min(score.measures.length, Math.round(Number(n) || 1))))])].sort((a, b) => a - b);
+       for (let bi = 0; bi < brks.length; bi++) {
+        const startI = brks[bi] - 1;
+        const endI = bi + 1 < brks.length ? brks[bi + 1] - 1 : score.measures.length;
+        if (endI > startI) cleanRows.push(score.measures.slice(startI, endI));
        }
       } else if (aspect <= 0.90) {
        for (let k = 0; k < score.measures.length;) {
@@ -3013,13 +3206,13 @@
        cleanRows = Array.from(rowMap.values());
       }
       const activeRowIdx = Math.max(0, cleanRows.findIndex(arr => arr.some(x => x.bar === activeM.bar)));
-      const isSingleRowLocked = state.barsPerRowMode === '1bar' || topOffsetVirt > 0 || (state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') || (isLiveMobileNarrow && aspect > 0.95);
+      const isSingleRowLocked = segMode === '1bar' || segMode === '2bar' || segMode === '4bar' || segMode === 'custom_phrase' || (segMode === 'auto' && state.barsPerRowMode === '1bar') || topOffsetVirt > 0 || (state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') || (isLiveMobileNarrow && aspect > 0.95);
       const isDualVoiceStack = (state.voiceDisplayMode === 'dual_row') && score.measures.some(m => m.voiceStreams && m.voiceStreams.length >= 2);
       const drumHeight=score.showDrums&&!score.onlyDrums?s5H+40*uScale:0;
       const effSingleSysH = (isDualVoiceStack ? (singleSysH * 1.72 * (state.multiVoiceGapScale || 1.0) + 22 * uScale) : singleSysH)+drumHeight;
-      const rowPitchEst = effSingleSysH + 50 * uScale;
-      const maxRowsCap = aspect <= 0.90 ? 3 : 2;
-      const maxRowsFit = isSingleRowLocked ? 1 : Math.min(maxRowsCap, Math.max(1, Math.floor((scoreAreaH + 22 * uScale) / rowPitchEst)));
+     const rowPitchEst = effSingleSysH + Math.max(54 * uScale, chordTopPad + 22 * uScale);
+      const maxRowsCap = segMode === 'page' ? 4 : (aspect <= 0.90 ? 3 : 2);
+      const maxRowsFit = (isSingleRowLocked && segMode !== 'page') ? 1 : Math.min(maxRowsCap, Math.max(1, Math.floor((scoreAreaH + 22 * uScale) / rowPitchEst)));
       const visibleRows = [];
       if (maxRowsFit === 1) {
        visibleRows.push(activeRowIdx);
@@ -3028,25 +3221,45 @@
        const startR = Math.min(maxStart, activeRowIdx);
        for (let k = 0; k < Math.min(maxRowsFit, cleanRows.length); k++) visibleRows.push(startR + k);
       }
-      const rowSpacing = effSingleSysH + 52 * uScale;
-      const startY = curTop + Math.max(18, (scoreAreaH - Math.min(cleanRows.length, maxRowsFit) * rowSpacing + 30) * 0.35);
+     const rowSpacing = effSingleSysH + Math.max(56 * uScale, chordTopPad + 24 * uScale);
+     const startY = curTop + Math.max(chordTopPad + 8, (scoreAreaH - Math.min(cleanRows.length, maxRowsFit) * rowSpacing + chordTopPad) * 0.36);
       visibleRows.forEach((rIdx, slot) => {
        if (rIdx < 0 || rIdx >= cleanRows.length) return;
        const rowMeasures = cleanRows[rIdx];
-       const ry = startY + slot * rowSpacing;
+      const rowOff = (se.rowOffsets && se.rowOffsets[rIdx]) ? se.rowOffsets[rIdx] : { dx: 0, dy: 0 };
+      const ry = startY + slot * rowSpacing + (Number(rowOff.dy) || 0);
        const fullRowW = virtW - sidePad * 2;
        const usedRowW = (state.barsPerRowMode !== '1bar' && rowMeasures.length === 1 && cleanRows[0].length >= 3) ? fullRowW * 0.42 : fullRowW;
        const rowGiantMul = state.barsPerRowMode === '1bar' ? Math.min(1.85, Math.max(1.22, scoreAreaH / Math.max(90, singleSysH * 1.55))) : 1.0;
        const weights = rowMeasures.map(m => Math.max(4, m.events.length));
        const wSum = weights.reduce((a, b) => a + b, 0);
-       let curX = sidePad;
+      let curX = sidePad + (Number(rowOff.dx) || 0);
+      if (stageHits) {
+       stageHits.rows.push({ rowIdx: rIdx, x: curX * vScale, y: (ry - chordTopPad * 0.65) * vScale, w: usedRowW * vScale, h: (effSingleSysH + chordTopPad * 0.8) * vScale });
+      }
        const vMode = state.voiceDisplayMode || 'merged';
        const gapMul = Math.max(0.65, Math.min(1.65, state.multiVoiceGapScale || 1.0));
        const splitFrac = Math.max(0.35, Math.min(0.65, (state.multiVoiceSplitPct || 50) / 100));
        rowMeasures.forEach((m, mInRow) => {
         const mw = (weights[mInRow] / wSum) * usedRowW;
         const isCur = m.bar === activeM.bar;
-        const effU = uScale * rowGiantMul;
+       const singleBarZoom = Math.max(0.70, Math.min(2.1, Number(se.barZoomMap && se.barZoomMap[m.bar]) || 1.0));
+       const beatBounceMul = (isCur && flowModeGp === 'beat_bounce') ? (1 + 0.045 * Math.exp(-(beatInBar - Math.floor(beatInBar)) * 6.5)) : 1.0;
+       const effU = uScale * rowGiantMul;
+       const barScaleEff = singleBarZoom * beatBounceMul;
+       c.save();
+       if (Math.abs(barScaleEff - 1) > 0.004) {
+        const bCx = curX + mw * 0.5;
+        const bCy = ry + effSingleSysH * 0.5;
+        c.translate(bCx, bCy);
+        c.scale(barScaleEff, barScaleEff);
+        c.translate(-bCx, -bCy);
+       }
+        if (!isCur && (flowModeGp === 'cinematic_dof' || flowModeGp === 'dof_sweep')) {
+         c.globalAlpha *= 0.80;
+       } else if (!isCur && flowModeGp === 'spotlight') {
+        c.globalAlpha *= 0.42;
+       }
         const has2Voices = m.voiceStreams && m.voiceStreams.length >= 2;
         if (vMode === 'dual_row' && has2Voices) {
          const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
@@ -3064,14 +3277,15 @@
           c.stroke();
           c.font = `700 ${Math.round(8.5 * subU)}px Inter, sans-serif`;
           c.fillStyle = pal.accent; c.textAlign = 'right';
-          c.fillText('V1', curX - 6 * subU, ry + 12 * subU);
-          c.fillText('V2', curX - 6 * subU, ry2 + 12 * subU);
+          scoreFillText(c, 'V1', curX - 6 * subU, ry + 12 * subU);
+          scoreFillText(c, 'V2', curX - 6 * subU, ry2 + 12 * subU);
           c.restore();
          }
          if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
           const px = curX + geom1.clefPad + barProg * geom1.usableW;
           c.strokeStyle = pal.accent; c.lineWidth = 2.4 * uScale;
           c.beginPath(); c.moveTo(px, ry - 8 * subU); c.lineTo(px, geom2.sysBot + 8 * subU); c.stroke();
+         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom2.sysBot * vScale };
          }
         } else if (vMode === 'side_by_side' && has2Voices) {
          const gapX = 10 * effU * gapMul;
@@ -3087,50 +3301,116 @@
           c.strokeStyle = pal.accent; c.lineWidth = 2.1 * uScale;
           c.beginPath(); c.moveTo(pxL, ry - 8 * uScale); c.lineTo(pxL, gL.sysBot + 8 * uScale); c.stroke();
           c.beginPath(); c.moveTo(pxR, ry - 8 * uScale); c.lineTo(pxR, gR.sysBot + 8 * uScale); c.stroke();
+         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: gL.sysBot * vScale };
          }
         } else {
          const geom = drawStandardMeasureEngraving(c, score, m, curX, ry, mw, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU, mInRow === 0);
-         if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+        if (stageHits) {
+         stageHits.bars.push({ bar: m.bar, rowIdx: rIdx, x: curX * vScale, y: (ry - 16 * uScale) * vScale, w: mw * vScale, h: (geom.sysBot - ry + 28 * uScale) * vScale });
+        }
+        if (isCur) {
+         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom.sysBot * vScale };
           const px = curX + geom.clefPad + barProg * geom.usableW;
-          c.strokeStyle = pal.accent;
-          c.lineWidth = 2.4 * uScale;
-          c.beginPath(); c.moveTo(px, ry - 10 * uScale); c.lineTo(px, geom.sysBot + 10 * uScale); c.stroke();
-          c.beginPath(); c.arc(px, ry - 10 * uScale, 3.8 * uScale, 0, Math.PI * 2);
-          c.fillStyle = pal.accent; c.fill();
+         if (!isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+          if (flowModeGp === 'sweep_fade' || flowModeGp === 'dof_sweep') {
+           c.save();
+           c.fillStyle = pal.bg ? hexToRgbaStr(pal.bg, 0.52) : 'rgba(255,255,255,0.22)';
+           c.fillRect(curX, ry - 12 * uScale, Math.max(0, px - curX), geom.sysBot - ry + 24 * uScale);
+           c.restore();
+          } else if (flowModeGp === 'karaoke_tint') {
+           c.save();
+           c.fillStyle = hexToRgbaStr(pal.accent || '#0071E3', 0.16);
+           c.fillRect(curX, ry - 10 * uScale, Math.max(0, px - curX), geom.sysBot - ry + 20 * uScale);
+           c.restore();
+          }
+          if (phStyleGp !== 'hidden') {
+           c.save();
+           if (phStyleGp === 'glow_beam') {
+            const bg = c.createLinearGradient(px - 14 * uScale, 0, px + 14 * uScale, 0);
+            bg.addColorStop(0, 'rgba(0,0,0,0)');
+            bg.addColorStop(0.5, hexToRgbaStr(pal.accent || '#0071E3', 0.45));
+            bg.addColorStop(1, 'rgba(0,0,0,0)');
+            c.fillStyle = bg;
+            c.fillRect(px - 14 * uScale, ry - 14 * uScale, 28 * uScale, geom.sysBot - ry + 28 * uScale);
+            c.strokeStyle = pal.accent; c.lineWidth = 2.8 * uScale;
+            c.beginPath(); c.moveTo(px, ry - 12 * uScale); c.lineTo(px, geom.sysBot + 12 * uScale); c.stroke();
+           } else if (phStyleGp === 'highlight_band') {
+            c.fillStyle = hexToRgbaStr(pal.accent || '#0071E3', 0.22);
+            c.fillRect(px - 8 * uScale, ry - 10 * uScale, 16 * uScale, geom.sysBot - ry + 20 * uScale);
+           } else if (phStyleGp === 'top_caret') {
+            c.fillStyle = pal.accent;
+            c.beginPath();
+            c.moveTo(px, ry - 4 * uScale);
+            c.lineTo(px - 7 * uScale, ry - 16 * uScale);
+            c.lineTo(px + 7 * uScale, ry - 16 * uScale);
+            c.closePath();
+            c.fill();
+           } else if (phStyleGp === 'bottom_bar') {
+            c.fillStyle = hexToRgbaStr(pal.accent || '#0071E3', 0.85);
+            c.fillRect(curX, geom.sysBot + 8 * uScale, Math.max(4, px - curX), 4.5 * uScale);
+           } else {
+            c.strokeStyle = pal.accent;
+            c.lineWidth = 2.4 * uScale;
+            c.beginPath(); c.moveTo(px, ry - 10 * uScale); c.lineTo(px, geom.sysBot + 10 * uScale); c.stroke();
+            c.beginPath(); c.arc(px, ry - 10 * uScale, 3.8 * uScale, 0, Math.PI * 2);
+            c.fillStyle = pal.accent; c.fill();
+           }
+           c.restore();
+          }
+         }
          }
         }
+       c.restore();
         curX += mw;
        });
       });
      } else {
       const barW = 360 * uScale;
       const anchorX = sidePad + (virtW - sidePad * 2) * 0.36;
-      const ry = curTop + (scoreAreaH - singleSysH) * 0.45;
+      const ribTopPad = isRibbonStrip ? Math.min(chordTopPad, 22 * uScale) : chordTopPad;
+      const maxRy = Math.max(curTop + 6, virtH - singleSysH - 10);
+      const ry = Math.min(maxRy, curTop + Math.max(ribTopPad, (scoreAreaH - singleSysH) * 0.45));
       const streamOff = (barIdx + barProg) * barW;
       c.save();
-      c.beginPath(); c.rect(0, curTop - 20, virtW, scoreAreaH + 36); c.clip();
+     c.beginPath(); c.rect(0, curTop - 10, virtW, scoreAreaH + 26); c.clip();
       score.measures.forEach((m, idx) => {
        const mx = anchorX + idx * barW - streamOff;
        if (mx + barW < -80 || mx > virtW + 80) return;
        c.save();
-       if (state.cameraMode === 'dof') {
+      if (state.cameraMode === 'dof' || flowModeGp === 'cinematic_dof' || flowModeGp === 'dof_sweep') {
         const dist = Math.abs((idx + 0.5) - (barIdx + barProg));
-        if (dist > 0.55 && typeof c.filter === 'string') {
-         c.filter = `blur(${Math.min(4.5, (dist - 0.55) * 3.2).toFixed(1)}px)`;
-         c.globalAlpha = Math.max(0.32, 1 - dist * 0.35);
-        }
+         if (dist > 0.55) c.globalAlpha = Math.max(0.62, 1 - dist * 0.20);
        }
-       drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
+      const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
+      if (idx === barIdx) {
+       gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale };
+      }
        c.restore();
       });
-      if (!state._activeOverlayFlags || state._activeOverlayFlags.playhead) {
+     if (phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
        c.strokeStyle = pal.accent; c.lineWidth = 2.6 * uScale;
        c.beginPath(); c.moveTo(anchorX, ry - 12 * uScale); c.lineTo(anchorX, ry + singleSysH + 12 * uScale); c.stroke();
       }
       c.restore();
      }
      if (showFret) {
+     const fretAlpha = Math.max(0.15, Math.min(1.0, se.fretOpacity != null ? Number(se.fretOpacity) : 1.0));
+     c.save();
+     c.globalAlpha *= fretAlpha;
       renderMiniFretboard(c, sidePad, virtH - fretH - 10, virtW - sidePad * 2, fretH, activeM, beatInBar, score, pal);
+     c.restore();
+     if (stageHits) {
+      stageHits.fretboard = { x: sidePad * vScale, y: (virtH - fretH - 10) * vScale, w: (virtW - sidePad * 2) * vScale, h: fretH * vScale };
+     }
+    } else if (stageHits && !isDrumTrack(score)) {
+     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - 72) * vScale, w: (virtW - sidePad * 2) * vScale, h: 60 * vScale };
+    }
+    if (stageHits) {
+     if (!stageHits.chords) {
+      stageHits.chords = { x: (virtW - sidePad - 310) * vScale, y: (topOffsetVirt + 22) * vScale, w: 155 * vScale, h: 52 * vScale };
+     }
+     stageHits.metronome = { x: (realW - 146), y: 10, w: 132, h: 72 };
+     mainCanvas._stageHitBoxes = stageHits;
      }
      if (isCountIn) {
       c.fillStyle = 'rgba(29,29,31,0.88)';
@@ -3139,10 +3419,17 @@
       c.fill();
       c.font = '700 13px Inter, sans-serif'; c.fillStyle = '#FFFFFF';
       c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(`预备拍 ${countInBeat} / ${score.beatsPerBar}`, virtW * 0.5, topOffsetVirt + 31);
+      scoreFillText(c, `预备拍 ${countInBeat} / ${score.beatsPerBar}`, virtW * 0.5, topOffsetVirt + 31);
      }
      } finally {
       c.restore();
+     }
+     if (!state._suppressInnerMetronome && typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
+      MotionFxEngine.drawGraphicalMetronomeOverlay(c, realW, realH, score, barIdx, beatInBar, isCountIn, {
+       accentHex: pal.accent,
+      isDarkBg: state.theme === 'screen-black' || state.theme === 'alpha-light',
+      barGeom: gpActiveBarGeom
+      });
      }
      return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
     }

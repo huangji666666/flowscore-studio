@@ -1,0 +1,839 @@
+/* =====================================================================
+   OpenScoreFlow v24.0.0-rc.2 UI Polish & Unified Studio Design System
+   - Restores calm Apple Studio neutral palette (#F3F4F6 canvas, #FFFFFF cards,
+     #14171F primary ink, #181B22 dark brand badge, restrained #0071E3 accent)
+   - Fixes desktop navigation placement (top workflow bar on >=768px,
+     native frosted bottom tab bar on mobile <768px)
+   - Separates view switchers vs. inspector menu triggers in #flowTools
+   - Harmonizes all reparented controls inside #flowSheet & #noteEditor
+   - Elevates #intakePage, #publishPage, and #reviewDock to cohesive studio cards
+   - Zero DOM/JS breaking changes; preserves all existing IDs & hooks
+   ===================================================================== */
+:root {
+  --osf-bg: #F3F4F7;
+  --osf-surface: #FFFFFF;
+  --osf-surface-elevated: #FFFFFF;
+  --osf-surface-subtle: #EEF0F5;
+  --osf-surface-hover: #E2E6EF;
+  --osf-glass: rgba(255, 255, 255, 0.88);
+  --osf-border: rgba(15, 23, 42, 0.085);
+  --osf-border-strong: rgba(15, 23, 42, 0.14);
+  --osf-line: rgba(15, 23, 42, 0.085);
+  --osf-line-strong: rgba(15, 23, 42, 0.16);
+  --osf-ink: #14171F;
+  --osf-ink-2: #475060;
+  --osf-ink-3: #5B6475;
+  --osf-brand: #181B22;
+  --osf-on-brand: #FFFFFF;
+  --osf-accent: #0071E3;
+  --osf-accent-hover: #0062C4;
+  --osf-on-accent: #FFFFFF;
+  --osf-accent-soft: rgba(0, 113, 227, 0.10);
+  --osf-accent-border: rgba(0, 113, 227, 0.26);
+  --osf-success: #15803D;
+  --osf-on-success: #FFFFFF;
+  --osf-success-soft: rgba(21, 128, 61, 0.12);
+  --osf-success-ink: #15803D;
+  --osf-danger: #DC2626;
+  --osf-danger-soft: rgba(220, 38, 38, 0.10);
+  --osf-danger-ink: #B91C1C;
+  --osf-warn: #B45309;
+  --osf-on-warn: #FFFFFF;
+  --osf-disabled-bg: #E2E6EF;
+  --osf-disabled-ink: #5B6475;
+  --osf-master-ink: #0F172A;
+  --osf-modal-backdrop: rgba(15, 23, 42, 0.42);
+  --osf-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --osf-shadow-md: 0 8px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --osf-shadow-lg: 0 20px 50px -12px rgba(15, 23, 42, 0.18), 0 4px 14px rgba(15, 23, 42, 0.06);
+  --flow-selected: var(--osf-accent);
+  --flow-tint: var(--osf-accent-soft);
+  --bg-studio: var(--osf-bg);
+  --surface-glass: var(--osf-glass);
+  --border-hairline: var(--osf-border);
+  --ink-primary: var(--osf-ink);
+  --ink-secondary: var(--osf-ink-2);
+  --ink-muted: var(--osf-ink-3);
+  --accent-blue: var(--osf-accent);
+}
+
+.matte-settings,.review-options{min-width:0;color:var(--osf-ink)}
+.matte-settings{display:grid;gap:10px;padding:14px}
+.matte-settings label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.matte-settings label input[type=range]{flex:1;min-width:50px;width:auto}
+.matte-settings label output{min-width:3ch;font-variant-numeric:tabular-nums}
+.matte-preview{width:100%;height:auto;touch-action:none;cursor:crosshair;background:white;border:1px solid var(--osf-border)}
+.review-options{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.review-options select{border:1px solid var(--osf-border-strong);border-radius:8px;padding:6px;background:var(--osf-surface);color:var(--osf-ink)}
+.review-options label{display:flex;gap:4px;align-items:center}
+#reviewDock[data-folded] .review-options,.review-options [hidden]{display:none}
+#sheetBody .matte-settings button[aria-pressed=true]{background:var(--osf-brand);color:var(--osf-surface)}
+
+html, body, #appShell {
+  background-color: var(--osf-bg) !important;
+  color: var(--osf-ink);
+}
+
+/* --- 1. Unified Frosted Studio Header --- */
+#appShell[data-page] .osf-header {
+  order: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0 max(16px, env(safe-area-inset-left));
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-bottom: 1px solid var(--osf-border) !important;
+  flex-wrap: nowrap;
+  z-index: 42;
+}
+
+#appShell[data-page] .osf-header > div:first-child {
+  background: var(--osf-brand) !important;
+  color: var(--osf-on-brand) !important;
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 9px !important;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18) !important;
+  flex-shrink: 0;
+}
+
+#appShell[data-page] .osf-header > strong {
+  color: var(--osf-ink) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em !important;
+  font-size: 15px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#flowTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--osf-ink-2) !important;
+  font-size: 12.5px !important;
+  font-weight: 500;
+  padding-left: 8px;
+  border-left: 1px solid var(--osf-border-strong);
+}
+
+#appShell[data-page] .osf-header > button {
+  min-height: 32px !important;
+  height: 32px;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  box-shadow: var(--osf-shadow-sm);
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  flex-shrink: 0;
+}
+
+#appShell[data-page] .osf-header > button:hover {
+  background: var(--osf-surface-hover) !important;
+  border-color: rgba(15, 23, 42, 0.22) !important;
+}
+
+#appShell[data-page] .osf-header > button .tool-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--osf-ink-2);
+}
+
+/* --- 2. Responsive Primary Navigation (Top Step Bar on Desktop, Bottom Tab Bar on Mobile) --- */
+#mobileBottomNav.osf-mobile-bottom-nav {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-top: 1px solid var(--osf-border) !important;
+  padding: 4px 8px max(4px, env(safe-area-inset-bottom)) !important;
+  height: auto !important;
+  min-height: 54px;
+  z-index: 41;
+}
+
+#mobileBottomNav > [data-page] {
+  flex: 1;
+  min-width: 0;
+  max-width: 148px;
+  height: 44px;
+  min-height: 44px;
+  border: 0 !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  color: var(--osf-ink-2) !important;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+#mobileBottomNav > [data-page]:hover:not([aria-disabled="true"]) {
+  background: rgba(15, 23, 42, 0.045) !important;
+  color: var(--osf-ink) !important;
+}
+
+#mobileBottomNav > [data-page][aria-current="page"] {
+  background: var(--osf-accent-soft) !important;
+  color: var(--osf-accent) !important;
+  font-weight: 650 !important;
+}
+
+#mobileBottomNav svg {
+  width: 16px !important;
+  height: 16px !important;
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  #mobileBottomNav.osf-mobile-bottom-nav {
+    order: 1;
+    border-top: 0 !important;
+    border-bottom: 1px solid var(--osf-border) !important;
+    background: rgba(248, 249, 251, 0.94) !important;
+    padding: 6px 16px !important;
+    min-height: 44px;
+    gap: 6px;
+  }
+  #mobileBottomNav > [data-page] {
+    flex: 0 0 auto;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 14px !important;
+    border-radius: 999px !important;
+    font-size: 12.5px !important;
+  }
+  #mobileBottomNav > [data-page][aria-current="page"] {
+    background: var(--osf-brand) !important;
+    color: var(--osf-on-brand) !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  }
+  #flowTools {
+    order: 2;
+  }
+  #vaultCollapsibleBar {
+    order: 2;
+  }
+  .osf-main {
+    order: 3;
+  }
+}
+
+/* --- 3. Clear Secondary Toolbar (#flowTools): View Switchers vs. Menu Triggers --- */
+#flowTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px !important;
+  padding: 7px 14px !important;
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--osf-border) !important;
+  flex: none;
+  z-index: 38;
+}
+
+#flowTools:empty {
+  display: none !important;
+}
+
+#flowTools button {
+  flex: 0 1 auto !important;
+  min-width: auto !important;
+  min-height: 34px !important;
+  height: 34px;
+  padding: 0 13px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  font: 550 12.5px/1 'Inter', 'Noto Sans SC', system-ui, sans-serif !important;
+  gap: 6px !important;
+  box-shadow: var(--osf-shadow-sm);
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+#flowTools button .tool-icon {
+  width: 15px !important;
+  height: 15px !important;
+  color: var(--osf-ink-2);
+}
+
+#flowTools button:hover:not(:disabled) {
+  background: var(--osf-surface-hover) !important;
+  border-color: rgba(15, 23, 42, 0.22) !important;
+  transform: translateY(-0.5px);
+}
+
+/* Active View-Switcher State (e.g. 全谱 / 单小节 / 原谱对照) */
+#flowTools button[data-view][aria-pressed="true"] {
+  background: var(--osf-accent) !important;
+  color: var(--osf-on-accent) !important;
+  border-color: var(--osf-accent) !important;
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.28);
+}
+
+#flowTools button[data-view][aria-pressed="true"] .tool-icon {
+  color: #FFFFFF !important;
+}
+
+/* Subtle Menu Trigger Affordance for Inspector Buttons */
+#flowTools button[aria-haspopup=dialog]::after {
+  content: '▾';
+  font-size: 10px;
+  color: var(--osf-ink-3);
+  margin-left: 1px;
+}
+
+/* --- 4. Elevated Studio Intake & Publish Pages --- */
+.flow-page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--osf-bg) !important;
+  color: var(--osf-ink) !important;
+}
+
+.flow-inner {
+  width: min(980px, 100%);
+  margin: 0 auto;
+  padding: clamp(18px, 3.2vw, 36px) clamp(14px, 3vw, 28px) !important;
+}
+
+.flow-inner h1 {
+  font-size: clamp(22px, 2.4vw, 28px) !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.025em;
+  color: var(--osf-ink);
+  margin-bottom: 18px !important;
+}
+
+.flow-inner h2, #clipEmpty h2 {
+  font-size: 15.5px !important;
+  font-weight: 650 !important;
+  color: var(--osf-ink);
+  margin-bottom: 12px !important;
+}
+
+.intake-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 20px !important;
+  align-items: start;
+}
+
+.intake-grid > div {
+  background: var(--osf-surface);
+  border: 1px solid var(--osf-border);
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: var(--osf-shadow-sm);
+}
+
+.flow-label {
+  display: block;
+  font-size: 12.5px !important;
+  font-weight: 600;
+  color: var(--osf-ink-2);
+  margin-bottom: 6px !important;
+}
+
+.flow-page select,
+#flowSheet select,
+#flowSheet input:not([type="range"]):not([type="checkbox"]):not([type="color"]) {
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+  min-height: 36px !important;
+  font-size: 13px !important;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.flow-page select:focus,
+#flowSheet select:focus,
+#flowSheet input:focus {
+  border-color: var(--osf-accent) !important;
+  box-shadow: 0 0 0 3px var(--osf-accent-soft);
+}
+
+.flow-page .intake-drop {
+  background: var(--osf-surface-subtle) !important;
+  width: 100%;
+  margin: 14px 0 10px !important;
+  padding: 30px 16px !important;
+  border: 1.5px dashed rgba(0, 113, 227, 0.34) !important;
+  border-radius: 14px !important;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--osf-ink) !important;
+  transition: all 0.18s ease;
+}
+
+.flow-page .intake-drop:hover {
+  background: var(--osf-accent-soft) !important;
+  border-color: var(--osf-accent) !important;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 113, 227, 0.10);
+}
+
+.flow-page .intake-drop svg {
+  width: 28px;
+  height: 28px;
+  color: var(--osf-accent);
+}
+
+.flow-page .intake-drop strong {
+  font-size: 15.5px !important;
+  font-weight: 650;
+  color: var(--osf-ink);
+}
+
+.flow-page .intake-drop small {
+  font-size: 12px;
+  color: var(--osf-ink-2);
+}
+
+.flow-help {
+  font-size: 12.5px !important;
+  color: var(--osf-ink-2) !important;
+  line-height: 1.55;
+  margin: 6px 0 12px !important;
+}
+
+#flowLibrary {
+  max-height: 46vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#flowLibrary button {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--osf-border) !important;
+  border-radius: 11px !important;
+  background: var(--osf-surface-subtle) !important;
+  color: var(--osf-ink) !important;
+  padding: 10px 12px !important;
+  min-height: 44px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  transition: all 0.15s ease;
+}
+
+#flowLibrary button:hover {
+  background: var(--osf-surface-hover) !important;
+}
+
+#flowLibrary button[aria-pressed="true"] {
+  background: var(--osf-accent-soft) !important;
+  color: var(--osf-accent) !important;
+  border-color: var(--osf-accent-border) !important;
+}
+
+#flowLibrary small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 450;
+  color: var(--osf-ink-2) !important;
+  margin-top: 3px !important;
+}
+
+#intakeActions, #intakeExtras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px !important;
+  margin-top: 14px !important;
+}
+
+#intakeActions button, #intakeExtras button, #clipEmpty button {
+  flex: 1 1 auto !important;
+  min-height: 38px !important;
+  padding: 7px 14px !important;
+  border-radius: 11px !important;
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  box-shadow: var(--osf-shadow-sm);
+  transition: all 0.15s ease;
+}
+
+#intakeActions button:hover, #intakeExtras button:hover, #clipEmpty button:hover {
+  background: var(--osf-surface-hover) !important;
+}
+
+#intakeActions button:first-child, #clipEmpty button:first-of-type {
+  background: var(--osf-brand) !important;
+  color: var(--osf-on-brand) !important;
+  border-color: var(--osf-brand) !important;
+}
+
+#intakeActions button:first-child:hover, #clipEmpty button:first-of-type:hover {
+  background: #2C313D !important;
+}
+
+#publishPage .flow-inner > select,
+#publishScoreTools,
+#publishVideoTools {
+  background: var(--osf-surface);
+  border: 1px solid var(--osf-border);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: var(--osf-shadow-sm);
+}
+
+#publishPage .flow-inner > select {
+  padding: 8px 12px !important;
+  width: min(360px, 100%);
+}
+
+#publishScore {
+  margin: -10px 0 16px !important;
+  color: var(--osf-ink-2) !important;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.flow-inner details {
+  margin-top: 16px !important;
+  border-top: 1px solid var(--osf-border) !important;
+  color: var(--osf-ink-2);
+  font-size: 12.5px;
+}
+
+/* --- 5. Unified Floating Frosted Inspector Sheet (#flowSheet) --- */
+#flowSheet {
+  position: fixed;
+  inset: 102px 16px auto auto !important;
+  margin: 0;
+  width: min(410px, 92vw) !important;
+  max-height: calc(100vh - 122px) !important;
+  max-height: calc(100dvh - 122px) !important;
+  padding: 0;
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(24px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(185%) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--osf-shadow-lg) !important;
+  color: var(--osf-ink) !important;
+}
+
+#flowSheet::backdrop {
+  background: rgba(15, 23, 42, 0.08) !important;
+}
+
+#flowSheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(12px);
+  padding: 11px 16px !important;
+  z-index: 3;
+  border-bottom: 1px solid var(--osf-border) !important;
+}
+
+#flowSheet h2 {
+  font-size: 15px !important;
+  font-weight: 680 !important;
+  letter-spacing: -0.015em;
+  color: var(--osf-ink);
+}
+
+#flowSheet > header button {
+  width: 30px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: var(--osf-surface-hover) !important;
+  color: var(--osf-ink-2) !important;
+  font-size: 17px !important;
+  display: grid;
+  place-items: center;
+}
+
+#flowSheet > header button:hover {
+  background: var(--osf-surface-hover) !important;
+  color: var(--osf-ink) !important;
+}
+
+#sheetBody {
+  padding: 14px !important;
+}
+
+#sheetBody .flow-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px !important;
+}
+
+#sheetBody .studio-card,
+#sheetBody .studio-subcard {
+  background: var(--osf-surface-subtle) !important;
+  border: 1px solid var(--osf-border) !important;
+  border-radius: 13px !important;
+  padding: 12px !important;
+  box-shadow: none !important;
+}
+
+/* Harmonize ALL buttons inside #flowSheet regardless of legacy Tailwind classes */
+#flowSheet button:not(#sheetClose),
+#sheetBody .balanced-actions > button,
+#sheetBody .flow-group > button {
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--osf-border-strong) !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  line-height: 1.25;
+  box-shadow: var(--osf-shadow-sm);
+  transition: all 0.14s ease;
+}
+
+#flowSheet button:not(#sheetClose):hover:not(:disabled) {
+  background: var(--osf-surface-hover) !important;
+  border-color: rgba(15, 23, 42, 0.22) !important;
+}
+
+#flowSheet button[aria-pressed="true"],
+#flowSheet button.bg-\[\#1D1D1F\],
+#flowSheet button.bg-\[\#0071E3\],
+#sheetBody .balanced-actions > button.bg-\[\#1D1D1F\],
+#sheetBody .balanced-actions > .ratio-stage-pill[aria-pressed="true"] {
+  background: var(--osf-accent) !important;
+  color: var(--osf-on-accent) !important;
+  border-color: var(--osf-accent) !important;
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.25);
+}
+
+#sheetBody .balanced-actions {
+  gap: 6px !important;
+}
+
+#sheetBody .balanced-actions > button {
+  flex: 1 1 calc((100% + 6px) / var(--columns, 2) - 7px) !important;
+}
+
+#sheetBody .flow-group > label {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--osf-ink-2);
+  background: var(--osf-surface-subtle);
+  border: 1px solid var(--osf-border);
+  border-radius: 11px;
+  padding: 8px 12px;
+}
+
+/* --- 6. Harmonized Review Dock & Note Editor --- */
+#reviewDock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px !important;
+  background: var(--osf-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--osf-border);
+  border-radius: 16px;
+  padding: 8px 12px;
+  box-shadow: var(--osf-shadow-sm);
+  color: var(--osf-ink) !important;
+}
+
+#reviewSelected {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--osf-ink) !important;
+}
+
+#reviewDock button,
+#clipTimelineFold,
+#clipMiniPlay,
+.equal-row button,
+.chord-mark button {
+  min-height: 36px !important;
+  border: 1px solid var(--osf-border-strong) !important;
+  border-radius: 10px !important;
+  padding: 4px 11px !important;
+  background: var(--osf-surface) !important;
+  color: var(--osf-ink) !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  box-shadow: var(--osf-shadow-sm);
+  transition: all 0.14s ease;
+}
+
+#reviewDock button:hover,
+#clipTimelineFold:hover,
+#clipMiniPlay:hover {
+  background: var(--osf-surface-hover) !important;
+}
+
+#reviewPad {
+  grid-template-columns: repeat(3, 36px) !important;
+  grid-template-rows: repeat(3, 36px) !important;
+  gap: 3px !important;
+}
+
+#reviewPad button {
+  background: var(--osf-surface-subtle) !important;
+  border-color: var(--osf-border) !important;
+  min-height: 36px !important;
+}
+
+#reviewPad .play {
+  background: var(--osf-accent) !important;
+  border-color: var(--osf-accent) !important;
+  color: var(--osf-on-accent) !important;
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.28);
+}
+
+#reviewOverview {
+  background: var(--osf-bg) !important;
+  gap: 10px !important;
+  padding: 10px !important;
+}
+
+#reviewOverview button {
+  background: var(--osf-surface) !important;
+  border: 1px solid var(--osf-border) !important;
+  border-radius: 14px !important;
+  padding: 10px !important;
+  color: var(--osf-ink) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  box-shadow: var(--osf-shadow-sm);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+#reviewOverview button:hover {
+  border-color: var(--osf-accent) !important;
+  transform: translateY(-1px);
+}
+
+#noteEditor {
+  border: 1px solid var(--osf-border-strong) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--osf-shadow-lg) !important;
+  background: var(--osf-glass) !important;
+  backdrop-filter: blur(22px);
+}
+
+#noteEditor button {
+  min-height: 38px !important;
+  font-size: 13px !important;
+  font-weight: 600;
+  border: 1px solid var(--osf-border);
+}
+
+#noteEditor button.primary {
+  background: var(--osf-accent) !important;
+  border-color: var(--osf-accent) !important;
+  color: var(--osf-on-accent) !important;
+}
+
+/* --- 7. Mobile & Compact Responsive Refinements --- */
+@media (max-width: 767px) {
+  #appShell[data-page] .osf-header {
+    height: 46px;
+    min-height: 46px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+  #mobileBottomNav > [data-page] {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px !important;
+    height: 46px;
+  }
+  #flowTools {
+    padding: 5px 8px !important;
+    gap: 5px !important;
+    justify-content: center;
+    flex-wrap: wrap !important;
+    overflow: visible;
+  }
+  #flowTools button {
+    flex: 0 0 auto !important;
+    min-height: 44px !important;
+    height: auto;
+    padding: 0 11px !important;
+    font-size: 12px !important;
+  }
+  .intake-grid {
+    grid-template-columns: 1fr !important;
+    gap: 14px !important;
+  }
+  .intake-grid > div {
+    padding: 16px;
+    border-radius: 15px;
+  }
+  #flowSheet {
+    inset: auto 8px max(8px, env(safe-area-inset-bottom)) 8px !important;
+    width: calc(100vw - 16px) !important;
+    max-height: 70vh !important;
+    max-height: 70dvh !important;
+    border-radius: 20px !important;
+  }
+  #reviewPad {
+    grid-template-columns: repeat(3, 38px) !important;
+    grid-template-rows: repeat(3, 38px) !important;
+  }
+}
+
+@media (max-height: 540px) and (min-width: 540px) and (max-width: 960px) {
+  #appShell[data-page] .osf-header {
+    height: 40px;
+    min-height: 40px;
+  }
+  #mobileBottomNav.osf-mobile-bottom-nav {
+    min-height: 36px;
+    padding: 3px 10px !important;
+  }
+  #flowTools {
+    padding: 4px 10px !important;
+  }
+  #flowSheet {
+    inset: 44px 10px 10px auto !important;
+    max-height: calc(100vh - 54px) !important;
+    max-height: calc(100dvh - 54px) !important;
+  }
+}

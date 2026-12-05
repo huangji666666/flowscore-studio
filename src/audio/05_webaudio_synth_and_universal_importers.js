@@ -15,24 +15,55 @@
       }
      } catch (_) {}
     }
+    function getLiveAudioOut(kind = 'key') {
+     if (scoreRecordingBus) return scoreRecordingBus;
+     if (typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.LiveMixBus && audioCtx) {
+      const sc = typeof getActiveScore === 'function' ? getActiveScore() : null;
+      if (kind === 'metro') return MixMasterEngine.LiveMixBus.getMetroInput(audioCtx, sc) || audioCtx.destination;
+      if (kind === 'bgm') return MixMasterEngine.LiveMixBus.getBgmInput(audioCtx, sc) || audioCtx.destination;
+      return MixMasterEngine.LiveMixBus.getKeyInput(audioCtx, sc) || audioCtx.destination;
+     }
+     return audioCtx ? audioCtx.destination : null;
+    }
     function playMetroTick(beatIdx) {
-     if (!state.metronomeEnabled || state.isExporting) return;
+     const scoreObj = typeof getActiveScore === 'function' ? getActiveScore() : null;
+     const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime && scoreObj)
+      ? BgmRuntime.getEffectiveMixGains(scoreObj)
+      : null;
+     const userVol = Number.isFinite(Number(state.metroVolume)) ? Math.max(0, Math.min(1.5, Number(state.metroVolume))) : 0.85;
+     const metroGain = (mixGains ? (state.metronomeEnabled ? mixGains.metro : 0) : (state.metronomeEnabled ? 1 : 0)) * (userVol / 0.85);
+     if (metroGain <= 0.001 || (state.isExporting && !scoreRecordingBus)) return;
      ensureAudio();
      if (!audioCtx) return;
      const dot = document.getElementById('metroHeaderDot');
      if (dot) { dot.classList.remove('beat-pulse'); void dot.offsetWidth; dot.classList.add('beat-pulse'); }
-     const now = audioCtx.currentTime;
+     const now = synthScheduleTime ?? audioCtx.currentTime;
      const isDown = beatIdx === 0;
+     const metroDest = getLiveAudioOut('metro');
+     if (typeof StudioSampler !== 'undefined' && StudioSampler && StudioSampler.playMetronomeSample(audioCtx, metroDest, state.metroTone || 'wood', isDown, now, (isDown ? 0.44 : 0.26) * metroGain)) {
+      return;
+     }
      const osc = audioCtx.createOscillator();
      const gain = audioCtx.createGain();
      osc.type = state.metroTone === 'wood' ? 'triangle' : 'sine';
      const f = state.metroTone === 'wood' ? (isDown ? 1180 : 800) : (isDown ? 1560 : 1040);
      osc.frequency.setValueAtTime(f, now);
      osc.frequency.exponentialRampToValueAtTime(f * 0.68, now + 0.042);
-     gain.gain.setValueAtTime(isDown ? 0.28 : 0.15, now);
+     gain.gain.setValueAtTime((isDown ? 0.28 : 0.15) * metroGain, now);
      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-     osc.connect(gain); gain.connect(scoreRecordingBus || audioCtx.destination);
+     osc.connect(gain); gain.connect(metroDest);
      osc.start(now); osc.stop(now + 0.055);
+    }
+    if (typeof window !== 'undefined') {
+     window.previewMetroTick = function previewMetroTick() {
+      const prevOn = state.metronomeEnabled;
+      state.metronomeEnabled = true;
+      playMetroTick(0);
+      setTimeout(() => {
+       playMetroTick(1);
+       state.metronomeEnabled = prevOn;
+      }, 280);
+     };
     }
     function getSwungBeatOffset(beat, swingRatio) {
      if (!swingRatio) return beat;
@@ -46,7 +77,11 @@
      if (!audioCtx) return;
      const now = synthScheduleTime ?? audioCtx.currentTime;
      const roles = ev.drumVoices || [];
+     const keyDest = getLiveAudioOut('key');
      roles.forEach((role) => {
+      if (typeof StudioSampler !== 'undefined' && StudioSampler && StudioSampler.playPercSample(audioCtx, keyDest, role, now, Math.min(1.0, (role === 'kick' ? 0.68 : (role === 'snare' ? 0.56 : 0.44)) * velMul))) {
+       return;
+      }
       if (role === 'kick') {
        const osc = audioCtx.createOscillator();
        const g = audioCtx.createGain();
@@ -55,7 +90,7 @@
        osc.frequency.exponentialRampToValueAtTime(42, now + 0.085);
        g.gain.setValueAtTime(0.46 * velMul, now);
        g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
-       osc.connect(g); g.connect(scoreRecordingBus || audioCtx.destination);
+       osc.connect(g); g.connect(keyDest);
        osc.start(now); osc.stop(now + 0.21);
       } else if (role === 'snare' || role === 'snare_ghost') {
        const ghostScale = role === 'snare_ghost' ? 0.42 : 1.0;
@@ -66,7 +101,7 @@
        body.frequency.exponentialRampToValueAtTime(110, now + 0.07);
        bg.gain.setValueAtTime(0.24 * velMul * ghostScale, now);
        bg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-       body.connect(bg); bg.connect(scoreRecordingBus || audioCtx.destination);
+       body.connect(bg); bg.connect(keyDest);
        body.start(now); body.stop(now + 0.12);
        const len = Math.floor(audioCtx.sampleRate * 0.14);
        const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
@@ -75,7 +110,7 @@
        const src = audioCtx.createBufferSource(); src.buffer = buf;
        const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.9;
        const ng = audioCtx.createGain(); ng.gain.setValueAtTime(0.30 * velMul * ghostScale, now); ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-       src.connect(bp); bp.connect(ng); ng.connect(scoreRecordingBus || audioCtx.destination); src.start(now);
+       src.connect(bp); bp.connect(ng); ng.connect(keyDest); src.start(now);
       } else if (role === 'tom1' || role === 'tom2' || role === 'tom3') {
        const f0 = role === 'tom1' ? 220 : (role === 'tom2' ? 165 : 118);
        const osc = audioCtx.createOscillator();
@@ -85,7 +120,7 @@
        osc.frequency.exponentialRampToValueAtTime(f0 * 0.58, now + 0.16);
        g.gain.setValueAtTime(0.32 * velMul, now);
        g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-       osc.connect(g); g.connect(scoreRecordingBus || audioCtx.destination);
+       osc.connect(g); g.connect(keyDest);
        osc.start(now); osc.stop(now + 0.23);
       } else {
        const dur = ({crash:.42, ride:.30, splash:.19, china:.35, hihat_open:.26})[role] || .052;
@@ -97,7 +132,7 @@
        const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = role === 'crash' ? 4200 : 6800;
        const ng = audioCtx.createGain(); ng.gain.setValueAtTime((role === 'crash' ? 0.26 : 0.18) * velMul, now);
        ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
-       src.connect(hp); hp.connect(ng); ng.connect(scoreRecordingBus || audioCtx.destination); src.start(now);
+       src.connect(hp); hp.connect(ng); ng.connect(keyDest); src.start(now);
       }
      });
     }
@@ -116,7 +151,7 @@
       g.gain.setValueAtTime(isAccentBeat1 ? 0.28 : 0.17, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
       osc.connect(g);
-      g.connect(scoreRecordingBus || audioCtx.destination);
+      g.connect(getLiveAudioOut('metro'));
       osc.start(now);
       osc.stop(now + 0.05);
      } catch (_) {}
@@ -142,6 +177,10 @@
        const t0 = now + idx * 0.004;
        const isLH = Boolean(n.isLeftHand);
        const noteAmp = (isLH ? 0.11 : 0.15) * velMul * (n.ghost ? .42 : 1);
+      const keyDest = getLiveAudioOut('key');
+      if (typeof StudioSampler !== 'undefined' && StudioSampler && StudioSampler.playPitchedNote(audioCtx, keyDest, 'piano', midi, t0, durSec, noteAmp * 2.1, { velocity: n.ghost ? 0.4 : 0.85 })) {
+       return;
+      }
        const osc1 = audioCtx.createOscillator();
        const osc2 = audioCtx.createOscillator();
        const g2 = audioCtx.createGain();
@@ -163,7 +202,7 @@
        osc2.connect(g2);
        g2.connect(flt);
        flt.connect(outG);
-       outG.connect(scoreRecordingBus || audioCtx.destination);
+       outG.connect(keyDest);
        osc1.start(t0);
        osc2.start(t0);
        osc1.stop(t0 + durSec + 0.03);
@@ -173,12 +212,17 @@
     }
     function playGuitarNotes(ev, score) {
      if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
+     const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime && score)
+      ? BgmRuntime.getEffectiveMixGains(score)
+      : null;
+     const synthMixScale = mixGains ? mixGains.synth : 1.0;
+     if (synthMixScale <= 0.001) return;
      ensureAudio();
      if (!audioCtx) return;
      const now = synthScheduleTime ?? audioCtx.currentTime;
      const tuning = getTuningMidiArray(score);
      const dynScaleMap = { pp: 0.38, p: 0.58, mp: 0.78, mf: 1.0, f: 1.28, ff: 1.52 };
-     const velMul = (dynScaleMap[ev.dyn] || 1.0) * (ev.accent ? 1.28 : 1.0);
+     const velMul = (dynScaleMap[ev.dyn] || 1.0) * (ev.accent ? 1.28 : 1.0) * synthMixScale;
      if(ev.notes.some(n=>n.drumRole)){
       for(const n of ev.notes.filter(n=>n.drumRole && !n.isTiedDest && !n.isRest)) playDrumKitEvent({drumVoices:[n.drumRole]},velMul*(n.ghost && n.drumRole!=='snare_ghost'?.42:1));
       ev={...ev,notes:ev.notes.filter(n=>!n.drumRole)}; if(!ev.notes.length)return;
@@ -202,6 +246,7 @@
      }[state.timbre] || { w1: 'triangle', w2: 'sine', w2Gain: 0.3, fStart: 2600, fEnd: 680 };
      let playedDeadSlap = false;
      const isPickStrum = ev.tech === 'strum_down' || ev.tech === 'strum_up';
+      const keyDest = getLiveAudioOut('key');
      const strumGap = ev.arpeggio ? 0.018 : (isPickStrum ? 0.007 : 0.004);
      const ownerMeasure = (score.measures || []).find(m => m.events && m.events.includes(ev)) || null;
      const orderedNotes = ev.tech === 'strum_up' ? [...ev.notes].sort((a, b) => a.str - b.str) : ev.notes;
@@ -229,7 +274,7 @@
        const nGain = audioCtx.createGain();
        nGain.gain.setValueAtTime(0.26 * velMul, now);
        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
-       nSrc.connect(bp); bp.connect(nGain); nGain.connect(scoreRecordingBus || audioCtx.destination);
+       nSrc.connect(bp); bp.connect(nGain); nGain.connect(keyDest);
        nSrc.start(now);
        const thump = audioCtx.createOscillator();
        const tGain = audioCtx.createGain();
@@ -238,7 +283,7 @@
        thump.frequency.exponentialRampToValueAtTime(58, now + 0.055);
        tGain.gain.setValueAtTime(0.22 * velMul, now);
        tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-       thump.connect(tGain); tGain.connect(scoreRecordingBus || audioCtx.destination);
+       thump.connect(tGain); tGain.connect(keyDest);
        thump.start(now); thump.stop(now + 0.065);
        return;
       }
@@ -246,6 +291,14 @@
       const baseMidi = (track?.tuning?.[n.str-1]??tuning[n.str - 1]??52) + (track?.capo??score.capo??0) + playFret + harmonicOffset(n,tech);
       const freq = 440 * Math.pow(2, (baseMidi - 69) / 12);
       const tStart = now + idx * strumGap + (ev.grace ? 0.042 : 0);
+      if (typeof StudioSampler !== 'undefined' && StudioSampler) {
+       const toneMap = { acoustic: 'steel', nylon: 'nylon', ukulele: 'nylon', electric: 'electric', jazz: 'nylon', bell: 'piano' };
+       const isBassTrack = Boolean(score.tuningKey === 'bass4' || (track && /bass/i.test(track.name || '')) || baseMidi < 40);
+       const sampGain = (n.ghost ? 0.16 : 0.34) * velMul;
+       if (StudioSampler.playPitchedNote(audioCtx, keyDest, toneMap[state.timbre] || 'steel', baseMidi, tStart, durSec, sampGain, { isBass: isBassTrack, velocity: n.ghost ? 0.38 : (ev.accent ? 0.95 : 0.78) })) {
+        return;
+       }
+      }
       if (ev.grace && idx === 0) {
        const gOsc = audioCtx.createOscillator();
        const gGain = audioCtx.createGain();
@@ -253,7 +306,7 @@
        gOsc.frequency.setValueAtTime(440 * Math.pow(2, (baseMidi - 2 - 69) / 12), now);
        gGain.gain.setValueAtTime(0.09 * velMul, now);
        gGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
-       gOsc.connect(gGain); gGain.connect(scoreRecordingBus || audioCtx.destination);
+       gOsc.connect(gGain); gGain.connect(keyDest);
        gOsc.start(now); gOsc.stop(now + 0.045);
       }
       const osc = audioCtx.createOscillator();
@@ -264,20 +317,28 @@
       osc.type = tech === 'harmonic' ? 'sine' : timbreCfg.w1;
       osc2.type = timbreCfg.w2;
       g2.gain.value = timbreCfg.w2Gain;
-      if (ev.tech === 'slide_up') {
+      if (Number.isFinite(n.slideTargetFret)) {
+       const endFreq = freq * Math.pow(2, (n.slideTargetFret - playFret) / 12);
+       const glide = Math.min(durSec, (n.noteDur || ev.dur) * getSecPerBeat(score));
+       for (const [node, multiple] of [[osc, 1], [osc2, 2]]) {
+        node.frequency.setValueAtTime(freq * multiple, tStart);
+        node.frequency.setValueAtTime(freq * multiple, tStart + glide * .45);
+        node.frequency.exponentialRampToValueAtTime(endFreq * multiple, tStart + glide);
+       }
+      } else if (tech === 'slide_up') {
        const f0 = 440 * Math.pow(2, (baseMidi - 2 - 69) / 12);
        osc.frequency.setValueAtTime(f0, tStart);
        osc.frequency.exponentialRampToValueAtTime(freq, tStart + 0.065);
        osc2.frequency.setValueAtTime(f0 * 2, tStart);
        osc2.frequency.exponentialRampToValueAtTime(freq * 2, tStart + 0.065);
-      } else if (ev.tech === 'slide_down') {
+      } else if (tech === 'slide_down') {
        const f0 = 440 * Math.pow(2, (baseMidi + 2 - 69) / 12);
        osc.frequency.setValueAtTime(f0, tStart);
        osc.frequency.exponentialRampToValueAtTime(freq, tStart + 0.065);
        osc2.frequency.setValueAtTime(f0 * 2, tStart);
        osc2.frequency.exponentialRampToValueAtTime(freq * 2, tStart + 0.065);
-      } else if (ev.tech === 'bend_full' || ev.tech === 'bend_half') {
-       const semis = ev.tech === 'bend_full' ? 2 : 1;
+      } else if (tech === 'bend_full' || tech === 'bend_half') {
+       const semis = tech === 'bend_full' ? 2 : 1;
        const fTarget = 440 * Math.pow(2, (baseMidi + semis - 69) / 12);
        osc.frequency.setValueAtTime(freq, tStart);
        osc.frequency.linearRampToValueAtTime(fTarget, tStart + Math.min(0.22, durSec * 0.55));
@@ -306,7 +367,7 @@
       gain.gain.linearRampToValueAtTime(peakAmp, tStart + (isLegato ? 0.018 : 0.008));
       gain.gain.exponentialRampToValueAtTime(0.0008, tStart + durSec);
       osc.connect(flt); osc2.connect(g2); g2.connect(flt);
-      flt.connect(gain); gain.connect(scoreRecordingBus || audioCtx.destination);
+      flt.connect(gain); gain.connect(keyDest);
       osc.start(tStart); osc2.start(tStart);
       osc.stop(tStart + durSec + 0.02); osc2.stop(tStart + durSec + 0.02);
      });
@@ -358,6 +419,8 @@
      if (['mid', 'midi'].includes(ext)) return 'midi';
      if (ext === 'pdf' || (file.type && file.type.includes('pdf'))) return 'pdf';
      if (/^image\//.test(file.type) || /^(png|jpe?g|gif|bmp|tiff?|webp|avif|heic|heif|svg|ico)$/.test(ext) || ascii.slice(4,8)==='ftyp' && /avif|avis|heic|heix|mif1/.test(ascii)) return 'image';
+     if (/^video\//.test(file.type || '') || /^(mp4|mov|webm|m4v|mkv|avi)$/.test(ext) || (ascii.slice(4, 8) === 'ftyp' && /qt|mp42|isom|avc1|mp41/.test(ascii) && !/^(m4a|aac)$/.test(ext))) return 'video';
+     if (ascii.startsWith('ID3') || /^RIFF....WAVE/.test(ascii) || ascii.startsWith('OggS') || ascii.startsWith('fLaC') || (head.length >= 2 && head[0] === 0xFF && (head[1] & 0xE0) === 0xE0 && /^(mp3|aac)$/.test(ext)) || (ascii.slice(4, 8) === 'ftyp' && /M4A|mp42|isom/.test(ascii) && /^(m4a|aac)$/.test(ext)) || /^audio\//.test(file.type || '') || /^(mp3|wav|m4a|flac|ogg|aac|opus)$/.test(ext)) return 'audio';
      return 'unknown';
     }
     function unpackGpxBcfzToGpifXml(u8) {
@@ -1013,11 +1076,23 @@
     async function parseSymbolicGpOrMusicXml(file, forcedKind = '') {
      const u8 = new Uint8Array(await file.arrayBuffer());
      const kind = forcedKind || await sniffUniversalScoreKind(file);
+     const origExt = ((file.name || '').split('.').pop() || '').toLowerCase();
+     const attachOriginalSource = (sc, gpifXml = '') => {
+      if (!sc) return sc;
+      sc._originalSourceBytes = u8;
+      sc._originalSourceExt = origExt || (kind === 'gp345' ? 'gp5' : (kind === 'gpx' ? 'gpx' : (kind === 'gp_zip' ? 'gp' : (kind === 'midi' ? 'mid' : 'musicxml'))));
+      sc._originalSourceName = file.name || '';
+      if (gpifXml) sc._originalGpifXml = gpifXml;
+      if (typeof window !== 'undefined' && window.ScoreExporter && typeof window.ScoreExporter.createScoreFingerprint === 'function') {
+       sc._initialFingerprint = window.ScoreExporter.createScoreFingerprint(sc);
+      }
+      return sc;
+     };
      if (kind === 'gp345') {
-      return parseGuitarPro345Binary(u8, file.name || 'GuitarPro.gp5');
+      return attachOriginalSource(parseGuitarPro345Binary(u8, file.name || 'GuitarPro.gp5'));
      }
      if (kind === 'midi') {
-      return parseStandardMidiBinary(u8, file.name || 'Score.mid');
+      return attachOriginalSource(parseStandardMidiBinary(u8, file.name || 'Score.mid'));
      }
      let xmlStr = '';
      let gpArchive=null;
@@ -1111,7 +1186,7 @@
           const suffix = child.querySelector('kind')?.getAttribute('text') ?? ({major:'',minor:'m',dominant:'7','major-seventh':'maj7','minor-seventh':'m7',diminished:'dim',augmented:'aug'})[kindTxt] ?? kindTxt;
           const name = rootStep + (alter>0?'♯'.repeat(alter):'♭'.repeat(-alter)) + suffix;
           chordMarks.push({beat:curBeat+Number(child.querySelector('offset')?.textContent||0)/divisions,name});
-          barChord ||= name;
+          if (!barChord) barChord = name;
          }
         } else if (tag === 'note') {
          if (child.querySelector('grace')) return;
@@ -1201,7 +1276,7 @@
       const noteMap = new Map();
       doc.querySelectorAll('Notes > Note').forEach((nEl) => {
        const id = nEl.getAttribute('id');
-       let str = 1, fret = 0, midi = null, isDead = false, tech = '';
+       let str = 1, fret = 0, midi = null, isDead = false, tech = '', slideFlags = 0;
        const isLetRing = Boolean(nEl.querySelector('LetRing'));
        if (isLetRing) hasLetRingGlobal = true;
        const ties = Array.from(nEl.querySelectorAll('Tie'));
@@ -1224,6 +1299,7 @@
         } else if (nm === 'HopoDestination') {
          if (p.querySelector('Enable')) tech = tech || 'hammer';
         } else if (nm === 'Slide') {
+         slideFlags = Number(p.textContent.trim()) || 0;
          tech = tech || 'slide_up';
         } else if (nm === 'Bend') {
          if (p.querySelector('Enable')) tech = 'bend_full';
@@ -1232,7 +1308,7 @@
         }
        });
        const harmonicType=nEl.querySelector('Property[name="HarmonicType"]')?.textContent.trim();
-       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, ghost:!!nEl.querySelector('AntiAccent'), hopoDestination:!!nEl.querySelector('Property[name="HopoDestination"] Enable'), tech:harmonicType?'harmonic':tech, harmonicType, harmonicFret:nEl.querySelector('Property[name="HarmonicFret"]')?.textContent.trim(), letRing:isLetRing, gpString:Number(nEl.querySelector('Property[name="String"] String')?.textContent||0), articulation:Number(nEl.querySelector('InstrumentArticulation')?.textContent||0) });
+       noteMap.set(id, { str, fret, midi, isDead, isTiedOrigin, isTiedDest, slideFlags, ghost:!!nEl.querySelector('AntiAccent'), hopoDestination:!!nEl.querySelector('Property[name="HopoDestination"] Enable'), tech:harmonicType?'harmonic':tech, harmonicType, harmonicFret:nEl.querySelector('Property[name="HarmonicFret"]')?.textContent.trim(), letRing:isLetRing, gpString:Number(nEl.querySelector('Property[name="String"] String')?.textContent||0), articulation:Number(nEl.querySelector('InstrumentArticulation')?.textContent||0) });
       });
       const rhythmMap = new Map();
       const valMap = { Whole: 4, Half: 2, Quarter: 1, Eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
@@ -1286,6 +1362,7 @@
        barMap.set(barEl.getAttribute('id'), vIds);
       });
       const lastDynByVoice = new Map();
+      const tieOrigins = new Map(), slideOrigins = new Map();
       doc.querySelectorAll('MasterBars > MasterBar').forEach((mbEl, mIdx) => {
        let mBeatsPerBar = beatsPerBar;
        const mTimeTxt = ((mbEl.querySelector('Time') || {}).textContent || '').trim();
@@ -1319,7 +1396,7 @@
           if (!bObj) throw Error('GP 声部引用的拍子不存在');
           if (bObj.chordSym && !tracks[trkOrder]?.drums) {
            chordMarks.push({ beat: curB, name: bObj.chordSym, trackId: tracks[trkOrder]?.id });
-           barChord ||= bObj.chordSym;
+           if (!barChord) barChord = bObj.chordSym;
           }
           if (bObj.isGrace) { pendingGrace = true; return; }
           const d = bObj.dur;
@@ -1340,14 +1417,21 @@
             }
             return note;
            });
-           clonedNotes.forEach((cn) => {
-            if (cn.isTiedDest && vEvs.length > 0) {
-             for (let k = vEvs.length - 1; k >= 0; k--) {
-              const prevN = (vEvs[k].notes || []).find(pn => pn.str === cn.str && pn.fret === cn.fret);
-              if (prevN) { prevN.noteDur = (prevN.noteDur || vEvs[k].dur || 0.5) + d; break; }
-             }
+           for (const note of clonedNotes) {
+            if (note.drumRole) continue;
+            const key = `${voiceTag}/${note.str}`;
+            const origin = tieOrigins.get(key);
+            if (note.isTiedDest && origin && origin.fret === note.fret) origin.noteDur += d;
+            if (note.isTiedOrigin) tieOrigins.set(key, note.isTiedDest && origin?.fret === note.fret ? origin : note);
+            else tieOrigins.delete(key);
+            const slide = slideOrigins.get(key);
+            if (slide) {
+             slide.slideTargetFret = note.fret;
+             if (slide.tech === 'slide_up' && slide.fret > note.fret) slide.tech = 'slide_down';
             }
-           });
+            if (note.slideFlags & 3) slideOrigins.set(key, note);
+            else slideOrigins.delete(key);
+           }
            vEvs.push({
             beat: +curB.toFixed(4),
             dur: +d.toFixed(4),
@@ -1379,13 +1463,6 @@
         });
        });
        if (allStreamsInMeasure.length >= 2) hasMultiVoice = true;
-       const mergedEvs = fusePolyphonicVoiceStreams(
-        allStreamsInMeasure.length ? allStreamsInMeasure : [[{ beat: 0, dur: mBeatsPerBar, isRestEvent: true, notes: [] }]],
-        mBeatsPerBar
-       );
-       if (sectionLabel && mergedEvs.length > 0) {
-        mergedEvs[0].sectionLabel = sectionLabel;
-       }
        measures.push({
         bar: mIdx + 1,
         row: Math.floor(mIdx / 3),
@@ -1393,11 +1470,14 @@
         sectionLabel,
         effectiveBeats: mBeatsPerBar,
         isFinalBar: false,
-        voiceStreams: allStreamsInMeasure, voiceTags,
-        mergedEvents: mergedEvs,
-        events: mergedEvs
+        voiceStreams: allStreamsInMeasure, voiceTags
        });
       });
+      // A later measure can extend an earlier attack or supply its slide destination.
+      for (const m of measures) {
+       m.events = m.mergedEvents = fusePolyphonicVoiceStreams(m.voiceStreams, m.effectiveBeats);
+       if (m.sectionLabel) m.events[0].sectionLabel = m.sectionLabel;
+      }
       if (measures.length) measures[measures.length - 1].isFinalBar = true;
      }
      if (measures.length) {
@@ -1442,13 +1522,13 @@
         builtScore.backing={name:bt.querySelector('Name')?.textContent||'伴奏',muted:bt.querySelector('PlaybackState')?.textContent==='Mute',data:'data:'+mime+';base64,'+await entry.async('base64')};
        }
       }
-      return builtScore;
+      return attachOriginalSource(builtScore, xmlStr);
      }
      return null;
     }
     async function openPdfDocumentSafe(uint8Buf) {
      const pdfjs=await loadOfflinePdf();
-     return pdfjs.getDocument({data:uint8Buf,isEvalSupported:false,useSystemFonts:true}).promise;
+     return pdfjs.getDocument({data:uint8Buf,isEvalSupported:false,useSystemFonts:false,disableFontFace:true}).promise;
     }
     let importQueue = Promise.resolve();
     function handleUserImportedFiles(fileList) {
@@ -1462,7 +1542,7 @@
     async function importScoreFiles(files) {
      if (!files.length) return;
      stopPlayback();
-     const pages = [], failures = [], imported = [];
+     const pages = [], videos = [], audios = [], failures = [], imported = [];
      setLiveImportBanner(true, 16, '正在读取文件格式…');
      for (const file of files) {
       try {
@@ -1480,12 +1560,17 @@
         }
        }
        if (kind === 'image' || kind === 'pdf') {pages.push({file,kind}); continue;}
+       if (kind === 'video') {videos.push(file); continue;}
+       if (kind === 'audio') {audios.push(file); continue;}
        if (kind === 'unknown') throw Error('无法确定曲谱格式');
        setLiveImportBanner(true, 58, `正在读取「${file.name}」的数字谱…`);
        const score = await parseSymbolicGpOrMusicXml(file, kind);
        if (!score) throw Error('未读到有效的数字曲谱');
        score.sourceFormat = kind;
        score.sourceBars = score.measures.map(m => m.events.map(e => ({beat:e.beat, notes:(e.notes||[]).map(n=>({str:n.str,fret:n.fret,trackId:n.trackId,midi:n.midi,drumRole:n.drumRole,tech:n.tech}))})));
+       if (typeof window !== 'undefined' && window.WorkflowPrefs && typeof window.WorkflowPrefs.applyToScore === 'function') {
+        window.WorkflowPrefs.applyToScore(score);
+       }
        state.cachedVault.unshift(score);
        await persistScoreToBrowserCache(score);
        imported.push(score);
@@ -1494,27 +1579,86 @@
       }
      }
      if (imported.length) await selectScoreById(imported[0].id);
+     if (imported.length && typeof window !== 'undefined' && window.ScoreExporter && typeof window.ScoreExporter.createScoreFingerprint === 'function') {
+      for (const sc of imported) {
+       sc._initialFingerprint = window.ScoreExporter.createScoreFingerprint(sc);
+      }
+     }
      let rasterTitle = '';
      if (pages.length) {
-      if (document.getElementById('rasterMode').value==='matte') rasterTitle=await importRasterScorePages(pages,true);
-      else if (pages.length > 1 && pages.every(p => p.kind === 'image')) await openMultiImageRouterModal(pages.map(p => p.file));
-      else {
-       try {rasterTitle = await importRasterScorePages(pages);}
-       catch (err) {failures.push(`${pages.map(p=>p.file.name).join('、')}（${err.message || '图片或 PDF 读取失败'}）`);}
+      try {
+       const labAutoOcr = Boolean(typeof window !== 'undefined' && window.WorkflowPrefs && (
+        (typeof window.WorkflowPrefs.getLabAutoOcr === 'function' && window.WorkflowPrefs.getLabAutoOcr()) ||
+        (typeof window.WorkflowPrefs.getLabBetaEnabled === 'function' && window.WorkflowPrefs.getLabBetaEnabled())
+       ));
+       rasterTitle = await importRasterScorePages(pages, !labAutoOcr);
+      } catch (err) {failures.push(`${pages.map(p=>p.file.name).join('、')}（${err.message || '图片或 PDF 读取失败'}）`);}
+     }
+     if (videos.length && typeof window !== 'undefined' && typeof window.loadLocalVideoFile === 'function') {
+      window.loadLocalVideoFile(videos[0]);
+     }
+     if (audios.length && typeof BgmRuntime !== 'undefined' && typeof getActiveScore === 'function') {
+      const activeScore = getActiveScore();
+      if (activeScore) {
+       try {
+        setLiveImportBanner(true, 76, `正在解码 BGM 伴奏「${audios[0].name}」…`);
+        const decoded = await BgmRuntime.decodeForScore(activeScore, audios[0], audios[0].name, true);
+        const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(activeScore) : null;
+        if (decoded && sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && decoded.firstOnsetSec > 0.02) {
+         if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
+          window.TimelineDock.autoAlignFirstNote(activeScore, true);
+         }
+        }
+        if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+       } catch (err) {
+        failures.push(`${audios[0].name}（${err.message || '音频解码失败'}）`);
+       }
       }
      }
      setLiveImportBanner(false);
-     let summary = imported.length === 1 ? `已读取数字谱「${imported[0].title}」（${imported[0].measures.length} 小节）` : `已读取 ${imported.length} 份数字谱`;
-     if (rasterTitle) summary += `，已识别图谱「${rasterTitle}」`;
-     if (failures.length) showToast(`${imported.length ? summary + '。' : ''}导入失败：${failures.join('、')}`);
-     else if (imported.length) showToast(summary);
+     const summaryParts = [];
+     if (imported.length === 1) summaryParts.push(`已读取数字谱「${imported[0].title}」（${imported[0].measures.length} 小节）`);
+     else if (imported.length > 1) summaryParts.push(`已读取 ${imported.length} 份数字谱`);
+     if (rasterTitle) summaryParts.push(`已收录图谱「${rasterTitle}」`);
+     if (videos.length) summaryParts.push(`已载入参考视频「${videos[0].name}」`);
+     if (audios.length) summaryParts.push(`已载入 BGM「${audios[0].name}」`);
+     const summary = summaryParts.join('，');
+     if (failures.length) showToast(`${summary ? summary + '。' : ''}导入失败：${failures.join('、')}`);
+     else if (imported.length || videos.length || audios.length) showToast(summary);
+     if (typeof window !== 'undefined' && window.WorkbenchShell && typeof window.WorkbenchShell.onImportCompleted === 'function') {
+      window.WorkbenchShell.onImportCompleted({
+       scoreCount: imported.length + (rasterTitle ? 1 : 0),
+       videoCount: videos.length,
+       audioCount: audios.length
+      });
+     }
     }
-    async function importRasterScorePages(pages, matteOnly=false, appendTo=null) {
+    async function importRasterScorePages(pages, matteOnly=false, appendTo=null, scanOnly=false, extractedText='') {
      const first = pages[0].file;
      try {
       const pageCanvases = [];
       const pageDataUrls = [];
-      let pdfExtractedText = '';
+       const pageScans = [];
+       let scanBar = 1, scanRow = 0;
+       function processRasterPage(canvas, preview, source) {
+        if (matteOnly) {
+         try {pageCanvases.push(locateMatteBars(canvas,pageCanvases.length,source));}
+         finally {canvas.width=canvas.height=0;}
+         return;
+        }
+        canvas.detailImage = source;
+        canvas.drumSource = preview;
+        try {
+         const res = runUniversalJsOmrOnCanvas(canvas, pageScans.length, scanBar, scanRow, pageScans.at(-1));
+         pageScans.push(res);
+         scanBar += res.measures.length;
+         scanRow += Math.max(1, res.systemsCount);
+        } finally {
+         canvas.width = canvas.height = 0;
+         preview.width = preview.height = 0;
+        }
+       }
+      let pdfExtractedText = extractedText;
       for (const [fIdx, {file:curFile, kind:curKind}] of pages.entries()) {
        if (curKind === 'pdf') {
         const buf = new Uint8Array(await curFile.arrayBuffer());
@@ -1527,6 +1671,10 @@
          setLiveImportBanner(true, 20 + Math.round((p / maxPages) * 26), `1. 正在超清矢量渲染 PDF 第 ${p}/${maxPages} 页...`);
          await nextPaint();
          const page = await pdf.getPage(p);
+          const {fnArray,argsArray} = await page.getOperatorList();
+          const {OPS} = await loadOfflinePdf();
+          const missingFont = fnArray.some((op,i)=>op===OPS.setFont && page.commonObjs.get(argsArray[i][0])?.missingFile);
+          if (missingFont) throw Error(`PDF 第 ${p} 页缺少内嵌字体。请从原应用重新导出嵌入字体的 PDF，或导出为图片后导入。`);
          try {
           const tc = await page.getTextContent();
           pdfExtractedText += ' ' + tc.items.map(i => i.str).join(' ');
@@ -1548,19 +1696,18 @@
          const omrCnv = document.createElement('canvas');
          omrCnv.width = Math.round(hdCnv.width * omrScale);
          omrCnv.height = Math.round(hdCnv.height * omrScale);
-         omrCnv.getContext('2d').drawImage(hdCnv, 0, 0, omrCnv.width, omrCnv.height);
-         pageCanvases.push(omrCnv);
-         omrCnv.detailImage=hdCnv;
-         if (!matteOnly) omrCnv.drumRows=findDrumBarRows(hdCnv);
+          omrCnv.getContext('2d', {willReadFrequently:true}).drawImage(hdCnv, 0, 0, omrCnv.width, omrCnv.height);
+          processRasterPage(omrCnv, hdCnv, hdCnv);
+          if (matteOnly) hdCnv.width = hdCnv.height = 0;
          page.cleanup();
         }
         } finally { await pdf.destroy(); }
        } else if (curKind === 'image') {
         setLiveImportBanner(true, 22 + Math.round(((fIdx + 1) / pages.length) * 22), `1. 正在解码第 ${fIdx + 1}/${pages.length} 个曲谱页面...`);
         await nextPaint();
-        let srcBlobOrFile = curFile;
-        let rawDataUrl = await readFileAsDataURL(srcBlobOrFile);
-        let img = null;
+        let img = typeof createImageBitmap === 'function' ? await createImageBitmap(curFile).catch(()=>null) : null;
+        if (!img) {
+        let rawDataUrl = URL.createObjectURL(curFile);
         try {
          img = await new Promise((res, rej) => {
           const im = new Image();
@@ -1570,9 +1717,10 @@
          });
         } catch (_) {
          if (window.heic2any) {
-          const converted = await window.heic2any({ blob: srcBlobOrFile, toType: 'image/jpeg', quality: 0.94 });
+          const converted = await window.heic2any({ blob: curFile, toType: 'image/jpeg', quality: 0.94 });
           const blobItem = Array.isArray(converted) ? converted[0] : converted;
-          rawDataUrl = await readFileAsDataURL(blobItem);
+          URL.revokeObjectURL(rawDataUrl);
+          rawDataUrl = URL.createObjectURL(blobItem);
           img = await new Promise((res, rej) => {
            const im = new Image();
            im.onload = () => res(im);
@@ -1582,6 +1730,9 @@
          } else {
           continue;
          }
+        } finally {
+         URL.revokeObjectURL(rawDataUrl);
+        }
         }
         const isIOSDev = Boolean(state.hwProfile && state.hwProfile.isIOS);
         const origW = img.naturalWidth || img.width;
@@ -1592,28 +1743,31 @@
         const hdCnv = document.createElement('canvas');
         hdCnv.width = Math.max(200, Math.round(origW * hdKeepScale));
         hdCnv.height = Math.max(150, Math.round(origH * hdKeepScale));
-        const hdCtx = hdCnv.getContext('2d');
+        const hdCtx = hdCnv.getContext('2d', {willReadFrequently:true});
         hdCtx.fillStyle = '#FFFFFF';
         hdCtx.fillRect(0, 0, hdCnv.width, hdCnv.height);
         hdCtx.drawImage(img, 0, 0, hdCnv.width, hdCnv.height);
-        pageDataUrls.push(hdCnv.toDataURL('image/jpeg', 0.92));
+        if (!scanOnly) pageDataUrls.push(matteOnly && !/hei[cf]/i.test(curFile.type+' '+curFile.name) ? await readFileAsDataURL(curFile) : hdCnv.toDataURL('image/jpeg', 0.92));
         const omrKeepScale = maxHdDim > 1800 ? (1500 / maxHdDim) : 1.0;
         const cnv = document.createElement('canvas');
         cnv.width = Math.max(200, Math.round(origW * omrKeepScale));
         cnv.height = Math.max(150, Math.round(origH * omrKeepScale));
-        const c2d = cnv.getContext('2d');
+        const c2d = cnv.getContext('2d', {willReadFrequently:true});
         c2d.fillStyle = '#FFFFFF';
         c2d.fillRect(0, 0, cnv.width, cnv.height);
         c2d.drawImage(img, 0, 0, cnv.width, cnv.height);
-        pageCanvases.push(cnv);
-        cnv.detailImage=img;
-        if (!matteOnly) cnv.drumRows=findDrumBarRows(hdCnv);
+        try {processRasterPage(cnv, hdCnv, img);}
+        finally {
+         if (matteOnly) hdCnv.width = hdCnv.height = 0;
+         if (img.close) img.close();
+         else img.removeAttribute('src');
+        }
        }
       }
-      if (!pageCanvases.length) {
+      if (!pageCanvases.length && !pageScans.length) {
        throw Error('未读到有效的曲谱页面');
       }
-      if(matteOnly) return saveMattePages(first.name,pageCanvases,pageDataUrls,appendTo);
+      if(matteOnly) return saveMattePages(first.name,pageCanvases,pageDataUrls,appendTo,pdfExtractedText);
       setLiveImportBanner(true, 52, '2. 正在执行全宽谱线过滤、连谱左竖线配对与共同小节切分...');
       await nextPaint();
       const allMeasures = [];
@@ -1625,12 +1779,7 @@
       let detectedBeatsPerBar = 4;
       let detectedBeatUnit = 4;
       let detectedKeySharps = 0;
-      let nextBar = 1;
-      let nextRow = 0;
-      for (let pIdx = 0; pIdx < pageCanvases.length; pIdx++) {
-       setLiveImportBanner(true, 62 + Math.round(((pIdx + 1) / pageCanvases.length) * 22), `3. 正在并行运行第 ${pIdx + 1} 页「五线谱 / 六线谱 / 简谱全谱种识别引擎」...`);
-       await nextPaint();
-       const res = runUniversalJsOmrOnCanvas(pageCanvases[pIdx], pIdx, nextBar, nextRow);
+      for (const res of pageScans) {
        if (!firstHeader) {
         firstHeader = res.header;
         detectedNotationKind = res.notationKind || 'coupled_5_6';
@@ -1649,8 +1798,6 @@
         m.isFinalBar = false;
         allMeasures.push(m);
        });
-       nextBar = allMeasures.length + 1;
-       nextRow += Math.max(1, res.systemsCount);
       }
       if (allMeasures.length > 0) allMeasures[allMeasures.length - 1].isFinalBar = true;
       setLiveImportBanner(true, 90, '4. 正在执行五线谱 × 六线谱双轨音高交叉对账与特调校验...');
@@ -1704,6 +1851,7 @@
        measures: allMeasures,
        savedAt: Date.now()
       };
+      if (scanOnly) return newScore;
       const autoModeMap = { coupled_5_6: 'both', tab_only: 'tab', vocal_tab_pluck: 'tab', vocal_tab_hybrid: 'tab', ukulele_4: 'tab', staff5_only: 'standard', drum_5: 'standard', jianpu: 'jianpu', jianpu_grand: 'jianpu' };
       if (detectedNotationKind === 'ukulele_4') {
        state.timbre = 'ukulele';
@@ -1737,13 +1885,17 @@
     }
     async function exportFrameExactVideo() {
      if (state.isExporting) return;
+     try {await loadScoreFonts();}
+     catch (error) {showToast(`导出失败：${error.message}`);return;}
      stopPlayback();
      const score = getActiveScore();
      const imgs = await hydrateScoreImages(score);
      const prevRenderSource = state.renderSource;
      const prevCameraMode = state.cameraMode;
      const prevThemeForExp = state.theme;
-     if (state.exportSourceMode === 'standing_fx') {
+     if(score.matteOnly || (score.rasterView==='both' && state.exportSourceMode==='rebuild')) {
+      state.renderSource='raw_alpha_dark';state.cameraMode='page';
+     } else if (state.exportSourceMode === 'standing_fx') {
       state.renderSource = 'engraved';
       state.cameraMode = 'standing';
       if (state.exportPreset === 'webm-alpha' && state.theme !== 'alpha-ink' && state.theme !== 'alpha-light') {
@@ -1777,8 +1929,9 @@
      if (state.exportPreset === 'png-sheet') {
       const snap = document.createElement('canvas');
       snap.width = outW; snap.height = outH;
-      renderFrameDeterministic(state.currentTimeSec, snap, snap.getContext('2d', { alpha: true }));
-      state.renderSource = prevRenderSource; state.cameraMode = prevCameraMode; state.theme = prevThemeForExp;
+      try {withExportFonts(() => renderFrameDeterministic(state.currentTimeSec, snap, snap.getContext('2d', { alpha: true })));}
+      catch (error) {showToast(`导出失败：${error.message}`);return;}
+      finally {state.renderSource = prevRenderSource; state.cameraMode = prevCameraMode; state.theme = prevThemeForExp;}
       snap.toBlob((b) => {
        if (!b) return;
        const fn = `${score.title}_${outW}x${outH}.png`;
@@ -1874,7 +2027,7 @@
          guardWait++;
         }
         const simTime = startSec + (i / fps);
-        renderFrameDeterministic(simTime, off, offCtx);
+        withExportFonts(() => renderFrameDeterministic(simTime, off, offCtx));
         const vf = new VideoFrame(off, {
          timestamp: Math.round(i * (1_000_000 / fps)),
          duration: frameDurUs
@@ -1910,7 +2063,9 @@
        throw new Error('FALLBACK_TO_MEDIARECORDER');
       }
      } catch (fallbackReason) {
-      if (!state.cancelExportRequested) {
+      if (fallbackReason.message.startsWith('离线字体')) {
+       showToast(`导出失败：${fallbackReason.message}`);
+      } else if (!state.cancelExportRequested) {
        try {
         const stream = off.captureStream(Math.min(30, fps));
         const mimes = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
@@ -1918,7 +2073,7 @@
         const chunks = [];
         const rec = mType ? new MediaRecorder(stream, { mimeType: mType, videoBitsPerSecond: 4_500_000 }) : new MediaRecorder(stream);
         rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-        await new Promise((resolve) => {
+        await new Promise((resolve, reject) => {
          rec.onstop = resolve;
          rec.start(250);
          const tStartWall = performance.now();
@@ -1933,7 +2088,8 @@
           pBar.style.width = `${pct}%`;
           pPct.textContent = `${pct}%`;
           pStatus.textContent = `兼容模式同步录制 ${elapsed.toFixed(1)}s / ${exactTotalSec.toFixed(1)}s...`;
-          renderFrameDeterministic(startSec + Math.min(elapsed, exactTotalSec), off, offCtx);
+          try {withExportFonts(() => renderFrameDeterministic(startSec + Math.min(elapsed, exactTotalSec), off, offCtx));}
+          catch (error) {clearInterval(timer);rec.stop();stream.getTracks().forEach(track=>track.stop());reject(error);return;}
           if (elapsed >= exactTotalSec) {
            clearInterval(timer);
            rec.stop();
@@ -1952,7 +2108,7 @@
         }
        } catch (recErr) {
         console.error(recErr);
-        showToast('当前内置预览容器限制视频写入，建议在 Safari 或 Chrome 中打开网页导出');
+        showToast(recErr.message.startsWith('离线字体') ? `导出失败：${recErr.message}` : '当前内置预览容器限制视频写入，建议在 Safari 或 Chrome 中打开网页导出');
        }
       }
      } finally {
@@ -2266,7 +2422,10 @@
      if (fh > maxH) { fh = maxH; fw = fh * aspect; }
      const rFw = Math.floor(fw);
      const rFh = Math.floor(fh);
-     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+     const zoomBoost = Math.min(2.2, Math.max(1.0, Number(state.stageViewportZoom) || 1.0));
+     const rawDpr = Math.min(3.0, Math.max(1.0, window.devicePixelRatio || 1) * zoomBoost);
+     const maxDimScale = Math.min(1, 3200 / Math.max(1, Math.max(rFw, rFh) * rawDpr));
+     const dpr = Math.max(1, +(rawDpr * maxDimScale).toFixed(2));
      if (Math.abs(rFw - _lastStageFw) >= 1 || Math.abs(rFh - _lastStageFh) >= 1 || dpr !== _lastStageDpr) {
       _lastStageFw = rFw;
       _lastStageFh = rFh;
@@ -2333,6 +2492,7 @@
      document.getElementById('timelineScrubber').value = total > 0 && state.currentTimeSec > 0
       ? Math.round((state.currentTimeSec / total) * 1000) : 0;
      document.getElementById('liveBarBadge').textContent = `第 ${info.barIdx + 1} / ${s.measures.length} 小节`;
+     window.WorkbenchShell?.updateLcd?.(s, state.currentTimeSec);
      const capoTag = s.capo ? ` · Capo ${s.capo}` : '';
      const curChordStr = (info.activeMeasure && info.activeMeasure.chord) || inferMeasureChordSymbol(info.activeMeasure, s) || '—';
      document.getElementById('liveChordBadge').textContent = `${curChordStr}${capoTag}`;
@@ -2357,12 +2517,33 @@
      const total = getExactScoreDurationSec(s);
      const secPerBeat = getSecPerBeat(s);
      const prev = state.currentTimeSec;
+     const syncCfg = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
+     const hasBgm = typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(s.id);
      let next = prev + dt;
+     if (hasBgm && prev < 0 && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
+      const startMedia = ScoreTimeMap.scoreTimeToMediaTime(s, 0);
+      BgmRuntime.start(s, startMedia, spd);
+     } else if (hasBgm && BgmRuntime.isPlaying && audioCtx && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
+      const mediaNow = BgmRuntime.startedMediaSec + (audioCtx.currentTime - BgmRuntime.startedAtCtx) * spd;
+      const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, mediaNow);
+      if (Number.isFinite(mappedScore)) next = Math.max(0, mappedScore);
+     }
+     if (syncCfg && syncCfg.loopEnabled && typeof ScoreTimeMap !== 'undefined') {
+      const loopA = ScoreTimeMap.getScoreBeatTimeSec(s, syncCfg.loopStartBar || 1, 0);
+      const loopB = ScoreTimeMap.getScoreBeatTimeSec(s, (syncCfg.loopEndBar || 4) + 1, 0);
+      if (loopB > loopA + 0.1 && next >= loopB) {
+       next = loopA;
+       state.triggeredKeys.clear();
+       state.lastMetroBeat = -999;
+       if (hasBgm) BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, loopA), spd);
+      }
+     }
      if (next >= total) {
       if (state.loopEnabled) {
        next = 0;
        state.triggeredKeys.clear();
        state.lastMetroBeat = -999;
+       if (hasBgm && typeof ScoreTimeMap !== 'undefined') BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, 0), spd);
       } else {
        next = total;
        stopPlayback();
@@ -2371,7 +2552,12 @@
      const wholeBeat = Math.floor(next / secPerBeat);
      if (wholeBeat !== state.lastMetroBeat) {
       state.lastMetroBeat = wholeBeat;
-      if (!s.matteOnly) playMetroTick(((wholeBeat % s.beatsPerBar) + s.beatsPerBar) % s.beatsPerBar);
+      let metroBeatIdx = ((wholeBeat % s.beatsPerBar) + s.beatsPerBar) % s.beatsPerBar;
+      if (next >= 0 && typeof locateMeasureAtTotalBeats === 'function') {
+       const loc = locateMeasureAtTotalBeats(s, wholeBeat + 1e-4);
+       if (loc && Number.isFinite(loc.beatInBar)) metroBeatIdx = Math.max(0, Math.floor(loc.beatInBar + 1e-4));
+      }
+      playMetroTick(metroBeatIdx);
      }
      if (next >= 0) {
       let barBeatAcc = 0;
@@ -2391,6 +2577,8 @@
      state.currentTimeSec = next;
      try {
       syncTransportUI();
+      if (window.TimelineDock && typeof window.TimelineDock.updatePlayhead === 'function') window.TimelineDock.updatePlayhead(next);
+      if (window.WorkbenchShell && typeof window.WorkbenchShell.updateLcd === 'function') window.WorkbenchShell.updateLcd(s, next);
      } catch (err) {
       console.error('syncTransportUI error:', err);
      }
@@ -2401,24 +2589,40 @@
      if (state.rafId) cancelAnimationFrame(state.rafId);
      const s = getActiveScore();
      const total = getExactScoreDurationSec(s);
-     if (state.currentTimeSec >= total - 0.05 || state.currentTimeSec === 0) {
+     const syncCfg = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
+     if (syncCfg && syncCfg.loopEnabled && typeof ScoreTimeMap !== 'undefined') {
+      const loopA = ScoreTimeMap.getScoreBeatTimeSec(s, syncCfg.loopStartBar || 1, 0);
+      const loopB = ScoreTimeMap.getScoreBeatTimeSec(s, (syncCfg.loopEndBar || 4) + 1, 0);
+      if (state.currentTimeSec < loopA || state.currentTimeSec >= loopB - 0.05) {
+       state.currentTimeSec = loopA;
+       state.triggeredKeys.clear();
+       state.lastMetroBeat = -999;
+      }
+     } else if (state.currentTimeSec >= total - 0.05 || state.currentTimeSec === 0) {
       const secPerBar = (60 / s.bpm) * s.beatsPerBar;
       state.currentTimeSec = state.countInEnabled ? -secPerBar : 0;
       state.triggeredKeys.clear();
       state.lastMetroBeat = -999;
      }
+     const spd = Number(state.speed) > 0 ? Number(state.speed) : 1.0;
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(s.id) && state.currentTimeSec >= 0 && typeof ScoreTimeMap !== 'undefined') {
+      BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, state.currentTimeSec), spd);
+     }
      state.isPlaying = true;
      state.lastFrameTs = 0;
      document.getElementById('iconPlay').classList.add('hidden');
      document.getElementById('iconPause').classList.remove('hidden');
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.syncPlayButtons === 'function') window.WorkbenchShell.syncPlayButtons(true);
      state.rafId = requestAnimationFrame(stepPlayback);
     }
     function stopPlayback() {
      document.getElementById('gpBackingAudio')?.pause();
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.stop === 'function') BgmRuntime.stop();
      state.isPlaying = false;
      if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
      document.getElementById('iconPlay').classList.remove('hidden');
      document.getElementById('iconPause').classList.add('hidden');
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.syncPlayButtons === 'function') window.WorkbenchShell.syncPlayButtons(false);
     }
     let toastTimer = null;
     function showToast(msg) {
@@ -3107,6 +3311,7 @@
        return;
       }
       if (!state.isPlaying || state.tapEditMode || state.activeWorkspace === 'editor') {
+       if(state.activeWorkspace==='editor' && reviewCanvasPoint(pt.cx,pt.cy))return;
        const hitNote = (mainCanvas._hitNotes || []).find(hn => pt.cx >= hn.x0 && pt.cx <= hn.x1 && pt.cy >= hn.y0 && pt.cy <= hn.y1);
        const hitEv = hitNote || (mainCanvas._hitEvents || []).find(h => pt.cx >= h.x0 && pt.cx <= h.x1 && pt.cy >= h.y0 && pt.cy <= h.y1);
       if (hitNote && hitNote.event && openDirectNoteEditor(hitNote)) return;
@@ -3203,7 +3408,19 @@
     });
     document.getElementById('btnRunExport').addEventListener('click', exportFrameExactVideo);
     const mCache = document.getElementById('modalCacheManager');
-    document.getElementById('btnCacheModal').addEventListener('click', () => { mCache.classList.remove('hidden'); mCache.classList.add('flex'); });
+    document.getElementById('btnCacheModal').addEventListener('click', () => {
+     mCache.classList.remove('hidden'); mCache.classList.add('flex');
+     const badge = document.getElementById('liveHtmlSizeBadge');
+     if (badge && !badge.dataset.measured) {
+      badge.dataset.measured = '1';
+      setTimeout(() => {
+       try {
+        const htmlBytes = new Blob([document.documentElement.outerHTML]).size;
+        badge.textContent = `${(htmlBytes / (1024 * 1024)).toFixed(2)} MB`;
+       } catch (_) {}
+      }, 0);
+     }
+    });
     document.getElementById('btnCloseCacheModal').addEventListener('click', () => { mCache.classList.add('hidden'); mCache.classList.remove('flex'); });
     document.getElementById('btnCheckUpdateNow').addEventListener('click', () => runCloudVersionCheck(false));
     document.getElementById('btnPurgeShellCache').addEventListener('click', async () => {
@@ -3211,13 +3428,16 @@
      showToast('已刷新网页静态代码缓存');
     });
     document.getElementById('btnPurgeAllCache').addEventListener('click', async () => {
+     try { await clearStudioStaticCache(); } catch (_) {}
+     try { localStorage.removeItem(LS_FALLBACK_KEY); } catch (_) {}
      try {
-      await clearStudioStaticCache();
-      localStorage.removeItem(LS_FALLBACK_KEY);
       const db = await openCacheIdb();
       if (db) {
-       await new Promise(r => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).clear(); tx.oncomplete = r; tx.onerror = r; });
-       db.close();
+       try {
+        await new Promise(r => { const tx = db.transaction(IDB_STORE, 'readwrite'); tx.objectStore(IDB_STORE).clear(); tx.oncomplete = r; tx.onerror = r; tx.onabort = r; });
+       } finally {
+        try { db.close(); } catch (_) {}
+       }
       }
      } catch (_) {}
      state.cachedVault = [];
@@ -3251,7 +3471,7 @@
     });
     window.addEventListener('resize', resizeStage);
     if (window.ResizeObserver) new ResizeObserver(() => resizeStage()).observe(outerBounds);
-    const CURRENT_APP_VERSION = '23.0.0';
+ const CURRENT_APP_VERSION = '29.3.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
@@ -3785,6 +4005,8 @@
      }
     });
     async function runCloudVersionCheck(silentOnInit = false) {
+     const isHttpOrigin = Boolean(window.location && /^https?:$/.test(window.location.protocol));
+     if (silentOnInit && !isHttpOrigin) return;
      const topTrack = document.getElementById('topUpdateProgressTrack');
      const topFill = document.getElementById('topUpdateProgressFill');
      const modWrap = document.getElementById('modalUpdateProgressWrap');
@@ -3799,17 +4021,21 @@
       modFill.style.width = '30%';
       modPct.textContent = '30%';
       modStep.textContent = '正在向云端检索 version.json 最新清单...';
+      try {
+       const htmlBytes = new Blob([document.documentElement.outerHTML]).size;
+       const badge = document.getElementById('liveHtmlSizeBadge');
+       if (badge) {
+        badge.dataset.measured = '1';
+        badge.textContent = `${(htmlBytes / (1024 * 1024)).toFixed(2)} MB`;
+       }
+      } catch (_) {}
      }
-     try {
-      const htmlBytes = new Blob([document.documentElement.outerHTML]).size;
-      document.getElementById('liveHtmlSizeBadge').textContent = `${(htmlBytes / (1024 * 1024)).toFixed(2)} MB`;
-     } catch (_) {}
      await new Promise(r => setTimeout(r, 180));
      topFill.style.width = '68%';
      if (!silentOnInit) { modFill.style.width = '70%'; modPct.textContent = '70%'; }
      const rawUrl = (document.getElementById('cloudUpdateUrlInput').value || './version.json').trim();
      try {
-      if (window.location && /^https?:$/.test(window.location.protocol)) {
+      if (isHttpOrigin) {
        const targetUrl = new URL(rawUrl, window.location.href).href;
        if (/^https?:\/\//i.test(targetUrl)) {
         const verEndpoint = targetUrl + (targetUrl.includes('?') ? '&' : '?') + 't=' + Date.now();

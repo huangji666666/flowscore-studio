@@ -9,20 +9,33 @@ function alphaVideoConfig(width, height, fps) {
   };
 }
 const opusClipConfig = { codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 96000 };
+function pickRecorderAlphaMime() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
+  for (const m of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8,opus', 'video/webm']) {
+    if (MediaRecorder.isTypeSupported(m)) return m;
+  }
+  return '';
+}
 async function canEncodeAlpha(w, h, sound) {
   try {
-    return (
+    if (
       !!window.VideoEncoder &&
       (await VideoEncoder.isConfigSupported(alphaVideoConfig(w, h, 30))).supported &&
       (!sound || (!!window.AudioEncoder && (await AudioEncoder.isConfigSupported(opusClipConfig)).supported))
-    );
+    ) {
+      return true;
+    }
+    return Boolean(pickRecorderAlphaMime());
   } catch {
-    return false;
+    return Boolean(pickRecorderAlphaMime());
   }
 }
 // Schedule the same instrument synths as live playback against an offline clock.
 async function addClipAudio(mux, score, duration) {
-  const offline = new OfflineAudioContext(1, Math.ceil(duration * 48000), 48000);
+  const sr = 48000;
+  const totalSamples = Math.max(960, Math.ceil(duration * sr));
+  const bgmOffline = new OfflineAudioContext(2, totalSamples, sr);
+  const keyOffline = new OfflineAudioContext(2, totalSamples, sr);
   const previous = audioCtx,
     previousBus = scoreRecordingBus;
   const start = state.vidTrimIn,
@@ -37,29 +50,75 @@ async function addClipAudio(mux, score, duration) {
     }
     return hi;
   }
+  const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime)
+    ? BgmRuntime.getEffectiveMixGains(score)
+    : { bgm: 1, video: 1, synth: 1, metro: 0 };
+  let hasBgm = false;
+  let hasKey = false;
   try {
-    audioCtx = offline;
-    scoreRecordingBus = offline.destination;
+    const bgmEntry = (typeof BgmRuntime !== 'undefined' && BgmRuntime) ? BgmRuntime.buffers.get(score.id) : null;
+    if (bgmEntry && bgmEntry.buffer && mixGains.bgm > 0.001) {
+      hasBgm = true;
+      const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(score) : null;
+      const offsetSec = (Number(sync?.mix?.bgmOffsetMs) || 0) / 1000;
+      const bgmSrc = bgmOffline.createBufferSource();
+      bgmSrc.buffer = bgmEntry.buffer;
+      bgmSrc.connect(bgmOffline.destination);
+      const playFrom = start + offsetSec;
+      if (playFrom >= 0) {
+        if (playFrom < bgmEntry.buffer.duration) bgmSrc.start(0, playFrom, duration);
+      } else {
+        bgmSrc.start(-playFrom, 0, Math.max(0.05, duration + playFrom));
+      }
+    }
+    audioCtx = keyOffline;
+    scoreRecordingBus = keyOffline.destination;
     let bar = 0;
     const from = alignedScoreTime(start),
       to = alignedScoreTime(end);
-    for (const m of score.measures) {
-      for (const ev of m.mergedEvents || m.events) {
-        for (const n of ev.notes || []) {
-          const at = (bar + ev.beat) * getSecPerBeat(score) + (score.mixOffsets?.[n.trackId] || 0);
-          if (at < from - 0.00001 || at >= to || n.isTiedDest) continue;
-          synthScheduleTime = toVideoTime(at) - start;
-          playGuitarNotes({ ...ev, notes: [n] }, score);
+    if (!score.matteOnly && mixGains.synth > 0.001) {
+      hasKey = true;
+      for (const m of score.measures) {
+        for (const ev of m.mergedEvents || m.events) {
+          for (const n of ev.notes || []) {
+            const at = (bar + ev.beat) * getSecPerBeat(score) + (score.mixOffsets?.[n.trackId] || 0);
+            if (at < from - 0.00001 || at >= to || n.isTiedDest) continue;
+            synthScheduleTime = toVideoTime(at) - start;
+            playGuitarNotes({ ...ev, notes: [n] }, score);
+          }
         }
+        bar += getMeasureEffectiveBeats(m, score);
       }
-      bar += getMeasureEffectiveBeats(m, score);
     }
   } finally {
     synthScheduleTime = null;
     audioCtx = previous;
     scoreRecordingBus = previousBus;
   }
-  const samples = (await offline.startRendering()).getChannelData(0);
+  const [bgmRendered, keyRendered] = await Promise.all([
+    hasBgm ? bgmOffline.startRendering() : Promise.resolve(null),
+    hasKey ? keyOffline.startRendering() : Promise.resolve(null)
+  ]);
+  let samples;
+  if (typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.renderOfflineMixedAudio) {
+    const mixed = MixMasterEngine.renderOfflineMixedAudio(score, {
+      sampleRate: sr,
+      bgmLeft: bgmRendered ? bgmRendered.getChannelData(0) : null,
+      bgmRight: bgmRendered ? bgmRendered.getChannelData(Math.min(1, bgmRendered.numberOfChannels - 1)) : null,
+      keyLeft: keyRendered ? keyRendered.getChannelData(0) : null,
+      keyRight: keyRendered ? keyRendered.getChannelData(Math.min(1, keyRendered.numberOfChannels - 1)) : null,
+      gains: { bgm: mixGains.bgm, key: mixGains.synth, metro: 0 }
+    });
+    samples = new Float32Array(mixed.left.length);
+    for (let i = 0; i < samples.length; i++) samples[i] = 0.5 * (mixed.left[i] + mixed.right[i]);
+  } else {
+    samples = new Float32Array(totalSamples);
+    const b0 = bgmRendered ? bgmRendered.getChannelData(0) : null;
+    const k0 = keyRendered ? keyRendered.getChannelData(0) : null;
+    for (let i = 0; i < totalSamples; i++) {
+      samples[i] = (b0 ? b0[i] * mixGains.bgm : 0) + (k0 ? k0[i] * mixGains.synth : 0);
+    }
+  }
   let failure;
   const encoder = new AudioEncoder({
     output: (chunk, meta) => mux.addAudioChunk(chunk, meta),
@@ -91,6 +150,38 @@ async function encodeAlphaClip(canvas, paint, score, sound, duration, fps, progr
   const w = canvas.width,
     h = canvas.height,
     config = alphaVideoConfig(w, h, fps);
+  const webCodecsOk = Boolean(
+    window.VideoEncoder &&
+    (await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported &&
+    (!sound || (window.AudioEncoder && (await AudioEncoder.isConfigSupported(opusClipConfig).catch(() => null))?.supported))
+  );
+  if (!webCodecsOk) {
+    const mime = pickRecorderAlphaMime();
+    if (!mime) throw Error('当前设备无法以所选尺寸编码透明 WebM，可降低分辨率或选择绿幕');
+    const stream = canvas.captureStream(fps);
+    const chunks = [];
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.max(2500000, w * h * 3) });
+    rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+    const stopped = new Promise((res, rej) => {
+      rec.onstop = res;
+      rec.onerror = (ev) => rej(ev.error || new Error('MediaRecorder 透明录制失败'));
+    });
+    rec.start(200);
+    const totalFrames = Math.max(1, Math.ceil(duration * fps));
+    const frameMs = 1000 / fps;
+    for (let i = 0; i < totalFrames; i++) {
+      if (state.vidCancelExport) {
+        try { rec.stop(); } catch (_) {}
+        return null;
+      }
+      paint(state.vidTrimIn + i / fps);
+      if (i % 4 === 0 || i === totalFrames - 1) progress(Math.round(((i + 1) / totalFrames) * 100));
+      await new Promise((r) => setTimeout(r, Math.min(20, frameMs * 0.5)));
+    }
+    rec.stop();
+    await stopped;
+    return new Blob(chunks, { type: 'video/webm' });
+  }
   if (!(await canEncodeAlpha(w, h, sound)))
     throw Error('当前设备无法以所选尺寸编码透明 WebM，可降低分辨率或选择绿幕');
   const mux = new WebMMuxer.Muxer({

@@ -3,6 +3,147 @@
     let vidRafId = null;
     let isVidPlaying = false;
     let scoreOverlayCanvas = null;
+    let vidCropScratch = null;
+    let vidGradeScratch = null;
+
+    const STUDIO_COLOR_PRESETS = {
+     none: { label: '原片', exposure: 0, temperature: 0, tint: 0, brightness: 100, contrast: 100, saturate: 100 },
+     film_warm: { label: '胶片暖调', exposure: 0.12, temperature: 16, tint: 3, brightness: 102, contrast: 108, saturate: 112 },
+     clean_jp: { label: '清透日系', exposure: 0.25, temperature: -10, tint: -2, brightness: 106, contrast: 96, saturate: 94 },
+     stage_punch: { label: '舞台高对比', exposure: 0.05, temperature: -4, tint: 2, brightness: 100, contrast: 120, saturate: 118 },
+     dark_gold: { label: '柔光黑金', exposure: -0.18, temperature: 14, tint: -4, brightness: 94, contrast: 114, saturate: 88 }
+    };
+
+    function parseCubeLut(text) {
+     if (typeof text !== 'string' || !text.trim()) throw new Error('LUT 文件内容为空');
+     const lines = text.split(/\r?\n/);
+     let size = 0;
+     let title = 'Custom LUT';
+     let domainMin = [0, 0, 0];
+     let domainMax = [1, 1, 1];
+     const vals = [];
+     for (const raw of lines) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) continue;
+      if (line.startsWith('TITLE')) {
+       title = line.replace(/^TITLE\s+/, '').replace(/^"|"$/g, '') || title;
+       continue;
+      }
+      if (line.startsWith('LUT_3D_SIZE')) {
+       size = parseInt(line.split(/\s+/)[1], 10) || 0;
+       continue;
+      }
+      if (line.startsWith('DOMAIN_MIN')) {
+       const p = line.split(/\s+/).slice(1).map(Number);
+       if (p.length >= 3 && p.every(Number.isFinite)) domainMin = p.slice(0, 3);
+       continue;
+      }
+      if (line.startsWith('DOMAIN_MAX')) {
+       const p = line.split(/\s+/).slice(1).map(Number);
+       if (p.length >= 3 && p.every(Number.isFinite)) domainMax = p.slice(0, 3);
+       continue;
+      }
+      const parts = line.split(/\s+/);
+      if (parts.length >= 3) {
+       const r = Number(parts[0]), g = Number(parts[1]), b = Number(parts[2]);
+       if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        vals.push(r, g, b);
+       }
+      }
+     }
+     if (size < 2 || size > 65) throw new Error('仅支持标准 3D .cube LUT (尺寸 2..65)');
+     const expected = size * size * size * 3;
+     if (vals.length < expected) throw new Error(`LUT 采样点不足 (${Math.floor(vals.length / 3)}/${size * size * size})`);
+     return { title, size, domainMin, domainMax, data: new Float32Array(vals.slice(0, expected)) };
+    }
+
+    function sampleCubeLut(lut, r, g, b) {
+     const s = lut.size;
+     const dMin = lut.domainMin || [0, 0, 0];
+     const dMax = lut.domainMax || [1, 1, 1];
+     const rn = Math.max(0, Math.min(1, (r - dMin[0]) / Math.max(1e-5, dMax[0] - dMin[0]))) * (s - 1);
+     const gn = Math.max(0, Math.min(1, (g - dMin[1]) / Math.max(1e-5, dMax[1] - dMin[1]))) * (s - 1);
+     const bn = Math.max(0, Math.min(1, (b - dMin[2]) / Math.max(1e-5, dMax[2] - dMin[2]))) * (s - 1);
+     const r0 = Math.floor(rn), g0 = Math.floor(gn), b0 = Math.floor(bn);
+     const r1 = Math.min(s - 1, r0 + 1), g1 = Math.min(s - 1, g0 + 1), b1 = Math.min(s - 1, b0 + 1);
+     const fr = rn - r0, fg = gn - g0, fb = bn - b0;
+     const D = lut.data;
+     const idx = (ri, gi, bi) => ((bi * s + gi) * s + ri) * 3;
+     const out = [0, 0, 0];
+     const c000 = idx(r0, g0, b0), c100 = idx(r1, g0, b0), c010 = idx(r0, g1, b0), c110 = idx(r1, g1, b0);
+     const c001 = idx(r0, g0, b1), c101 = idx(r1, g0, b1), c011 = idx(r0, g1, b1), c111 = idx(r1, g1, b1);
+     for (let k = 0; k < 3; k++) {
+      const x00 = D[c000 + k] * (1 - fr) + D[c100 + k] * fr;
+      const x10 = D[c010 + k] * (1 - fr) + D[c110 + k] * fr;
+      const x01 = D[c001 + k] * (1 - fr) + D[c101 + k] * fr;
+      const x11 = D[c011 + k] * (1 - fr) + D[c111 + k] * fr;
+      const y0 = x00 * (1 - fg) + x10 * fg;
+      const y1 = x01 * (1 - fg) + x11 * fg;
+      out[k] = y0 * (1 - fb) + y1 * fb;
+     }
+     return out;
+    }
+
+    function applyColorGradeAndLutCanvas(srcCanvas, w, h, va) {
+     const expStops = Math.max(-2, Math.min(2, Number(va?.exposure || 0)));
+     const temp = Math.max(-50, Math.min(50, Number(va?.temperature || 0)));
+     const tint = Math.max(-50, Math.min(50, Number(va?.tint || 0)));
+     const lut = state?._activeCubeLut || null;
+     const lutMix = Math.max(0, Math.min(1, Number(va?.lutIntensity ?? 0.85)));
+     if (Math.abs(expStops) < 0.01 && Math.abs(temp) < 0.5 && Math.abs(tint) < 0.5 && !(lut && lutMix > 0.01)) {
+      return srcCanvas;
+     }
+     if (!vidGradeScratch) vidGradeScratch = document.createElement('canvas');
+     const gw = Math.max(2, Math.min(1280, Math.round(w)));
+     const gh = Math.max(2, Math.min(720, Math.round(h)));
+     if (vidGradeScratch.width !== gw || vidGradeScratch.height !== gh) {
+      vidGradeScratch.width = gw;
+      vidGradeScratch.height = gh;
+     }
+     const gctx = vidGradeScratch.getContext('2d', { willReadFrequently: true });
+     gctx.clearRect(0, 0, gw, gh);
+     gctx.drawImage(srcCanvas, 0, 0, gw, gh);
+     try {
+      const img = gctx.getImageData(0, 0, gw, gh);
+      const d = img.data;
+      const expGain = Math.pow(2, expStops);
+      const rMul = expGain * (1 + temp * 0.0042 + tint * 0.0014);
+      const gMul = expGain * (1 - tint * 0.0036);
+      const bMul = expGain * (1 - temp * 0.0042 + tint * 0.0014);
+      for (let i = 0; i < d.length; i += 4) {
+       let r = Math.max(0, Math.min(1, (d[i] / 255) * rMul));
+       let g = Math.max(0, Math.min(1, (d[i + 1] / 255) * gMul));
+       let b = Math.max(0, Math.min(1, (d[i + 2] / 255) * bMul));
+       if (lut && lutMix > 0.01) {
+        const sampled = sampleCubeLut(lut, r, g, b);
+        r = r * (1 - lutMix) + sampled[0] * lutMix;
+        g = g * (1 - lutMix) + sampled[1] * lutMix;
+        b = b * (1 - lutMix) + sampled[2] * lutMix;
+       }
+       d[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
+       d[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+       d[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      }
+      gctx.putImageData(img, 0, 0);
+      return vidGradeScratch;
+     } catch (_) {
+      return srcCanvas;
+     }
+    }
+
+    if (typeof window !== 'undefined') {
+     window.StudioColorGrade = {
+      STUDIO_COLOR_PRESETS,
+      parseCubeLut,
+      sampleCubeLut,
+      setActiveCubeLut(lutObj) {
+       if (typeof state !== 'undefined') state._activeCubeLut = lutObj || null;
+      },
+      getActiveCubeLut() {
+       return typeof state !== 'undefined' ? (state._activeCubeLut || null) : null;
+      }
+     };
+    }
     function createWebGL2Supersampler() {
      const cnv = document.createElement('canvas');
      const gl = cnv.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: false });
@@ -199,6 +340,12 @@
      if (mode === 'native_vid' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.videoWidth) {
       return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
      }
+     if (mode === 'score_only') {
+      const box = state.vidOvBox || {};
+      const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 96));
+      const hPct = Math.max(14, Math.min(85, Number(box.heightPct) || 34));
+      return Math.max(1.4, Math.min(5.2, (16 / 9) * (wPct / hPct) * 0.52));
+     }
      if (mode === 'sync_stage') {
       return (state.ratioW || 16) / Math.max(0.1, state.ratioH || 9);
      }
@@ -326,6 +473,9 @@
      const targetAspect = cw / Math.max(1, ch);
      const ctx = compCanvas.getContext('2d');
      const score = getActiveScore();
+     const appearance = stagePalette(score);
+     const vector = !outTargetCanvas ? new ScoreSvgContext(compCanvas, 'clip-live') : null;
+     const foreground = vector || ctx;
      let srcElem = null, srcW = cw, srcH = ch;
      if (bg==='video' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
       srcElem = state.vidElement;
@@ -338,25 +488,67 @@
      }
      const shouldSupersample = state.vidSupersampleAlgo !== 'bypass' && glSupersampler &&
       (forceSupersample || state.vidSuperTiming === 'realtime');
+     const va = (state.vidOvBox && state.vidOvBox.vidAdjust) || {};
+     const vaBright = Math.max(50, Math.min(160, Number(va.brightness ?? 100)));
+     const vaContrast = Math.max(50, Math.min(170, Number(va.contrast ?? 100)));
+     const vaSat = Math.max(0, Math.min(200, Number(va.saturate ?? 100)));
+     const cropL = Math.max(0, Math.min(35, Number(va.cropLeft || 0))) / 100;
+     const cropR = Math.max(0, Math.min(35, Number(va.cropRight || 0))) / 100;
+     const cropT = Math.max(0, Math.min(35, Number(va.cropTop || 0))) / 100;
+     const cropB = Math.max(0, Math.min(35, Number(va.cropBottom || 0))) / 100;
+     const hasVidCrop = cropL > 0.001 || cropR > 0.001 || cropT > 0.001 || cropB > 0.001;
+     const hasVidFilter = Math.abs(vaBright - 100) > 0.5 || Math.abs(vaContrast - 100) > 0.5 || Math.abs(vaSat - 100) > 0.5;
+     const vidFilterCss = hasVidFilter ? `brightness(${vaBright}%) contrast(${vaContrast}%) saturate(${vaSat}%)` : 'none';
+     const vidFitMode = va.fitMode === 'cover' ? 'cover' : 'contain';
      ctx.save();
      ctx.clearRect(0, 0, cw, ch);
-     if (!srcElem) {if(bg!=='alpha'){ctx.fillStyle=bg==='green'?'#00ff00':'white';ctx.fillRect(0,0,cw,ch);}}
-     else if (shouldSupersample && Math.abs((srcW / Math.max(1, srcH)) - targetAspect) < 0.08) {
-      const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
-      const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, cw, ch, useZscale);
-      ctx.drawImage(glOut, 0, 0, cw, ch);
-     } else {
-      const fit = Math.min(cw / Math.max(1, srcW), ch / Math.max(1, srcH));
-      const dw = srcW * fit, dh = srcH * fit;
+     if (!srcElem) {
+      if (bg !== 'alpha') {
+       ctx.fillStyle = bg === 'green'
+        ? '#00ff00'
+        : (bg === 'black' ? '#0B0D12' : (outTargetCanvas ? '#ffffff' : appearance?.bg || '#ffffff'));
+       ctx.fillRect(0, 0, cw, ch);
+      }
+     }
+     else {
+      let drawSrc = srcElem;
+      let effW = srcW, effH = srcH;
+      if (hasVidCrop) {
+       const sx = Math.round(srcW * cropL);
+       const sy = Math.round(srcH * cropT);
+       const sw = Math.max(16, Math.round(srcW * Math.max(0.2, 1 - cropL - cropR)));
+       const sh = Math.max(16, Math.round(srcH * Math.max(0.2, 1 - cropT - cropB)));
+       if (!vidCropScratch) vidCropScratch = document.createElement('canvas');
+       if (vidCropScratch.width !== sw || vidCropScratch.height !== sh) {
+        vidCropScratch.width = sw;
+        vidCropScratch.height = sh;
+       }
+       const scCtx = vidCropScratch.getContext('2d');
+       scCtx.clearRect(0, 0, sw, sh);
+       scCtx.drawImage(srcElem, sx, sy, sw, sh, 0, 0, sw, sh);
+       drawSrc = vidCropScratch;
+       effW = sw;
+       effH = sh;
+      }
+      const fit = vidFitMode === 'cover'
+       ? Math.max(cw / Math.max(1, effW), ch / Math.max(1, effH))
+       : Math.min(cw / Math.max(1, effW), ch / Math.max(1, effH));
+      const dw = effW * fit, dh = effH * fit;
+      const dx = (cw - dw) * 0.5, dy = (ch - dh) * 0.5;
       ctx.fillStyle = '#0B0B0E';
       ctx.fillRect(0, 0, cw, ch);
+      ctx.save();
+      if (hasVidFilter) ctx.filter = vidFilterCss;
       if (shouldSupersample && glSupersampler) {
        const useZscale = state.vidSupersampleAlgo === 'zscale_dither';
-       const glOut = glSupersampler.renderSupersampled(srcElem, srcW, srcH, Math.max(2, Math.round(dw)), Math.max(2, Math.round(dh)), useZscale);
-       ctx.drawImage(glOut, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
+       const glOut = glSupersampler.renderSupersampled(drawSrc, effW, effH, Math.max(2, Math.round(dw)), Math.max(2, Math.round(dh)), useZscale);
+       const graded = applyColorGradeAndLutCanvas(glOut, Math.max(2, Math.round(dw)), Math.max(2, Math.round(dh)), va);
+       ctx.drawImage(graded, dx, dy, dw, dh);
       } else {
-       ctx.drawImage(srcElem, (cw - dw) * 0.5, (ch - dh) * 0.5, dw, dh);
+       const graded = applyColorGradeAndLutCanvas(drawSrc, Math.max(2, Math.round(dw)), Math.max(2, Math.round(dh)), va);
+       ctx.drawImage(graded, dx, dy, dw, dh);
       }
+      ctx.restore();
      }
      const scoreTimeSec = alignedScoreTime(vidTimeSec);
      const box = state.vidOvBox;
@@ -365,10 +557,13 @@
      const {x:ovX,y:ovY,width:ovW,height:ovH}=clipRect(cw,ch);
      const hasNeck=box.neck && !score.matteOnly && !isDrumTrack(score);
      const neckHeight=hasNeck?Math.round(ovH*.32):0, notationHeight=ovH-neckHeight;
+     const ovSuper = outTargetCanvas ? 1 : Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+     const ovBackW = Math.max(2, Math.round(ovW * ovSuper));
+     const ovBackH = Math.max(2, Math.round(notationHeight * ovSuper));
      if (!scoreOverlayCanvas) scoreOverlayCanvas = document.createElement('canvas');
-     if (scoreOverlayCanvas.width !== ovW || scoreOverlayCanvas.height !== notationHeight) {
-      scoreOverlayCanvas.width = ovW;
-      scoreOverlayCanvas.height = notationHeight;
+     if (scoreOverlayCanvas.width !== ovBackW || scoreOverlayCanvas.height !== ovBackH) {
+      scoreOverlayCanvas.width = ovBackW;
+      scoreOverlayCanvas.height = ovBackH;
      }
      const prevTheme = state.theme;
      const prevCam = state.cameraMode;
@@ -384,9 +579,12 @@
      const contentZoom = Math.max(0.50, Math.min(3.50, Number(box.scale) || 1.15));
      state.scoreScale = Math.min(3.8, prevScoreScale * contentZoom);
      state.standingScale = Math.min(4.0, Math.max(0.85, prevStandingScale * contentZoom));
-     const wantWhiteDefault = box.style === 'pure-white' || box.style === 'frosted-dark';
-     const chosenInk = box.customInkActive ? box.inkColor : (wantWhiteDefault ? '#FFFFFF' : '#1D1D1F');
-     const chosenAcc = box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
+     const wantWhiteDefault = bg === 'black' || box.style === 'pure-white' || box.style === 'frosted-dark';
+     const cleanWhite = Boolean(outTargetCanvas && bg === 'white');
+     const chosenInk = bg === 'black'
+      ? '#FFFFFF'
+      : (box.customInkActive ? box.inkColor : (cleanWhite ? '#1d1d1f' : appearance?.ink || (wantWhiteDefault ? '#FFFFFF' : '#1D1D1F')));
+     const chosenAcc = appearance?.accent || box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
      state.theme = (chosenInk.toUpperCase() === '#FFFFFF' || wantWhiteDefault) ? 'alpha-light' : 'alpha-ink';
      state.showFretboard = false;
      state.showChordDiagrams = Boolean(state.overlayShowFlags.chordName);
@@ -395,7 +593,7 @@
       bg: null,
       ink: chosenInk,
       inkSub: hexToRgbaStr(chosenInk, 0.75),
-      staffLine: hexToRgbaStr(chosenInk, 0.38),
+      staffLine: (!box.customInkActive && !cleanWhite && appearance?.staffLine) || hexToRgbaStr(chosenInk, 0.45),
       accent: chosenAcc,
       cursorFill: hexToRgbaStr(chosenAcc, 0.14),
       cardBg: box.style === 'frosted-dark' ? 'rgba(18,20,28,0.82)' : 'rgba(255,255,255,0.88)',
@@ -406,20 +604,24 @@
       state.renderSource = 'engraved';
       state.cameraMode = 'standing';
      } else if (ovKind === 'orig_alpha' && imgsForOv.length > 0) {
-      state.renderSource = wantWhiteDefault ? 'raw_alpha_white' : 'raw_alpha_dark';
+      const pageMatte = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(score, 0) : null;
+      const useWhiteInk = wantWhiteDefault || (!box.customInkActive && pageMatte && pageMatte.inkMode === 'white');
+      state.renderSource = useWhiteInk ? 'raw_alpha_white' : 'raw_alpha_dark';
       state.origZoomMode = 'rowlock';
+      const ovInkHex = (box.customInkActive || wantWhiteDefault || appearance) ? chosenInk : undefined;
       state._rawOverlayMatteOpts = {
-       inkHex: chosenInk,
        accentHex: chosenAcc,
        zoomMul: contentZoom,
        showFlags: state.overlayShowFlags
       };
+      if (ovInkHex) state._rawOverlayMatteOpts.inkHex = ovInkHex;
      } else {
       state.renderSource = 'engraved';
       state.cameraMode = 'ribbon';
      }
-     ctx.globalAlpha = clipFade(vidTimeSec);
-     if (!isStandingOv && (bg!=='alpha' || box.alphaPlate) && box.alpha > 0.01 && box.style !== 'pure-white') {
+     const fade = clipFade(vidTimeSec);
+     ctx.globalAlpha = fade;
+     if (!isStandingOv && (bg!=='alpha' || box.alphaPlate) && box.alpha > 0.01 && box.style !== 'pure-white' && box.style !== 'pure-alpha') {
       ctx.save();
       ctx.fillStyle = box.style === 'frosted-dark'
        ? `rgba(18, 20, 28, ${box.alpha.toFixed(2)})`
@@ -434,25 +636,55 @@
       ctx.restore();
      }
      const ovCtx = scoreOverlayCanvas.getContext('2d', { alpha: true });
-     ovCtx.clearRect(0, 0, ovW, ovH);
-     renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx);
+     ovCtx.clearRect(0, 0, ovBackW, ovBackH);
+     const prevSuppressInnerMetro = state._suppressInnerMetronome;
+     state._suppressInnerMetronome = true;
+     const scoreVector = vector ? new ScoreSvgContext(scoreOverlayCanvas, 'clip-score') : null;
+     const frameInfo = renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx, scoreVector);
+     state._suppressInnerMetronome = prevSuppressInnerMetro;
+     const scoreModVis = score.layoutConfig?.modules?.scoreOverlay?.visible !== false;
+     if (scoreModVis) {
      ctx.save();
-     ctx.globalAlpha *= Math.max(0, Math.min(1.0, Number(box.scoreOpacity ?? 1)));
-     ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
-     if(hasNeck){const pos=locateMeasureAtTotalBeats(score,Math.max(0,scoreTimeSec)/getSecPerBeat(score));renderMiniFretboard(ctx,ovX,ovY+notationHeight,ovW,neckHeight,score.measures[pos.barIdx],pos.beatInBar,score,getPalette());}
+     const scoreOpacity = Math.max(0, Math.min(1.0, Number(box.scoreOpacity ?? 1)));
+     ctx.globalAlpha *= scoreOpacity;
+     if (typeof ImageSharpPdf !== 'undefined' && ImageSharpPdf && typeof ImageSharpPdf.drawCrispDownscaled === 'function') {
+      ImageSharpPdf.drawCrispDownscaled(ctx, scoreOverlayCanvas, 0, 0, ovBackW, ovBackH, ovX, ovY, ovW, notationHeight, { crispAlpha: true });
+     } else {
+      ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
+     }
+     if (vector) {
+      vector.globalAlpha = fade * scoreOpacity;
+      vector.emit(`<svg x="${ovX}" y="${ovY}" width="${ovW}" height="${notationHeight}" viewBox="0 0 ${ovBackW} ${ovBackH}" overflow="hidden">${scoreVector.markup()}</svg>`);
+     }
+     if (hasNeck) renderMiniFretboard(foreground, ovX, ovY + notationHeight, ovW, neckHeight, frameInfo.activeMeasure, frameInfo.beatInBar, score, getPalette());
+     if (vector) vector.globalAlpha = fade;
      ctx.restore();
+     }
+     if (typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
+      const metroPos = locateMeasureAtTotalBeats(score, Math.max(0, scoreTimeSec) / getSecPerBeat(score));
+      MotionFxEngine.drawGraphicalMetronomeOverlay(foreground, cw, ch, score, metroPos.barIdx, metroPos.beatInBar, false, {
+       accentHex: chosenAcc,
+       isDarkBg: bg === 'video' || bg === 'black' || wantWhiteDefault,
+       skipBarlinePulse: true
+      });
+     }
      if (!outTargetCanvas) {
-      ctx.save();ctx.globalAlpha=1;
-      ctx.strokeStyle = 'rgba(0, 113, 227, 0.62)';
-      ctx.setLineDash([6, 4]);
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(ovX + 1, ovY + 1, ovW - 2, ovH - 2);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#0071E3';
-      ctx.fillRect(ovX + ovW - 5, ovY + ovH * 0.5 - 12, 6, 24);
-      ctx.fillRect(ovX + ovW * 0.5 - 12, ovY + ovH - 5, 24, 6);
-      ctx.fillRect(ovX + ovW - 8, ovY + ovH - 8, 9, 9);
-      ctx.restore();
+      vector.globalAlpha = 1;
+      if (scoreModVis) {
+       vector.strokeStyle = 'rgba(0, 113, 227, 0.62)';
+       vector.setLineDash([6, 4]);
+       vector.lineWidth = 1.6;
+       vector.strokeRect(ovX + 1, ovY + 1, ovW - 2, ovH - 2);
+       vector.setLineDash([]);
+       vector.fillStyle = '#0071E3';
+       vector.fillRect(ovX + ovW - 5, ovY + ovH * 0.5 - 12, 6, 24);
+       vector.fillRect(ovX + ovW * 0.5 - 12, ovY + ovH - 5, 24, 6);
+       vector.fillRect(ovX + ovW - 8, ovY + ovH - 8, 9, 9);
+      }
+      if (window.WindowController && typeof window.WindowController.drawStageGuides === 'function') {
+       window.WindowController.drawStageGuides(vector, cw, ch, state.vidOvBox);
+      }
+      showScoreSvg(compCanvas, vector);
       compCanvas._lastOverlayRect = { ovX, ovY, ovW, ovH, cw, ch };
      }
      state.theme = prevTheme;
@@ -497,7 +729,11 @@
      document.getElementById('vidCurTimeLabel').textContent = `${tNow.toFixed(1)}s`;
      document.getElementById('vidTimelineSlider').value = Math.round((tNow / dur) * 1000);
      renderVideoCompositeFrame(tNow, false);
-     monitorMix(alignedScoreTime(tNow));
+     const alignedT = alignedScoreTime(tNow);
+     monitorMix(alignedT);
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.updateLcd === 'function') {
+      window.WorkbenchShell.updateLcd(getActiveScore(), alignedT);
+     }
      vidRafId = requestAnimationFrame(stepVideoStudioLoop);
     }
     function pauseVideoStudioPlayback() {
@@ -505,6 +741,7 @@
      isVidPlaying = false;
      if (vidRafId) { cancelAnimationFrame(vidRafId); vidRafId = null; }
      if (state.vidElement) { try { state.vidElement.pause(); } catch (_) {} }
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.stop === 'function') BgmRuntime.stop();
      const p1 = document.getElementById('vidIconPlay'), p2 = document.getElementById('vidIconPause');
      if (p1 && p2) { p1.classList.remove('hidden'); p2.classList.add('hidden'); }
     }
@@ -563,11 +800,13 @@
       loopBtn.setAttribute('aria-checked', String(Boolean(state.vidLoopBgToFullScore)));
      }
     }
-    document.getElementById('btnPickLocalVideo').addEventListener('click', () => document.getElementById('fileInputLocalVideo').click());
-    document.getElementById('fileInputLocalVideo').addEventListener('change', (e) => {
-     const f = e.target.files && e.target.files[0];
+    function loadLocalVideoFile(f) {
      if (!f) return;
+     if (!state.videoStudioInitialized && typeof lazyInitVideoSupersampleStudio === 'function') {
+      lazyInitVideoSupersampleStudio();
+     }
      pauseVideoStudioPlayback();
+     state.loadedVideoName = f.name || '本地参考视频';
      if (state.vidElement && state.vidElement._blobUrl) {
       try { URL.revokeObjectURL(state.vidElement._blobUrl); } catch (_) {}
      }
@@ -576,15 +815,46 @@
      v.playsInline = true;
      v.loop = true;
      v.preload = 'auto';
-     const wave=document.getElementById('vidWave');
-     const generation=(wave.generation||0)+1;wave.generation=generation;wave.hidden=true;
-     if(f.size<=64*1024*1024){
-      ensureAudio();f.arrayBuffer().then(bytes=>audioCtx.decodeAudioData(bytes)).then(audio=>{
-       if(generation!==wave.generation)return;
-       const samples=audio.getChannelData(0),g=wave.getContext('2d');g.clearRect(0,0,wave.width,wave.height);g.fillStyle='#0071e3';
-       for(let x=0;x<wave.width;x++){const start=Math.floor(x*samples.length/wave.width),end=Math.floor((x+1)*samples.length/wave.width);let peak=0;for(let i=start;i<end;i+=Math.max(1,Math.floor((end-start)/128)))peak=Math.max(peak,Math.abs(samples[i]));const height=Math.max(1,wave.height*peak);g.fillRect(x,(wave.height-height)/2,1,height);}
-       wave.hidden=false;wave.onclick=e=>{const r=wave.getBoundingClientRect();const slider=document.getElementById('vidTimelineSlider');slider.value=Math.round(1000*audio.duration*(e.clientX-r.left)/r.width/Math.max(.01,state.vidTrimOut));slider.dispatchEvent(new Event('input'));};
-      }).catch(()=>{});
+     const wave = document.getElementById('vidWave');
+     const generation = (wave ? (wave.generation || 0) : 0) + 1;
+     if (wave) { wave.generation = generation; wave.hidden = true; }
+     if (f.size <= 96 * 1024 * 1024) {
+      ensureAudio();
+      f.arrayBuffer().then(bytes => audioCtx.decodeAudioData(bytes)).then(audio => {
+       if (wave && generation !== wave.generation) return;
+       if (wave) {
+        const samples = audio.getChannelData(0), g = wave.getContext('2d');
+        g.clearRect(0, 0, wave.width, wave.height);
+        g.fillStyle = '#0071e3';
+        for (let x = 0; x < wave.width; x++) {
+         const start = Math.floor(x * samples.length / wave.width), end = Math.floor((x + 1) * samples.length / wave.width);
+         let peak = 0;
+         for (let i = start; i < end; i += Math.max(1, Math.floor((end - start) / 128))) peak = Math.max(peak, Math.abs(samples[i]));
+         const height = Math.max(1, wave.height * peak);
+         g.fillRect(x, (wave.height - height) / 2, 1, height);
+        }
+        wave.hidden = false;
+        wave.onclick = e => {
+         const r = wave.getBoundingClientRect();
+         const slider = document.getElementById('vidTimelineSlider');
+         slider.value = Math.round(1000 * audio.duration * (e.clientX - r.left) / r.width / Math.max(.01, state.vidTrimOut));
+         slider.dispatchEvent(new Event('input'));
+        };
+       }
+       if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.registerVideoAudioBuffer === 'function') {
+        const activeScore = getActiveScore();
+        const reg = BgmRuntime.registerVideoAudioBuffer(activeScore, audio);
+        const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(activeScore) : null;
+        if (reg && sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && reg.firstOnsetSec > 0.02) {
+         if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
+          window.TimelineDock.autoAlignFirstNote(activeScore, true);
+          showToast(`已自动将曲谱首音对齐至视频第 ${reg.firstOnsetSec.toFixed(2)}s 起声`);
+         }
+        }
+        if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+        if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
+       }
+      }).catch(() => {});
      }
      v.src = url;
      v._blobUrl = url;
@@ -598,19 +868,36 @@
       const scoreDur = Math.max(4, +getExactScoreDurationSec().toFixed(1));
       const rawVidDur = +(v.duration || 15).toFixed(2);
       state.vidTrimOut = state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur) : rawVidDur;
-      state.clipDemo=false;state.vidOvBox.background='video';refreshClipControls();
+      state.clipDemo = false; state.vidOvBox.background = 'video';
+      if (!state.vidAspectMode || state.vidAspectMode === 'score_only' || state.vidAspectMode === 'sync_stage') {
+       state.vidAspectMode = 'native_vid';
+      }
+      const curScore = getActiveScore();
+      if (curScore) {
+       curScore.frameSetup = { ...(curScore.frameSetup || {}), mode: 'native_vid' };
+      }
+      refreshClipControls();
       applyVideoStudioAspectRatioSync(state.vidAspectMode, false);
       syncVideoStudioDurationToActiveScore(false);
       const vw = v.videoWidth || 1920, vh = v.videoHeight || 1080;
       const is4K = vw >= 3000 || vh >= 2000;
-      document.getElementById('vidResTag').textContent =
-       `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采已激活)' : ''} · 成片时长 ${state.vidTrimOut.toFixed(1)}s`;
+      const resTag = document.getElementById('vidResTag');
+      if (resTag) {
+       resTag.textContent = `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采已激活)' : ''} · 成片时长 ${state.vidTrimOut.toFixed(1)}s`;
+      }
       v.currentTime = 0;
+      if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
      });
-     v.addEventListener('loadeddata',()=>{if(state.vidElement===v)renderVideoCompositeFrame(getVideoStudioCurrentTime(),false);});
+     v.addEventListener('loadeddata', () => { if (state.vidElement === v) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false); });
      v.addEventListener('seeked', () => {
       if (!isVidPlaying) renderVideoCompositeFrame(state._synthVidTime || v.currentTime, false);
      });
+    }
+    if (typeof window !== 'undefined') window.loadLocalVideoFile = loadLocalVideoFile;
+    document.getElementById('btnPickLocalVideo').addEventListener('click', () => document.getElementById('fileInputLocalVideo').click());
+    document.getElementById('fileInputLocalVideo').addEventListener('change', (e) => {
+     const f = e.target.files && e.target.files[0];
+     if (f) loadLocalVideoFile(f);
      e.target.value = '';
     });
     document.getElementById('btnGen4KDemoClip').addEventListener('click', () => {
@@ -656,7 +943,19 @@
       state._lastVidRafTs = 0;
       document.getElementById('vidIconPlay').classList.add('hidden');
       document.getElementById('vidIconPause').classList.remove('hidden');
+      const curScore = getActiveScore();
+      const curVidT = getVideoStudioCurrentTime();
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime) {
+       if (BgmRuntime.buffers.has(curScore.id)) BgmRuntime.start(curScore, curVidT, Number(state.speed) || 1.0);
+       BgmRuntime.updateLiveMix(curScore, Number(state.speed) || 1.0);
+      }
       if (state.vidElement && !state.vidUsingSynthetic4K) {
+      if (!state.isExporting && typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.LiveMixBus) {
+       try {
+        ensureAudio();
+        if (audioCtx) MixMasterEngine.LiveMixBus.attachVideoElement(audioCtx, state.vidElement, curScore);
+       } catch (_) {}
+      }
        state.vidElement.loop = Boolean(state.vidLoopBgToFullScore);
        try { await state.vidElement.play(); } catch (_) {}
       }
@@ -673,6 +972,7 @@
       renderVideoCompositeFrame(t, false);
      }
      document.getElementById('vidCurTimeLabel').textContent = `${t.toFixed(1)}s`;
+     window.WorkbenchShell?.updateLcd?.(getActiveScore(), alignedScoreTime(t));
     });
     document.getElementById('btnSetTrimIn').addEventListener('click', () => {
      const t = getVideoStudioCurrentTime();
@@ -710,18 +1010,40 @@
     document.getElementById('btnVidBpmPlus1').addEventListener('click', () => adjustVideoScoreBpm(1));
     document.getElementById('btnSyncBeat1Now').addEventListener('click', () => {
      state.vidScoreOffsetSec = +getVideoStudioCurrentTime().toFixed(3);
-     const s=getActiveScore();s.editStart=state.vidScoreOffsetSec;s.editAnchors=[];persistScoreToBrowserCache(s);
+     const s=getActiveScore();
+     const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
+     if (sync) { sync.downbeatSec = state.vidScoreOffsetSec; sync.anchors = []; }
+     s.editStart=state.vidScoreOffsetSec;s.editAnchors=[];persistScoreToBrowserCache(s);
      state.videoAnchors=[];renderAnchorList();
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
      renderVideoCompositeFrame(state.vidScoreOffsetSec, false);
      showToast(`已将视频 ${state.vidScoreOffsetSec.toFixed(2)}s 对齐为曲谱第 1 小节第 1 拍！`);
     });
-    function resetVideoAnchors(){state.vidScoreOffsetSec=0;state.videoAnchors=[];renderAnchorList();}
+    function resetVideoAnchors(){
+     state.vidScoreOffsetSec=0;state.videoAnchors=[];
+     const s=typeof getActiveScore==='function'?getActiveScore():null;
+     if(s&&typeof ensureScoreAudioSync==='function'){const sync=ensureScoreAudioSync(s);sync.downbeatSec=0;sync.anchors=[];}
+     renderAnchorList();
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+    }
     function renderAnchorList(){
      const list=document.getElementById('vidAnchors');list.replaceChildren();
-     for(const a of state.videoAnchors||[]){const b=document.createElement('button');b.textContent=`第 ${a.bar} 小节 · ${a.time.toFixed(2)}s ×`;b.title='移除此对拍点';b.onclick=()=>{state.videoAnchors=state.videoAnchors.filter(p=>p!==a);renderAnchorList();renderVideoCompositeFrame(getVideoStudioCurrentTime(),false);};list.append(b);}
+     const s=typeof getActiveScore==='function'?getActiveScore():null;
+     const sync=(s&&typeof ensureScoreAudioSync==='function')?ensureScoreAudioSync(s):null;
+     const anchors=sync&&sync.anchors.length?sync.anchors.map(a=>({bar:a.bar,time:a.timeSec,scoreId:s.id})):(state.videoAnchors||[]);
+     for(const a of anchors){const b=document.createElement('button');b.textContent=`第 ${a.bar} 小节 · ${(a.time??a.timeSec??0).toFixed(2)}s ×`;b.title='移除此对拍点';b.onclick=()=>{state.videoAnchors=(state.videoAnchors||[]).filter(p=>p.bar!==a.bar);if(sync){sync.anchors=sync.anchors.filter(p=>p.bar!==a.bar);s.editAnchors=sync.anchors.map(x=>({bar:x.bar,time:x.timeSec,scoreId:s.id}));persistScoreToBrowserCache(s);}renderAnchorList();if(window.TimelineDock)window.TimelineDock.refresh();renderVideoCompositeFrame(getVideoStudioCurrentTime(),false);};list.append(b);}
     }
     function alignedScoreTime(time){
-     const s=getActiveScore(),points=[{time:state.vidScoreOffsetSec||0,scoreTime:0},...(state.videoAnchors||[]).filter(p=>p.scoreId===s.id).map(p=>({time:p.time,scoreTime:getMeasureStartBeat(s,p.bar-1)*getSecPerBeat(s)}))];
+     const s=getActiveScore();
+     if (typeof ScoreTimeMap !== 'undefined' && ScoreTimeMap && typeof ScoreTimeMap.mediaTimeToScoreTime === 'function') {
+      const sync = ensureScoreAudioSync(s);
+      if (!sync.anchors.length && state.videoAnchors?.length) {
+       sync.downbeatSec = state.vidScoreOffsetSec || 0;
+       sync.anchors = state.videoAnchors.filter(p => p.scoreId === s.id).map(p => ({ bar: p.bar, beat: 0, timeSec: p.time }));
+      }
+      return ScoreTimeMap.mediaTimeToScoreTime(s, time);
+     }
+     const points=[{time:state.vidScoreOffsetSec||0,scoreTime:0},...(state.videoAnchors||[]).filter(p=>p.scoreId===s.id).map(p=>({time:p.time,scoreTime:getMeasureStartBeat(s,p.bar-1)*getSecPerBeat(s)}))];
      let left=points[0];for(const right of points.slice(1)){if(time<=right.time)return left.scoreTime+(time-left.time)*(right.scoreTime-left.scoreTime)/(right.time-left.time);left=right;}
      return left.scoreTime+(time-left.time)*(s.editBpm||s.bpm)/s.bpm;
     }
@@ -730,7 +1052,15 @@
      if(!Number.isInteger(bar)||bar<2||bar>s.measures.length){showToast('请选择工程中的小节');return;}
      const points=(state.videoAnchors||[]).filter(p=>p.bar!==bar && p.scoreId===s.id).concat({bar,time,scoreId:s.id}).sort((a,b)=>a.bar-b.bar);
      if(points.some((p,i)=>p.time<=(i?points[i-1].time:state.vidScoreOffsetSec||0))){showToast('视频时间应按小节顺序递增');return;}
-     state.videoAnchors=points;s.editAnchors=points;persistScoreToBrowserCache(s);renderAnchorList();renderVideoCompositeFrame(time,false);
+     state.videoAnchors=points;s.editAnchors=points;
+     if (typeof ensureScoreAudioSync === 'function') {
+      const sync = ensureScoreAudioSync(s);
+      sync.downbeatSec = state.vidScoreOffsetSec || 0;
+      sync.anchors = points.map(p => ({ bar: p.bar, beat: 0, timeSec: p.time }));
+     }
+     persistScoreToBrowserCache(s);renderAnchorList();
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
+     renderVideoCompositeFrame(time,false);
     };
     (() => {
      const vc = document.getElementById('videoCompositeCanvas');
@@ -747,6 +1077,8 @@
       };
      };
      const onDown = (e) => {
+      const curScore = getActiveScore();
+      if (curScore?.layoutConfig?.modules?.scoreOverlay?.locked) return;
       const pt = getPt(e);
       startPt = pt;
       startBox = { ...state.vidOvBox };
@@ -770,8 +1102,16 @@
       const dx = pt.nx - startPt.nx;
       const dy = pt.ny - startPt.ny;
       if (dragMode === 'move') {
-       state.vidOvBox.cx = Math.max(0.05, Math.min(0.95, startBox.cx + dx));
-       state.vidOvBox.cy = Math.max(0.06, Math.min(0.94, startBox.cy + dy));
+       const rawCx = Math.max(0.05, Math.min(0.95, startBox.cx + dx));
+       const rawCy = Math.max(0.06, Math.min(0.94, startBox.cy + dy));
+       if (window.WindowController && typeof window.WindowController.snapOverlayDrag === 'function') {
+        const snapped = window.WindowController.snapOverlayDrag(rawCx, rawCy, state.vidOvBox);
+        state.vidOvBox.cx = snapped.cx;
+        state.vidOvBox.cy = snapped.cy;
+       } else {
+        state.vidOvBox.cx = rawCx;
+        state.vidOvBox.cy = rawCy;
+       }
       } else {
        if (dragMode === 'resize-w' || dragMode === 'resize-wh') {
         state.vidOvBox.widthPct = Math.max(25, Math.min(100, Math.round(startBox.widthPct + dx * 200)));
@@ -783,7 +1123,26 @@
       syncVideoOverlayControlsUI();
       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      };
-     const onUp = () => { if(dragMode)saveClipPlacement();dragMode = null; };
+     const onUp = () => {
+      if (dragMode && startBox) {
+       const prevBox = { ...startBox };
+       const nextBox = { ...state.vidOvBox };
+       saveClipPlacement();
+       if (window.WindowController && typeof window.WindowController.clearSnapGuides === 'function') {
+        window.WindowController.clearSnapGuides();
+        renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+       }
+       if (window.CommandHistory && (prevBox.cx !== nextBox.cx || prevBox.cy !== nextBox.cy || prevBox.widthPct !== nextBox.widthPct || prevBox.heightPct !== nextBox.heightPct)) {
+        window.CommandHistory.push(
+         '调整叠谱窗口',
+         () => { Object.assign(state.vidOvBox, prevBox); saveClipPlacement(); syncVideoOverlayControlsUI(); window.WindowController?.refresh?.(); renderVideoCompositeFrame(getVideoStudioCurrentTime(), false); },
+         () => { Object.assign(state.vidOvBox, nextBox); saveClipPlacement(); syncVideoOverlayControlsUI(); window.WindowController?.refresh?.(); renderVideoCompositeFrame(getVideoStudioCurrentTime(), false); }
+        );
+       }
+       window.WindowController?.refresh?.();
+      }
+      dragMode = null;
+     };
      vc.addEventListener('mousedown', onDown);
      window.addEventListener('mousemove', onMove);
      window.addEventListener('mouseup', onUp);
@@ -996,6 +1355,8 @@
      const trimDur = Math.max(1/30, state.vidTrimOut - state.vidTrimIn);
      const source=clipBackground()==='video'&&!state.vidUsingSynthetic4K?state.vidElement:null;
      const recordScore=!score.matteOnly&&score.mixSound!==false;
+     const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime) ? BgmRuntime.getEffectiveMixGains(score) : { bgm: 0, video: 1, synth: 1, metro: 0 };
+     const hasBgmTrack = typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(score.id) && mixGains.bgm > 0.001;
      const oldTime=source?.currentTime, oldLoop=source?.loop;
      let outputStream;
      let {width:outW,height:outH}=clipExportSize();
@@ -1005,7 +1366,7 @@
      if(strip){fullCanvas.width=outW;fullCanvas.height=outH;outW=Math.max(2,Math.ceil(crop.width/2)*2);outH=Math.max(2,Math.ceil(crop.height/2)*2);}
      const outCnv = document.createElement('canvas');
      function paint(t){
-      renderVideoCompositeFrame(t,true,fullCanvas || outCnv);
+      withExportFonts(() => renderVideoCompositeFrame(t,true,fullCanvas || outCnv));
       if(strip){const g=outCnv.getContext('2d');g.clearRect(0,0,outW,outH);g.drawImage(fullCanvas,crop.x,crop.y,crop.width,crop.height,0,0,crop.width,crop.height);}
      }
      outCnv.width = outW; outCnv.height = outH;
@@ -1024,13 +1385,14 @@
       ? 'zscale线性光+抖动'
       : (state.vidSupersampleAlgo === 'lanczos_std' ? 'Lanczos超采' : '直出');
      try {
+      await loadScoreFonts();
       const totalFrames = Math.max(1, Math.ceil(trimDur * fps));
       if(clipBackground()==='alpha'){
-       const blob=await encodeAlphaClip(outCnv,paint,score,recordScore,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
+       const blob=await encodeAlphaClip(outCnv,paint,score,recordScore||hasBgmTrack,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
        if(blob)triggerDownloadOrShare(blob,`${score.title}_${outW}x${outH}_透明.webm`,'video/webm');
        return;
       }
-      if (!source && !recordScore && document.getElementById('mixFormat').value!=='video/webm' && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
+      if (!source && !recordScore && !hasBgmTrack && document.getElementById('mixFormat').value!=='video/webm' && ('VideoEncoder' in window) && window.Mp4Muxer && (await VideoEncoder.isConfigSupported({codec:'avc1.42001f',width:outW,height:outH,bitrate:5500000,framerate:fps})).supported) {
        const avcList = ['avc1.42001f', 'avc1.4d0028', 'avc1.640028'];
        let chosenCfg = null;
        const br = hw.isIOS ? 5_500_000 : 8_500_000;
@@ -1100,7 +1462,10 @@
       } else {
        const stream = outputStream=outCnv.captureStream(fps);
        let bus;
-       if(source||recordScore){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
+      if(source||recordScore||hasBgmTrack){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
+      if (hasBgmTrack && bus) {
+       BgmRuntime.start(score, state.vidTrimIn, 1.0, bus);
+      }
        if(source){
         ensureAudio();await audioCtx.resume();
         if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
@@ -1125,7 +1490,8 @@
          if (state.vidCancelExport || el >= trimDur) {
           clearInterval(iv); rec.stop(); return;
          }
-         paint(state.vidTrimIn + el);
+         try {paint(state.vidTrimIn + el);}
+         catch (error) {clearInterval(iv);rec.stop();reject(error);return;}
          if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn+el));
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
@@ -1136,6 +1502,7 @@
        }
       }
      } catch(error){showToast(`导出失败：${error.message}`);} finally {
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime) BgmRuntime.stop();
       scoreRecordingBus=null;state.mixPreviousTime=null;
       if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;source.currentTime=oldTime;}
       outputStream?.getTracks().forEach(t=>t.stop());

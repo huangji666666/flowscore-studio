@@ -1,4 +1,7 @@
 function clipRect(w, h) {
+  if (state.vidAspectMode === 'score_only') {
+    return { x: 0, y: 0, width: w, height: h };
+  }
   const b = state.vidOvBox;
   const width = Math.min(w, Math.round(w * Math.max(0.25, Math.min(1, b.widthPct / 100)))),
     height = Math.min(h, Math.round(h * Math.max(0.1, Math.min(0.85, b.heightPct / 100))));
@@ -24,7 +27,8 @@ function clipHasVideo() {
   return (!!state.vidElement && !state.vidUsingSynthetic4K) || !!state.clipDemo;
 }
 function clipBackground() {
-  return flowId('clipBg')?.value || (clipHasVideo() ? 'video' : 'white');
+  const preferAlpha = Boolean(window.WorkbenchShell && typeof window.WorkbenchShell.isStageTransparentPreferred === 'function' && window.WorkbenchShell.isStageTransparentPreferred());
+  return flowId('clipBg')?.value || (clipHasVideo() ? 'video' : (preferAlpha ? 'alpha' : 'white'));
 }
 function refreshClipControls() {
   const b = state.vidOvBox,
@@ -40,10 +44,18 @@ function refreshClipControls() {
   flowId('clipNeck').checked = !!b.neck;
   flowId('clipNeck').disabled = !!s.matteOnly || isDrumTrack(s);
   flowId('clipBg').querySelector('[value=video]').disabled = !video;
-  flowId('clipBg').value =
-    b.background === 'video' && !video ? 'white' : b.background || (video ? 'video' : 'white');
+  const preferAlpha = Boolean(window.WorkbenchShell && typeof window.WorkbenchShell.isStageTransparentPreferred === 'function' && window.WorkbenchShell.isStageTransparentPreferred());
+  const fallbackNoVid = preferAlpha ? 'alpha' : 'white';
+  const validBg = b.background === 'black' || b.background === 'white' || b.background === 'alpha' || b.background === 'green' || (b.background === 'video' && video);
+  const nextBg = validBg ? b.background : (video ? 'video' : fallbackNoVid);
+  flowId('clipBg').value = nextBg;
+  const vFrame = document.getElementById('vidStageFrame');
+  if (vFrame) vFrame.dataset.vidBg = nextBg;
   flowId('mixFormat').closest('label').hidden = clipBackground() === 'alpha';
   refreshAlphaAvailability();
+  if (window.WorkbenchShell && typeof window.WorkbenchShell.refreshStageCompareBar === 'function') {
+    window.WorkbenchShell.refreshStageCompareBar();
+  }
 }
 function saveClipPlacement() {
   const s = getActiveScore();
@@ -63,7 +75,7 @@ function installClipControls(move, trim) {
   }
   move.insertAdjacentHTML(
     'afterbegin',
-    '<label>成片画幅<select id="clipAspect"><option value="sync_stage">随谱面设计</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option><option value="native_vid">原片画幅</option></select></label><div id="clipPositions" class="equal-row"></div><label>透明导出保留谱面底板<input type="checkbox" id="alphaPlate"></label><label>横向指板<input id="clipNeck" type="checkbox"></label>',
+    '<label>成片画幅<select id="clipAspect"><option value="score_only">仅有谱面</option><option value="sync_stage">随谱面设计</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option><option>1:1</option><option>21:9</option><option value="native_vid">贴合原片</option></select></label><div id="clipPositions" class="equal-row"></div><label>透明导出保留谱面底板<input type="checkbox" id="alphaPlate"></label><label>横向指板<input id="clipNeck" type="checkbox"></label>',
   );
   for (const [label, cy] of [
     ['靠顶', 0],
@@ -99,7 +111,7 @@ function installClipControls(move, trim) {
   const pane = flowId('publishVideoTools');
   pane.insertAdjacentHTML(
     'afterbegin',
-    '<div class="export-choices"><label>输出范围<select id="clipRange"><option value="frame">完整画幅 · 保留摆位</option><option value="strip">紧贴谱面的长条</option></select></label><label>背景<select id="clipBg"><option value="white">白底</option><option value="alpha">透明 · WebM</option><option value="green">绿幕</option><option value="video">合成视频素材</option></select></label></div>',
+    '<div class="export-choices"><label>输出范围<select id="clipRange"><option value="frame">完整画幅 · 保留摆位</option><option value="strip">紧贴谱面的长条</option></select></label><label>背景<select id="clipBg"><option value="white">白底</option><option value="black">黑底白谱</option><option value="alpha">透明 · WebM</option><option value="green">绿幕</option><option value="video">合成视频素材</option></select></label></div>',
   );
   for (const id of ['vidOutResSelect', 'clipRange', 'flowSound'])
     flowId(id).addEventListener('change', refreshAlphaAvailability);
@@ -138,20 +150,23 @@ async function refreshAlphaAvailability() {
     !score.matteOnly && score.mixSound !== false,
   );
   if (generation !== alphaCheck) return;
-  option.disabled = !supported;
-  option.textContent = supported ? '透明 · WebM' : '透明 · 当前设备或尺寸不可用';
-  if (!supported && flowId('clipBg').value === 'alpha') {
-    flowId('clipBg').value = 'white';
-    flowId('mixFormat').closest('label').hidden = false;
-    showToast('当前尺寸无法编码透明通道，背景已切换为白底');
-  }
+  option.disabled = false;
+  option.textContent = supported ? '透明 · WebM' : '透明 · 预览可用（建议 1080p 导出）';
+  const vFrame = document.getElementById('vidStageFrame');
+  if (vFrame) vFrame.dataset.vidBg = clipBackground();
 }
 function clipExportSize() {
   const aspect = getEffectiveVideoStudioAspect(),
     edge = Number(state.vidOutRes) || 1080,
     hw = state.hwProfile || detectSmartHardwareProfile();
-  let width = edge * Math.max(1, aspect),
+  let width, height;
+  if (state.vidAspectMode === 'score_only') {
+    width = Math.round(edge * (16 / 9));
+    height = Math.max(240, Math.round(width / Math.max(1.2, aspect)));
+  } else {
+    width = edge * Math.max(1, aspect);
     height = edge * Math.max(1, 1 / aspect);
+  }
   const scale = hw.isIOS ? Math.min(1, 1920 / Math.max(width, height)) : 1;
   return { width: 2 * Math.round((width * scale) / 2), height: 2 * Math.round((height * scale) / 2) };
 }

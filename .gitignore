@@ -1,0 +1,26 @@
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Never commit local test scores, copyrighted sheets, or ad-hoc verification captures
+*.gp
+*.gp3
+*.gp4
+*.gp5
+*.gpx
+*.mid
+*.midi
+*.pdf
+*.mp3
+*.wav
+*.mp4
+*.webm
+tmp/
+.qa_shots/
+
+# Keep built dist/ clean if publishing via Cloudflare Pages build command `npm run build`
+# (Uncomment below if you prefer not to track dist/ in Git)
+# dist/
