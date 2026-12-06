@@ -644,6 +644,14 @@
      normalizeScoreSchemaV2(s);
      state.currentTimeSec = 0;
      if(s.displayMode)state.staffMode=s.displayMode;
+     if (s.voiceSplit && typeof s.voiceSplit === 'object') {
+      state.voiceDisplayMode = s.voiceSplit.enabled ? (s.voiceSplit.layout || 'dual_row') : 'merged';
+      state.multiVoiceGapScale = Number(s.voiceSplit.gapScale) || 1.0;
+      state.multiVoiceSplitPct = Number(s.voiceSplit.splitPct) || 50;
+     } else {
+      state.voiceDisplayMode = 'merged';
+     }
+     state._stageCropEditing = false;
      const backing=document.getElementById('gpBackingAudio');
      if(s.backing&&s.backing.data)backing.src=s.backing.data;else backing.removeAttribute('src');
      document.getElementById('gpBackingControl').hidden=!s.backing;

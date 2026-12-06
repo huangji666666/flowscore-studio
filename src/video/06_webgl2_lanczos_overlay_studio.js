@@ -341,6 +341,9 @@
       return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
      }
      if (mode === 'score_only') {
+      if (typeof computeScoreOptimalAspect === 'function') {
+       return computeScoreOptimalAspect(getActiveScore());
+      }
       const box = state.vidOvBox || {};
       const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 96));
       const hPct = Math.max(14, Math.min(85, Number(box.heightPct) || 34));

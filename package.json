@@ -1,6 +1,6 @@
 {
   "name": "flowscore-studio",
-  "version": "29.3.1",
+  "version": "29.4.0",
   "description": "流动谱面工作箱 (FlowScore Studio) — 纯开源离线动态曲谱、音画对轨与多轨混音工作站 (GP/MusicXML/PDF/Image Matte, Vector Drum Stage, Pro-Q3 Multi-Track DAW Mixer, Commercial-Safe OFL Fonts)",
   "type": "module",
   "license": "MIT",

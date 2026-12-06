@@ -212,6 +212,10 @@
     }
     function playGuitarNotes(ev, score) {
      if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
+     if (typeof filterEventByVoiceSplitMute === 'function') {
+      ev = filterEventByVoiceSplitMute(ev, score);
+      if (!ev.notes || !ev.notes.length) return;
+     }
      const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime && score)
       ? BgmRuntime.getEffectiveMixGains(score)
       : null;
@@ -1014,7 +1018,10 @@
      score.measures.forEach((m) => {
       if (!m.voiceStreams || !m.voiceStreams.length) return;
       const bpb = m.effectiveBeats || score.beatsPerBar || 4;
-      if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
+      if ((mode === 'v1_only' || mode === 'v2_only') && score.voiceSplit && typeof resolveSplitLaneEvents === 'function') {
+       const laneSrc = mode === 'v1_only' ? score.voiceSplit.laneA?.source : score.voiceSplit.laneB?.source;
+       m.events = resolveSplitLaneEvents(score, m, laneSrc || (mode === 'v1_only' ? 'v:0' : 'v:1'));
+      } else if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
        const wanted = mode === 'v1_only' ? 0 : mode === 'v2_only' ? 1 : null;
        const selected=m.voiceStreams.filter((stream,i)=>{
         const sample=stream.find(e=>e.notes?.length)?.notes[0];
@@ -1027,6 +1034,7 @@
       }
      });
      delete score._cachedPianoRange;
+     delete score._cachedSplitMidPitch;
     }
     async function extractScoreXmlFromZipNative(u8, gpOnly = false) {
      try {
@@ -2417,7 +2425,21 @@
      const hudReserve = (window.innerHeight <= 540 || window.innerWidth < 640) ? 4 : 18;
      const maxW = Math.max(160, availW - 6);
      const maxH = Math.max(100, availH - hudReserve);
-     const aspect = state.activeWorkspace==='design' || state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
+     const activeSc = getActiveScore();
+     const isFreeScoreStage = state.activeWorkspace === 'design' && state.cameraMode !== 'standing' && state.vidAspectMode === 'score_only';
+     let aspect;
+     if (isFreeScoreStage && typeof computeScoreOptimalAspect === 'function') {
+      const optA = computeScoreOptimalAspect(activeSc);
+      const boxA = maxW / Math.max(1, maxH);
+      if (boxA < 0.98) {
+       const minPortraitA = (typeof isParallelSplitActive === 'function' && isParallelSplitActive(activeSc)) ? 0.72 : 0.88;
+       aspect = Math.max(minPortraitA, Math.min(optA, Math.max(boxA * 1.18, 1.05)));
+      } else {
+       aspect = Math.max(1.15, Math.min(optA, Math.max(boxA, 2.6)));
+      }
+     } else {
+      aspect = state.activeWorkspace==='design' || state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
+     }
      let fw = maxW, fh = fw / aspect;
      if (fh > maxH) { fh = maxH; fw = fh * aspect; }
      const rFw = Math.floor(fw);
@@ -2440,8 +2462,15 @@
      else if (state.theme === 'alpha-light') cFrame.classList.add('simulated-video-backdrop');
      else cFrame.classList.add('bg-white');
      const outH = Number(state.exportRes) || 1080;
-     const outW = Math.round((outH * aspect) / 2) * 2;
-     document.getElementById('hudRatioText').textContent = `${state.ratioKey} · ${outW}×${outH}`;
+     if (isFreeScoreStage && typeof computeScoreOptimalAspect === 'function') {
+      const expA = computeScoreOptimalAspect(activeSc);
+      const expW = Math.round((outH * (16 / 9)) / 2) * 2;
+      const expH = Math.max(240, Math.round((expW / Math.max(0.65, expA)) / 2) * 2);
+      document.getElementById('hudRatioText').textContent = `自由原比例 · ${expW}×${expH}`;
+     } else {
+      const outW = Math.round((outH * aspect) / 2) * 2;
+      document.getElementById('hudRatioText').textContent = `${state.ratioKey} · ${outW}×${outH}`;
+     }
      const fMap = { garamond: 'EB Garamond', inter: 'Inter', grotesk: 'Space Grotesk', jetbrains: 'JetBrains Mono' };
      document.getElementById('hudFontText').textContent = `开源商用字体: ${fMap[state.titleFontKey]} + ${fMap[state.tabFontKey]}`;
      syncTransportUI();
@@ -3489,7 +3518,7 @@
      });
     }
     window.addEventListener('resize', queueStageResize);
- const CURRENT_APP_VERSION = '29.3.1';
+ const CURRENT_APP_VERSION = '29.4.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {

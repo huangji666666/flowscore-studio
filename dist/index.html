@@ -6,10 +6,10 @@
   <meta name="renderer" content="webkit" />
   <meta name="force-rendering" content="webkit" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
-  <title>流动谱面工作箱 v29.3.1 · 开源离线动态曲谱、音画对轨与混音工作站</title>
+  <title>流动谱面工作箱 v29.4.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
   <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
   <meta name="theme-color" content="#F3F4F7" />
-  <meta name="osf-build-hash" content="36dc5a6a8c2905619a467da67a24496bfd7ba78ef5490821fe0e8b298b1af905" />
+  <meta name="osf-build-hash" content="8fd05f774c90a7df93f13728c6fa42a6fc4ad1e7a51738f10527667729371fdf" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="流动谱面工作箱 · 开源离线动态曲谱、音画对轨与混音工作站" />
   <meta property="og:description" content="纯浏览器端零上传离线运行：曲谱透明抠图、视频叠谱对轨、矢量鼓组落点、Pro-Q3 黑洞陷波多轨混音、无版权风险 SIL OFL 字体商用安全导出。" />
@@ -14769,6 +14769,9 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 }
 
 .osf-guide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 30px;
   padding: 0 10px;
   border-radius: 9px;
@@ -14780,11 +14783,82 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
 }
 
 .osf-guide-btn:hover {
   color: var(--osf-accent);
   border-color: rgba(0, 122, 255, 0.35);
+}
+
+@keyframes osfNoticePulse {
+  0%, 100% {
+    background: #FDE047;
+    border-color: #D97706;
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.72), 0 2px 8px rgba(217, 119, 6, 0.28);
+  }
+  50% {
+    background: #FACC15;
+    border-color: #B45309;
+    box-shadow: 0 0 0 6px rgba(250, 204, 21, 0), 0 3px 14px rgba(245, 158, 11, 0.50);
+  }
+}
+
+.osf-guide-btn.is-attention {
+  background: #FACC15;
+  border: 1.5px solid #D97706;
+  color: #1C1917;
+  font-weight: 800;
+  animation: osfNoticePulse 1.65s ease-in-out infinite;
+}
+
+.osf-guide-btn.is-attention::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #B45309;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.62);
+  flex-shrink: 0;
+}
+
+.osf-guide-btn.is-attention:hover {
+  background: #F59E0B;
+  border-color: #B45309;
+  color: #14171F;
+  transform: translateY(-0.5px);
+}
+
+.osf-guide-btn.is-seen {
+  animation: none;
+  background: rgba(250, 204, 21, 0.18);
+  border-color: rgba(217, 119, 6, 0.38);
+  color: #92400E;
+}
+
+.osf-guide-btn.is-seen:hover {
+  background: rgba(250, 204, 21, 0.30);
+  border-color: #D97706;
+  color: #78350F;
+}
+
+html[data-ui-scheme="dark"] .osf-guide-btn.is-attention {
+  background: #FACC15;
+  border-color: #FDE047;
+  color: #14171F;
+}
+
+html[data-ui-scheme="dark"] .osf-guide-btn.is-seen {
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.40);
+  color: #FDE68A;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .osf-guide-btn.is-attention {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.38), 0 2px 8px rgba(217, 119, 6, 0.28);
+  }
 }
 
 /* Clean Apple Step 1 & Step 5 Accents */
@@ -14886,10 +14960,9 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 .osf-direct-edge-bar {
   width: 100%;
   flex-shrink: 0;
-  padding: 2px 2px 5px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  padding: 5px 6px 6px;
+  overflow: visible;
+  box-sizing: border-box;
 }
 
 .osf-direct-edge-bar::-webkit-scrollbar { display: none; }
@@ -14919,15 +14992,17 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 .osf-dl-edge-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-  width: max-content;
-  min-width: 100%;
+  gap: 6px 7px;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
   justify-content: center;
+  box-sizing: border-box;
 }
 
 .osf-dl-edge-row > * {
   flex-shrink: 0;
+  max-width: 100%;
 }
 
 .osf-direct-knob-dock {
@@ -15041,6 +15116,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 .osf-dl-hotspot,
 .osf-dl-element-box,
 .osf-dl-fx-badge,
+.osf-dl-crop-btn,
 .osf-dl-pill,
 .osf-dl-fret-min-bar,
 .osf-dl-popover {
@@ -15051,19 +15127,20 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 9px;
+  height: 32px;
+  padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(0, 122, 255, 0.26);
+  border: 1.25px solid rgba(0, 113, 227, 0.34);
   background: var(--osf-glass);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: var(--osf-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
   max-width: 100%;
+  min-width: 0;
 }
 
 .osf-dl-hotspot span {
@@ -15075,11 +15152,12 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 
 .osf-dl-hotspot em {
   font-style: normal;
-  font-size: 10px;
-  padding: 1px 6px;
+  font-size: 10.5px;
+  padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 113, 227, 0.14);
   color: var(--osf-accent);
+  flex-shrink: 0;
 }
 
 .osf-dl-dot {
@@ -15093,18 +15171,60 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 .osf-dl-element-box {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 2.5px;
+  padding: 2.5px;
   border-radius: 999px;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  transition: opacity 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  transition: opacity 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .osf-dl-element-box.is-lit {
   background: var(--osf-surface-elevated, var(--osf-surface));
-  border: 1px solid rgba(16, 185, 129, 0.42);
+  border: 1.25px solid rgba(16, 185, 129, 0.48);
   box-shadow: 0 2px 8px rgba(16, 185, 129, 0.12);
+}
+
+.osf-dl-element-box.is-voice.is-suggest {
+  background: rgba(0, 113, 227, 0.10);
+  border: 1.5px solid rgba(0, 113, 227, 0.44);
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.12);
+}
+
+.osf-dl-element-box.is-voice.is-suggest .osf-dl-el-check {
+  background: transparent;
+  color: #0052A8;
+}
+
+.osf-dl-element-box.is-voice.is-suggest .osf-dl-el-gear {
+  background: rgba(0, 113, 227, 0.14);
+  color: #0052A8;
+}
+
+.osf-dl-element-box.is-voice.is-lit {
+  background: var(--osf-surface-elevated, var(--osf-surface));
+  border: 1.5px solid var(--osf-accent);
+  box-shadow: 0 2px 10px rgba(0, 113, 227, 0.20);
+}
+
+.osf-dl-element-box.is-voice.is-lit .osf-dl-el-check {
+  background: var(--osf-accent);
+  color: var(--osf-on-accent);
+}
+
+.osf-dl-element-box.is-voice.is-lit .osf-dl-el-gear {
+  background: rgba(0, 113, 227, 0.14);
+  color: var(--osf-accent);
+}
+
+html[data-ui-scheme="dark"] .osf-dl-element-box.is-voice.is-suggest {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+html[data-ui-scheme="dark"] .osf-dl-element-box.is-voice.is-suggest .osf-dl-el-check,
+html[data-ui-scheme="dark"] .osf-dl-element-box.is-voice.is-suggest .osf-dl-el-gear {
+  color: #BAE6FD;
 }
 
 .osf-dl-element-box.is-ghost {
@@ -15114,7 +15234,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
     var(--osf-glass) 6px 12px
   );
   border: 1.5px dashed var(--osf-border-strong);
-  opacity: 0.90;
+  opacity: 0.95;
 }
 
 .osf-dl-element-box.is-ghost:hover {
@@ -15127,11 +15247,11 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 .osf-dl-el-gear,
 .osf-dl-pill,
 .osf-dl-fx-badge {
-  height: 22px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 0;
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -15158,19 +15278,96 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 }
 
 .osf-dl-fx-badge {
-  height: 26px;
-  padding: 0 10px;
-  background: var(--osf-surface);
-  border: 1px solid var(--osf-border-strong);
-  color: var(--osf-ink-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  background: rgba(0, 113, 227, 0.11);
+  border: 1.5px solid rgba(0, 113, 227, 0.42);
+  color: #0052A8;
   backdrop-filter: blur(12px);
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.11);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.osf-dl-fx-badge.is-lit {
+.osf-dl-fx-badge:hover {
+  background: rgba(0, 113, 227, 0.18);
+  border-color: var(--osf-accent);
+}
+
+.osf-fx-swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: conic-gradient(from 35deg, #0071E3 0 115deg, #0EA5E9 115deg 210deg, #10B981 210deg 295deg, #F59E0B 295deg 360deg);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.88);
+}
+
+html[data-ui-scheme="dark"] .osf-dl-fx-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #BAE6FD;
+}
+
+.osf-dl-fx-badge.is-lit,
+.osf-dl-fx-badge.is-open {
   background: var(--osf-accent);
   border-color: var(--osf-accent);
   color: var(--osf-on-accent);
-  box-shadow: 0 1px 4px rgba(0, 113, 227, 0.22);
+  box-shadow: 0 2px 10px rgba(0, 113, 227, 0.28);
+}
+
+.osf-dl-crop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1.5px solid #F59E0B;
+  color: #92400E;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.18);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.osf-dl-crop-btn:hover {
+  background: #FDE68A;
+  border-color: #D97706;
+  color: #78350F;
+}
+
+.osf-crop-ic {
+  width: 13.5px;
+  height: 13.5px;
+  flex-shrink: 0;
+}
+
+html[data-ui-scheme="dark"] .osf-dl-crop-btn {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: #FBBF24;
+  color: #FDE68A;
+}
+
+html[data-ui-scheme="dark"] .osf-dl-crop-btn:hover {
+  background: rgba(245, 158, 11, 0.34);
+  border-color: #FDE047;
+  color: #FEF9C3;
+}
+
+.osf-dl-crop-btn.is-active-crop,
+.osf-dl-crop-btn.is-open {
+  background: #F59E0B !important;
+  border-color: #D97706 !important;
+  color: #14171F !important;
+  box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.28), 0 2px 10px rgba(217, 119, 6, 0.28);
 }
 
 .osf-dl-hotspot.is-open,
@@ -15181,11 +15378,12 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 }
 
 .osf-dl-pill {
-  height: 24px;
-  padding: 0 9px;
+  height: 31px;
+  padding: 0 11px;
+  font-size: 12px;
   background: var(--osf-glass);
-  border: 1px solid var(--osf-border-strong);
-  color: var(--osf-ink-2);
+  border: 1.25px solid var(--osf-border-strong);
+  color: var(--osf-ink);
   backdrop-filter: blur(10px);
 }
 
@@ -15722,9 +15920,8 @@ html[data-osf-form="fold-narrow"] .osf-welcome-tips {
 html[data-osf-form="phone-portrait"] .osf-dl-top-row,
 html[data-osf-form="fold-narrow"] .osf-dl-top-row,
 html[data-osf-form="phone-landscape"] .osf-dl-top-row {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  overflow: visible;
   justify-content: flex-start;
   pointer-events: auto;
   padding-bottom: 2px;
@@ -15744,14 +15941,29 @@ html[data-osf-form="phone-landscape"] .osf-dl-top-row > * {
 
 html[data-osf-form="phone-portrait"] .osf-dl-edge-row,
 html[data-osf-form="fold-narrow"] .osf-dl-edge-row,
+html[data-osf-form="desktop-portrait"] .osf-dl-edge-row,
 html[data-osf-form="phone-landscape"] .osf-dl-edge-row {
   justify-content: flex-start;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 html[data-osf-form="phone-portrait"] .osf-direct-edge-bar,
-html[data-osf-form="fold-narrow"] .osf-direct-edge-bar {
-  padding: 2px 0 4px;
+html[data-osf-form="fold-narrow"] .osf-direct-edge-bar,
+html[data-osf-form="desktop-portrait"] .osf-direct-edge-bar {
+  padding: 5px 6px 6px;
+  overflow: visible;
+}
+
+html[data-osf-form="phone-portrait"] .osf-dl-el-check,
+html[data-osf-form="phone-portrait"] .osf-dl-el-gear {
+  padding: 0 8.5px;
+}
+
+html[data-osf-form="phone-portrait"] .osf-dl-fx-badge,
+html[data-osf-form="phone-portrait"] .osf-dl-crop-btn,
+html[data-osf-form="phone-portrait"] .osf-dl-pill {
+  padding: 0 10px;
 }
 
 html[data-osf-form="phone-portrait"] .osf-dl-dock-card,
@@ -15796,7 +16008,7 @@ html[data-osf-form="desktop-portrait"] .osf-dl-bottom-row > * {
 
 html[data-osf-form="phone-portrait"] .osf-dl-hotspot span,
 html[data-osf-form="fold-narrow"] .osf-dl-hotspot span {
-  max-width: 120px;
+  max-width: 190px;
 }
 
 html[data-osf-form="phone-portrait"] .osf-dl-popover,
@@ -15829,7 +16041,11 @@ html[data-osf-form="fold-narrow"] .osf-mob-score-pill {
 }
 
 html[data-osf-form="fold-narrow"] .osf-guide-btn {
-  display: none;
+  display: inline-flex;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  gap: 3px;
 }
 
 html[data-osf-form="fold-narrow"] .osf-exp-res-strip,
@@ -15881,17 +16097,22 @@ html[data-osf-form="fold-narrow"] .osf-wizard-bar button {
     gap: 4px;
   }
   .osf-dl-hotspot,
-  .osf-dl-fx-badge {
-    height: 22px;
-    font-size: 10px;
-    padding: 0 7px;
+  .osf-dl-fx-badge,
+  .osf-dl-crop-btn {
+    height: 28px;
+    font-size: 11px;
+    padding: 0 9px;
   }
   .osf-dl-el-check,
-  .osf-dl-el-gear,
+  .osf-dl-el-gear {
+    height: 23px;
+    font-size: 10.5px;
+    padding: 0 8px;
+  }
   .osf-dl-pill {
-    height: 20px;
-    font-size: 10px;
-    padding: 0 6px;
+    height: 27px;
+    font-size: 11px;
+    padding: 0 9px;
   }
 }
 
@@ -15912,7 +16133,28 @@ html[data-osf-form="phone-landscape"] .osf-dl-bottom-aux {
 }
 
 html[data-osf-form="phone-landscape"] .osf-direct-edge-bar {
-  padding: 1px 0 3px;
+  padding: 3px 4px 4px;
+  overflow: visible;
+}
+
+html[data-osf-form="phone-landscape"] .osf-dl-edge-row {
+  gap: 4px 5px;
+}
+
+html[data-osf-form="phone-landscape"] .osf-dl-hotspot,
+html[data-osf-form="phone-landscape"] .osf-dl-fx-badge,
+html[data-osf-form="phone-landscape"] .osf-dl-crop-btn,
+html[data-osf-form="phone-landscape"] .osf-dl-pill {
+  height: 26px;
+  font-size: 11px;
+  padding: 0 8px;
+}
+
+html[data-osf-form="phone-landscape"] .osf-dl-el-check,
+html[data-osf-form="phone-landscape"] .osf-dl-el-gear {
+  height: 22px;
+  font-size: 10.5px;
+  padding: 0 7px;
 }
 
 html[data-osf-form="phone-landscape"] .osf-direct-knob-dock {
@@ -20024,6 +20266,719 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .border-black\/10,
 html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .border-black\/15 {
   border-color: var(--osf-border) !important;
 }
+
+/* =====================================================================
+   v29.4.0 — Voice Split Knobs, Yellow Stage Crop, Frameless Step 2 & Install Guide
+   ===================================================================== */
+.osf-dl-dock-card.is-voice-card {
+  border-color: rgba(0, 113, 227, 0.34);
+}
+
+.osf-dl-dock-card.is-crop-card {
+  border-color: rgba(245, 158, 11, 0.56);
+}
+
+.osf-dl-pop-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.osf-dl-head-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.osf-dl-meta-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--osf-accent-soft, rgba(0, 113, 227, 0.12));
+  color: var(--osf-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.osf-dl-meta-tag.is-warn {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+html[data-ui-scheme="dark"] .osf-dl-meta-tag.is-warn {
+  background: rgba(245, 158, 11, 0.22);
+  color: #FDE68A;
+  border-color: rgba(251, 191, 36, 0.48);
+}
+
+.osf-dl-row-cap {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--osf-ink-2);
+  padding: 0 3px;
+  white-space: nowrap;
+}
+
+.osf-dl-btn-warn {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #D97706;
+  background: #F59E0B;
+  color: #14171F;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.osf-dl-btn-warn:hover {
+  background: #D97706;
+  color: #FFFFFF;
+}
+
+.osf-dl-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--osf-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.osf-dl-check-inline input {
+  accent-color: #F59E0B;
+  width: 14px;
+  height: 14px;
+}
+
+.osf-dl-subnote {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--osf-ink-2);
+}
+
+.osf-voice-lanes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.osf-voice-lane-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--osf-surface-subtle);
+  border: 1px solid var(--osf-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.osf-voice-lane-box.is-lane-a {
+  border-left: 3px solid var(--osf-accent);
+}
+
+.osf-voice-lane-box.is-lane-b {
+  border-left: 3px solid #0D9488;
+}
+
+.osf-voice-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--osf-ink);
+}
+
+.osf-voice-lane-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.osf-lane-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.osf-lane-dot.is-a { background: var(--osf-accent); }
+.osf-lane-dot.is-b { background: #0D9488; }
+
+.osf-lane-mute {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--osf-border-strong);
+  background: var(--osf-surface);
+  color: var(--osf-ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.osf-lane-mute[aria-pressed="true"] {
+  background: rgba(225, 29, 72, 0.14);
+  border-color: rgba(225, 29, 72, 0.42);
+  color: var(--osf-danger-ink, #BE123C);
+}
+
+.osf-voice-lane-sels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.osf-voice-lane-sels label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.osf-voice-lane-sels label span {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--osf-ink-2);
+}
+
+.osf-voice-lane-sels select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--osf-border-strong);
+  background: var(--osf-surface);
+  color: var(--osf-ink);
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+/* Interactive SVG Rotary Knobs */
+.osf-knob-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.osf-knob {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 68px;
+  padding: 5px 8px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--osf-border);
+  background: var(--osf-surface-subtle);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: ns-resize;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.osf-knob:hover {
+  border-color: rgba(0, 113, 227, 0.42);
+  background: var(--osf-surface);
+}
+
+.osf-knob.is-dragging,
+.osf-knob:focus-visible {
+  outline: none;
+  border-color: var(--osf-accent);
+  background: var(--osf-surface);
+  box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.20);
+}
+
+.osf-knob-svg {
+  width: 44px;
+  height: 44px;
+  display: block;
+  pointer-events: none;
+}
+
+.osf-knob-track {
+  fill: none;
+  stroke: var(--osf-border-strong);
+  stroke-width: 3.8;
+  stroke-linecap: round;
+}
+
+.osf-knob-fill {
+  fill: none;
+  stroke: var(--osf-accent);
+  stroke-width: 3.8;
+  stroke-linecap: round;
+}
+
+.osf-knob-cap {
+  fill: var(--osf-surface);
+  stroke: var(--osf-border-strong);
+  stroke-width: 1.4;
+}
+
+.osf-knob-dot {
+  fill: var(--osf-accent);
+}
+
+.osf-knob-val {
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--osf-accent);
+  line-height: 1.15;
+}
+
+.osf-knob-lbl {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--osf-ink-2);
+  white-space: nowrap;
+}
+
+.osf-knob-actions {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-left: auto;
+}
+
+/* Crop Sliders & Draggable Yellow Stage Overlay */
+.osf-dl-crop-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 12px;
+}
+
+.osf-dl-range.is-warn input[type="range"] {
+  accent-color: #F59E0B;
+}
+
+.osf-dl-range.is-warn b {
+  color: #B45309;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-ui-scheme="dark"] .osf-dl-range.is-warn b {
+  color: #FCD34D;
+}
+
+.osf-crop-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overflow: hidden;
+}
+
+.osf-crop-stage-overlay[hidden] {
+  display: none !important;
+}
+
+.osf-crop-veil {
+  position: absolute;
+  background: rgba(15, 23, 42, 0.44);
+  pointer-events: none;
+}
+
+.osf-crop-frame {
+  position: absolute;
+  border: 2px dashed #F59E0B;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72), 0 0 0 1px rgba(15, 23, 42, 0.30);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.osf-crop-dim-pill {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #F59E0B;
+  color: #14171F;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.28);
+  pointer-events: none;
+}
+
+.osf-crop-edge,
+.osf-crop-corner {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.osf-crop-edge.is-n { top: -8px; left: 14px; right: 14px; height: 16px; cursor: ns-resize; }
+.osf-crop-edge.is-s { bottom: -8px; left: 14px; right: 14px; height: 16px; cursor: ns-resize; }
+.osf-crop-edge.is-w { left: -8px; top: 14px; bottom: 14px; width: 16px; cursor: ew-resize; }
+.osf-crop-edge.is-e { right: -8px; top: 14px; bottom: 14px; width: 16px; cursor: ew-resize; }
+
+.osf-crop-edge::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #FACC15;
+  border: 1.5px solid #92400E;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
+}
+
+.osf-crop-edge.is-n::after,
+.osf-crop-edge.is-s::after {
+  width: 34px;
+  height: 6px;
+}
+
+.osf-crop-edge.is-w::after,
+.osf-crop-edge.is-e::after {
+  width: 6px;
+  height: 34px;
+}
+
+.osf-crop-corner {
+  width: 22px;
+  height: 22px;
+  z-index: 2;
+}
+
+.osf-crop-corner.is-nw { top: -11px; left: -11px; cursor: nwse-resize; }
+.osf-crop-corner.is-ne { top: -11px; right: -11px; cursor: nesw-resize; }
+.osf-crop-corner.is-sw { bottom: -11px; left: -11px; cursor: nesw-resize; }
+.osf-crop-corner.is-se { bottom: -11px; right: -11px; cursor: nwse-resize; }
+
+.osf-crop-corner::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 2.5px solid #F59E0B;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.32);
+}
+
+/* Welcome Modal: Add to Desktop & Developer Statement */
+.osf-wel-install-card {
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: #FFFBEB;
+  border: 1.5px solid #F59E0B;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-install-card {
+  background: rgba(245, 158, 11, 0.11);
+  border-color: rgba(251, 191, 36, 0.52);
+}
+
+.osf-wel-install-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.osf-wel-install-top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.osf-wel-install-top strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #78350F;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-install-top strong {
+  color: #FEF3C7;
+}
+
+.osf-wel-install-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400E;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.osf-wel-install-badge.is-ready {
+  background: rgba(0, 113, 227, 0.14);
+  color: var(--osf-accent);
+}
+
+.osf-wel-install-badge.is-done {
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--osf-success-ink, #047857);
+}
+
+html[data-ui-scheme="dark"] .osf-wel-install-badge {
+  background: rgba(250, 204, 21, 0.18);
+  color: #FDE68A;
+}
+
+.osf-wel-install-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid #D97706;
+  background: #F59E0B;
+  color: #14171F;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(217, 119, 6, 0.25);
+}
+
+.osf-wel-install-btn:hover {
+  background: #D97706;
+  color: #FFFFFF;
+}
+
+.osf-wel-os-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.osf-wel-os-tabs button {
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 119, 6, 0.30);
+  background: rgba(255, 255, 255, 0.78);
+  color: #78350F;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.osf-wel-os-tabs button[aria-pressed="true"] {
+  background: #F59E0B;
+  border-color: #D97706;
+  color: #14171F;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-os-tabs button {
+  background: rgba(15, 23, 42, 0.50);
+  border-color: rgba(251, 191, 36, 0.28);
+  color: #FDE68A;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-os-tabs button[aria-pressed="true"] {
+  background: #FACC15;
+  border-color: #FDE047;
+  color: #14171F;
+}
+
+.osf-wel-os-step {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(217, 119, 6, 0.18);
+  font-size: 12px;
+  line-height: 1.58;
+  color: #1C1917;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-os-step {
+  background: rgba(15, 23, 42, 0.56);
+  border-color: rgba(251, 191, 36, 0.22);
+  color: #F1F5F9;
+}
+
+.osf-wel-story-box {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border-left: 3px solid #D97706;
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 11.5px;
+  line-height: 1.62;
+  color: #3F3F46;
+}
+
+.osf-wel-story-box b {
+  color: #92400E;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-story-box {
+  background: rgba(15, 23, 42, 0.44);
+  border-left-color: #FACC15;
+  color: #CBD5E1;
+}
+
+html[data-ui-scheme="dark"] .osf-wel-story-box b {
+  color: #FDE68A;
+}
+
+/* Step 2 Frameless Ratio & Quick Voice Split Controls */
+.osf-seg-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.osf-seg-grid-2 button {
+  height: 31px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--osf-border-strong);
+  background: var(--osf-surface);
+  color: var(--osf-ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.osf-seg-grid-2 button[aria-pressed="true"] {
+  background: var(--osf-accent);
+  border-color: var(--osf-accent);
+  color: var(--osf-on-accent);
+  box-shadow: 0 1px 4px rgba(0, 113, 227, 0.22);
+}
+
+.osf-frame-ratio-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--osf-surface-subtle);
+  border: 1px solid var(--osf-border);
+  font-size: 11px;
+  color: var(--osf-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.osf-frame-ratio-meta b {
+  color: var(--osf-ink);
+  font-weight: 800;
+}
+
+.osf-frame-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.osf-frame-split-head small {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--osf-ink-2);
+}
+
+.osf-frame-split-head small.is-accent {
+  color: var(--osf-accent);
+}
+
+.osf-frame-split-lanes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--osf-surface-subtle);
+  border: 1px solid var(--osf-border);
+}
+
+.osf-frame-lane-row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1.15fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: 5px;
+}
+
+.osf-frame-lane-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.osf-frame-lane-tag.is-a { background: var(--osf-accent); }
+.osf-frame-lane-tag.is-b { background: #0D9488; }
+
+.osf-frame-lane-row select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--osf-border-strong);
+  background: var(--osf-surface);
+  color: var(--osf-ink);
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+html[data-osf-form="phone-portrait"] .osf-voice-lanes-grid,
+html[data-osf-form="fold-narrow"] .osf-voice-lanes-grid,
+html[data-osf-form="desktop-portrait"] .osf-voice-lanes-grid {
+  grid-template-columns: 1fr;
+}
+
+html[data-osf-form="phone-portrait"] .osf-knob-actions,
+html[data-osf-form="fold-narrow"] .osf-knob-actions {
+  flex-direction: row;
+  margin-left: 0;
+  width: 100%;
+}
+
+html[data-osf-form="phone-portrait"] .osf-knob-actions button,
+html[data-osf-form="fold-narrow"] .osf-knob-actions button {
+  flex: 1;
+}
   </style>
 </head>
 <body class="w-full h-full select-none overflow-hidden">
@@ -20066,7 +21021,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .border-black\/15 {
        </svg>
       </div>
       <div class="hidden xl:flex flex-col leading-none mr-0.5">
-      <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">流动谱面工作箱 <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v29.3.1</span></span>
+      <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">流动谱面工作箱 <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v29.4.0</span></span>
        <span class="text-[9.5px] text-[#6E6E73] mt-0.5">动态曲谱 · 音画对轨 · 多轨混音工作站</span>
       </div>
       <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
@@ -21695,7 +22650,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .border-black\/15 {
       <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
        <div>
         <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
-       <p class="text-[11.5px] text-[#6E6E73]">流动谱面工作箱 v29.3.1</p>
+       <p class="text-[11.5px] text-[#6E6E73]">流动谱面工作箱 v29.4.0</p>
        </div>
        <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
       </div>
@@ -21703,7 +22658,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .border-black\/15 {
        <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
          <div>
-        <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v29.3.1</span></div>
+        <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v29.4.0</span></div>
           <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
          </div>
          <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>
@@ -25909,7 +26864,13 @@ async function exportDigitalScoreImage(score, kind, resolution) {
   await loadScoreFonts();
   const canvas = document.createElement('canvas');
   canvas.height = Math.max(1, Number(resolution) || 1080);
-  canvas.width = Math.round(canvas.height * state.ratioW / Math.max(1, state.ratioH));
+  if (state.vidAspectMode === 'score_only' && typeof computeScoreOptimalAspect === 'function') {
+    const expAspect = computeScoreOptimalAspect(score);
+    canvas.width = Math.round((canvas.height * (16 / 9)) / 2) * 2;
+    canvas.height = Math.max(240, Math.round((canvas.width / Math.max(0.65, expAspect)) / 2) * 2);
+  } else {
+    canvas.width = Math.round(canvas.height * state.ratioW / Math.max(1, state.ratioH));
+  }
   const context = canvas.getContext('2d', { alpha: true });
   const vector = kind === 'vector_svg' ? new ScoreSvgContext(canvas, 'score-export') : null;
   const saved = { renderSource: state.renderSource, isExporting: state.isExporting,
@@ -32606,7 +33567,7 @@ function openMatteInspector(score) {
 
     // Obj 3: Info
     offsets[3] = cursor;
-    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v29.3.1) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
+    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v29.4.0) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
 
     const availW = A4_W_PT - marginPt * 2;
     const availH = A4_H_PT - marginPt * 2;
@@ -39156,6 +40117,14 @@ const TUNING_PRESETS = {
      normalizeScoreSchemaV2(s);
      state.currentTimeSec = 0;
      if(s.displayMode)state.staffMode=s.displayMode;
+     if (s.voiceSplit && typeof s.voiceSplit === 'object') {
+      state.voiceDisplayMode = s.voiceSplit.enabled ? (s.voiceSplit.layout || 'dual_row') : 'merged';
+      state.multiVoiceGapScale = Number(s.voiceSplit.gapScale) || 1.0;
+      state.multiVoiceSplitPct = Number(s.voiceSplit.splitPct) || 50;
+     } else {
+      state.voiceDisplayMode = 'merged';
+     }
+     state._stageCropEditing = false;
      const backing=document.getElementById('gpBackingAudio');
      if(s.backing&&s.backing.data)backing.src=s.backing.data;else backing.removeAttribute('src');
      document.getElementById('gpBackingControl').hidden=!s.backing;
@@ -42209,6 +43178,421 @@ const TUNING_PRESETS = {
       };
      }
     }
+    const SPLIT_STAFF_MODES = [
+      { id: 'follow', label: '跟随全局' },
+      { id: 'both', label: '五线+六线' },
+      { id: 'tab', label: '仅六线谱' },
+      { id: 'standard', label: '仅五线谱' },
+      { id: 'jianpu', label: '仅简谱' },
+      { id: 'tab_jianpu', label: '六线+简谱' },
+      { id: 'std_jianpu', label: '五线+简谱' },
+      { id: 'all3', label: '三谱同显' }
+    ];
+    function getSplitStreamTag(score, measure, stream, idx) {
+      const sample = stream?.find(e => e.notes?.length)?.notes?.[0];
+      if (sample && Number.isFinite(sample.voiceIdx)) return sample.voiceIdx;
+      if (measure && Array.isArray(measure.voiceTags) && Number.isFinite(measure.voiceTags[idx])) return measure.voiceTags[idx];
+      if (sample && sample.trackId != null && Array.isArray(score?.tracks)) {
+        const ti = score.tracks.findIndex(t => String(t.id) === String(sample.trackId));
+        if (ti >= 0) return ti * 4;
+      }
+      return idx;
+    }
+    function getScoreSplitSources(score) {
+      const sources = [];
+      if (!score || !Array.isArray(score.measures)) {
+        return { sources: [{ id: 'all', label: '全部音符', short: 'ALL', trackIdx: -1, voiceSlot: -1, drums: false }], hasNativeMulti: false, trackCount: 0, voiceCount: 1, defaultA: 'all', defaultB: 'all' };
+      }
+      const tracks = Array.isArray(score.tracks) ? score.tracks : [];
+      const voicesByTrack = new Map();
+      const noteVoiceSlots = new Set();
+      for (const m of score.measures) {
+        if (Array.isArray(m.voiceStreams) && m.voiceStreams.length) {
+          m.voiceStreams.forEach((stream, i) => {
+            if (!Array.isArray(stream) || !stream.some(e => e.notes?.length)) return;
+            const tag = getSplitStreamTag(score, m, stream, i);
+            const ti = tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0;
+            const vs = ((tag % 4) + 4) % 4;
+            if (!voicesByTrack.has(ti)) voicesByTrack.set(ti, new Set());
+            voicesByTrack.get(ti).add(vs);
+            noteVoiceSlots.add(vs);
+          });
+        } else if (Array.isArray(m.events)) {
+          for (const ev of m.events) {
+            for (const n of (ev.notes || [])) {
+              if (n.isRest) continue;
+              const tag = Number.isFinite(n.voiceIdx) ? n.voiceIdx : 0;
+              const ti = (n.trackId != null && tracks.length)
+                ? Math.max(0, tracks.findIndex(t => String(t.id) === String(n.trackId)))
+                : (tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0);
+              const vs = ((tag % 4) + 4) % 4;
+              if (!voicesByTrack.has(ti)) voicesByTrack.set(ti, new Set());
+              voicesByTrack.get(ti).add(vs);
+              noteVoiceSlots.add(vs);
+            }
+          }
+        }
+      }
+      const trackCount = tracks.length;
+      if (trackCount >= 2) {
+        tracks.forEach((t, ti) => {
+          const rawName = (t.name || `轨道 ${ti + 1}`).trim();
+          const shortName = rawName.length > 5 ? `T${ti + 1}` : rawName;
+          sources.push({
+            id: `t:${ti}`,
+            label: `轨 ${ti + 1} · ${rawName}${t.drums ? ' (鼓)' : ''}`,
+            short: t.drums ? 'DR' : shortName,
+            trackIdx: ti,
+            trackId: t.id,
+            voiceSlot: -1,
+            drums: Boolean(t.drums)
+          });
+        });
+        tracks.forEach((t, ti) => {
+          const vSet = voicesByTrack.get(ti);
+          if (!vSet || vSet.size < 2) return;
+          const rawName = (t.name || `轨${ti + 1}`).trim().slice(0, 8);
+          for (const vs of Array.from(vSet).sort((a, b) => a - b)) {
+            sources.push({
+              id: `tv:${ti}:${vs}`,
+              label: `轨 ${ti + 1} (${rawName}) · 声部 ${vs + 1} (V${vs + 1})`,
+              short: `T${ti + 1}V${vs + 1}`,
+              trackIdx: ti,
+              trackId: t.id,
+              voiceSlot: vs,
+              drums: Boolean(t.drums)
+            });
+          }
+        });
+      } else {
+        const vSlots = Array.from(voicesByTrack.get(0) || noteVoiceSlots).sort((a, b) => a - b);
+        if (vSlots.length >= 2) {
+          for (const vs of vSlots) {
+            sources.push({
+              id: `v:${vs}`,
+              label: `声部 ${vs + 1} (Voice ${vs + 1})`,
+              short: `V${vs + 1}`,
+              trackIdx: 0,
+              voiceSlot: vs,
+              drums: Boolean(tracks[0]?.drums)
+            });
+          }
+        }
+      }
+      let maxVoiceInAnyTrack = 1;
+      for (const s of voicesByTrack.values()) {
+        if (s.size > maxVoiceInAnyTrack) maxVoiceInAnyTrack = s.size;
+      }
+      const hasNativeMulti = trackCount >= 2 || maxVoiceInAnyTrack >= 2;
+      sources.push({ id: 'pitch_hi', label: '自动高音声部（旋律）', short: 'HI', trackIdx: -1, voiceSlot: -1, drums: false });
+      sources.push({ id: 'pitch_lo', label: '自动低音声部（伴奏）', short: 'LO', trackIdx: -1, voiceSlot: -1, drums: false });
+      sources.push({ id: 'all', label: '全部合并', short: 'ALL', trackIdx: -1, voiceSlot: -1, drums: false });
+      let defaultA = 'pitch_hi';
+      let defaultB = 'pitch_lo';
+      const activeTi = (score.activeTrackId != null && trackCount >= 2)
+        ? tracks.findIndex(t => String(t.id) === String(score.activeTrackId))
+        : -1;
+      if (activeTi >= 0 && (voicesByTrack.get(activeTi)?.size || 0) >= 2) {
+        const vs = Array.from(voicesByTrack.get(activeTi)).sort((a, b) => a - b);
+        defaultA = `tv:${activeTi}:${vs[0]}`;
+        defaultB = `tv:${activeTi}:${vs[1]}`;
+      } else if (trackCount < 2 && maxVoiceInAnyTrack >= 2) {
+        const vs = Array.from(voicesByTrack.get(0) || noteVoiceSlots).sort((a, b) => a - b);
+        defaultA = `v:${vs[0]}`;
+        defaultB = `v:${vs[1]}`;
+      } else if (trackCount >= 2) {
+        const pitched = tracks.map((t, i) => ({ t, i })).filter(x => !x.t.drums);
+        if (pitched.length >= 2) {
+          defaultA = `t:${pitched[0].i}`;
+          defaultB = `t:${pitched[1].i}`;
+        } else {
+          defaultA = 't:0';
+          defaultB = 't:1';
+        }
+      }
+      return { sources, hasNativeMulti, trackCount, voiceCount: maxVoiceInAnyTrack, defaultA, defaultB };
+    }
+    function ensureVoiceSplitConfig(score) {
+      const info = getScoreSplitSources(score);
+      const validIds = new Set(info.sources.map(s => s.id));
+      if (!score) {
+        return {
+          enabled: false, layout: 'dual_row', gapScale: 1.0, splitPct: 50, balancePct: 50,
+          laneA: { source: 'all', staffMode: 'follow', scale: 1.0, muted: false },
+          laneB: { source: 'all', staffMode: 'follow', scale: 1.0, muted: false }
+        };
+      }
+      if (!score.voiceSplit || typeof score.voiceSplit !== 'object') {
+        score.voiceSplit = {
+          enabled: state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side',
+          layout: state.voiceDisplayMode === 'side_by_side' ? 'side_by_side' : 'dual_row',
+          gapScale: Math.max(0.55, Math.min(1.8, Number(state.multiVoiceGapScale) || 1.0)),
+          splitPct: Math.max(35, Math.min(65, Number(state.multiVoiceSplitPct) || 50)),
+          balancePct: 50,
+          laneA: { source: info.defaultA, staffMode: 'follow', scale: 1.0, muted: false },
+          laneB: { source: info.defaultB, staffMode: 'follow', scale: 1.0, muted: false }
+        };
+      }
+      const vs = score.voiceSplit;
+      if (vs.layout !== 'side_by_side') vs.layout = 'dual_row';
+      vs.gapScale = Math.max(0.55, Math.min(1.8, Number(vs.gapScale) || 1.0));
+      vs.splitPct = Math.max(35, Math.min(65, Number(vs.splitPct) || 50));
+      vs.balancePct = Math.max(35, Math.min(65, Number(vs.balancePct) || 50));
+      const normLane = (lane, fallback) => {
+        const out = (lane && typeof lane === 'object') ? lane : {};
+        if (!validIds.has(out.source)) out.source = fallback;
+        if (!SPLIT_STAFF_MODES.some(m => m.id === out.staffMode)) out.staffMode = 'follow';
+        out.scale = Math.max(0.7, Math.min(1.3, Number(out.scale) || 1.0));
+        out.muted = Boolean(out.muted);
+        return out;
+      };
+      vs.laneA = normLane(vs.laneA, info.defaultA);
+      vs.laneB = normLane(vs.laneB, info.defaultB);
+      return vs;
+    }
+    function isParallelSplitActive(score) {
+      if (!score || score.matteOnly) return false;
+      if (score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') return false;
+      if (score.voiceSplit?.enabled) return true;
+      return state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side';
+    }
+    function estimateNotePitchMidi(score, n) {
+      if (Number.isFinite(n?.midi)) return n.midi;
+      const tuning = getTuningMidiArray(score);
+      const strIdx = Math.max(0, Math.min(tuning.length - 1, (Number(n?.str) || 1) - 1));
+      return (tuning[strIdx] || 52) + (Number(score?.capo) || 0) + (Number(n?.fret) || 0);
+    }
+    function noteMatchesSplitSource(score, n, sourceId, midPitch = 56) {
+      if (!sourceId || sourceId === 'all') return true;
+      const tracks = Array.isArray(score?.tracks) ? score.tracks : [];
+      const tag = Number.isFinite(n?.voiceIdx) ? n.voiceIdx : 0;
+      const nTi = (n?.trackId != null && tracks.length)
+        ? tracks.findIndex(t => String(t.id) === String(n.trackId))
+        : Math.floor(tag / 4);
+      const nVs = ((tag % 4) + 4) % 4;
+      if (sourceId.startsWith('t:')) {
+        const ti = Number(sourceId.slice(2));
+        return nTi === ti;
+      }
+      if (sourceId.startsWith('tv:')) {
+        const [, tStr, vStr] = sourceId.split(':');
+        return nTi === Number(tStr) && nVs === Number(vStr);
+      }
+      if (sourceId.startsWith('v:')) {
+        const vs = Number(sourceId.slice(2));
+        return nVs === vs;
+      }
+      if (sourceId === 'pitch_hi') return estimateNotePitchMidi(score, n) >= midPitch;
+      if (sourceId === 'pitch_lo') return estimateNotePitchMidi(score, n) < midPitch;
+      return true;
+    }
+    function computeSplitMidPitch(score) {
+      if (!score?.measures?.length) return 56;
+      const pitches = [];
+      for (const m of score.measures) {
+        const evs = m.mergedEvents || m.events || [];
+        for (const ev of evs) {
+          for (const n of (ev.notes || [])) {
+            if (!n.isRest && !n.drumRole) pitches.push(estimateNotePitchMidi(score, n));
+          }
+        }
+      }
+      if (!pitches.length) return 56;
+      pitches.sort((a, b) => a - b);
+      return pitches[Math.floor(pitches.length * 0.48)];
+    }
+    function resolveSplitLaneEvents(score, measure, sourceId) {
+      const bpb = measure.effectiveBeats || score.beatsPerBar || 4;
+      const restBar = [{ beat: 0, dur: bpb, isRestEvent: true, notes: [] }];
+      if (!sourceId || sourceId === 'all') {
+        const evs = measure.mergedEvents || measure.events || [];
+        return evs.length ? evs : restBar;
+      }
+      const tracks = Array.isArray(score.tracks) ? score.tracks : [];
+      if (Array.isArray(measure.voiceStreams) && measure.voiceStreams.length && (sourceId.startsWith('t:') || sourceId.startsWith('tv:') || sourceId.startsWith('v:'))) {
+        const matched = measure.voiceStreams.filter((stream, i) => {
+          const tag = getSplitStreamTag(score, measure, stream, i);
+          const ti = tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0;
+          const vs = ((tag % 4) + 4) % 4;
+          if (sourceId.startsWith('t:')) return ti === Number(sourceId.slice(2));
+          if (sourceId.startsWith('tv:')) {
+            const [, tStr, vStr] = sourceId.split(':');
+            return ti === Number(tStr) && vs === Number(vStr);
+          }
+          if (sourceId.startsWith('v:')) return vs === Number(sourceId.slice(2));
+          return false;
+        });
+        if (matched.length === 1) return matched[0].length ? matched[0] : restBar;
+        if (matched.length > 1) return typeof fusePolyphonicVoiceStreams === 'function' ? fusePolyphonicVoiceStreams(matched, bpb) : matched[0];
+        return restBar;
+      }
+      const baseEvs = measure.mergedEvents || measure.events || [];
+      const mid = (sourceId === 'pitch_hi' || sourceId === 'pitch_lo') ? (score._cachedSplitMidPitch ?? (score._cachedSplitMidPitch = computeSplitMidPitch(score))) : 56;
+      const filtered = [];
+      for (const ev of baseEvs) {
+        if (ev.isRestEvent || !ev.notes?.length) {
+          filtered.push({ ...ev, sourceEvent: ev, isRestEvent: true, notes: [] });
+          continue;
+        }
+        const keep = ev.notes.filter(n => !n.isRest && noteMatchesSplitSource(score, n, sourceId, mid));
+        if (keep.length) filtered.push({ ...ev, sourceEvent: ev, isRestEvent: false, notes: keep });
+        else filtered.push({ beat: ev.beat, dur: ev.dur, isRestEvent: true, notes: [] });
+      }
+      return filtered.some(e => e.notes?.length) ? filtered : restBar;
+    }
+    function resolveSplitLaneContext(score, laneCfg, laneIdx) {
+      const info = getScoreSplitSources(score);
+      const src = info.sources.find(s => s.id === laneCfg?.source) || info.sources[laneIdx] || info.sources[0];
+      const tracks = Array.isArray(score?.tracks) ? score.tracks : [];
+      const trk = (src && src.trackIdx >= 0 && tracks[src.trackIdx]) ? tracks[src.trackIdx] : null;
+      const isDrumLane = Boolean(src?.drums || trk?.drums);
+      const effStaffMode = isDrumLane
+        ? 'standard'
+        : ((laneCfg?.staffMode && laneCfg.staffMode !== 'follow') ? laneCfg.staffMode : (state.staffMode || 'both'));
+      const laneScore = (trk && Array.isArray(trk.tuning) && trk.tuning.length >= 4)
+        ? { ...score, customTuningMidi: trk.tuning, capo: trk.capo ?? score.capo ?? 0 }
+        : score;
+      return {
+        src,
+        trk,
+        isDrumLane,
+        effStaffMode,
+        laneScore,
+        shortLabel: src?.short || (laneIdx === 0 ? 'V1' : 'V2'),
+        fullLabel: src?.label || (laneIdx === 0 ? '声部 1' : '声部 2')
+      };
+    }
+    function computeStaffModeHeight(mode, s5H, midG, tbH, uScale, hasCoupledVocalTrack, isGrandPianoJianpu) {
+      const coupledJpExtra = 46 * uScale;
+      if (mode === 'both') return s5H + midG + tbH;
+      if (mode === 'all3') return s5H + midG + tbH + coupledJpExtra;
+      if (mode === 'tab_jianpu') return tbH + coupledJpExtra;
+      if (mode === 'std_jianpu') return s5H + coupledJpExtra;
+      if (mode === 'tab') return tbH + (hasCoupledVocalTrack ? 44 * uScale : 14 * uScale);
+      if (mode === 'jianpu') return s5H * (isGrandPianoJianpu ? 2.45 : 1.55);
+      return s5H + 10 * uScale;
+    }
+    function ensureStageCrop(score) {
+      if (!score) return { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+      if (!score.stageElements || typeof score.stageElements !== 'object') {
+        score.stageElements = { rowOffsets: {}, barZoomMap: {} };
+      }
+      const raw = score.stageElements.crop;
+      const c = (raw && typeof raw === 'object') ? raw : { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+      c.top = Math.max(0, Math.min(42, Math.round(Number(c.top) || 0)));
+      c.bottom = Math.max(0, Math.min(42, Math.round(Number(c.bottom) || 0)));
+      if (c.top + c.bottom > 72) c.bottom = Math.max(0, 72 - c.top);
+      c.left = Math.max(0, Math.min(42, Math.round(Number(c.left) || 0)));
+      c.right = Math.max(0, Math.min(42, Math.round(Number(c.right) || 0)));
+      if (c.left + c.right > 72) c.right = Math.max(0, 72 - c.left);
+      c.fit = c.fit !== false;
+      score.stageElements.crop = c;
+      return c;
+    }
+    function hasActiveStageCrop(score) {
+      const c = score?.stageElements?.crop;
+      if (!c) return false;
+      return (Number(c.top) || 0) > 0 || (Number(c.bottom) || 0) > 0 || (Number(c.left) || 0) > 0 || (Number(c.right) || 0) > 0;
+    }
+    function computeScoreOptimalAspect(score) {
+      const s = score || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+      if (!s) return 2.8;
+      const fs = s.frameSetup;
+      if (fs && fs.ratioMode === 'custom' && Number(fs.customAspect) > 0.4) {
+        return Math.max(0.65, Math.min(5.2, Number(fs.customAspect)));
+      }
+      let baseAspect = 2.85;
+      if (s.matteOnly && Array.isArray(s.measures) && s.measures.length) {
+        const rows = new Map();
+        for (const m of s.measures) {
+          if (!m.origBox) continue;
+          const k = `${m.origBox.pageIdx || 0}:${m.row || 0}`;
+          const cur = rows.get(k) || { x0: 1, x1: 0, y0: 1, y1: 0 };
+          cur.x0 = Math.min(cur.x0, m.origBox.x0 ?? 0);
+          cur.x1 = Math.max(cur.x1, m.origBox.x1 ?? 1);
+          cur.y0 = Math.min(cur.y0, m.origBox.sysY0 ?? 0);
+          cur.y1 = Math.max(cur.y1, m.origBox.sysY1 ?? 0.25);
+          rows.set(k, cur);
+        }
+        const ratios = [];
+        for (const r of rows.values()) {
+          const rw = Math.max(0.15, r.x1 - r.x0);
+          const rh = Math.max(0.06, r.y1 - r.y0);
+          ratios.push((rw / rh) * 0.72);
+        }
+        if (ratios.length) {
+          ratios.sort((a, b) => a - b);
+          baseAspect = Math.max(1.4, Math.min(4.8, ratios[Math.floor(ratios.length / 2)]));
+        }
+      } else {
+        const modeHeightUnit = (md) => {
+          if (md === 'all3') return 1.38;
+          if (md === 'both') return 1.0;
+          if (md === 'tab_jianpu') return 0.86;
+          if (md === 'std_jianpu') return 0.72;
+          if (md === 'tab') return 0.62;
+          if (md === 'jianpu') return 0.58;
+          return 0.50;
+        };
+        const splitOn = isParallelSplitActive(s);
+        const seg = s.motionConfig?.segmentMode || state.barsPerRowMode || 'auto';
+        const widthMul = seg === '1bar' ? 0.66 : (seg === '2bar' ? 0.84 : (seg === '4bar' ? 1.15 : 1.0));
+        if (splitOn) {
+          const vs = ensureVoiceSplitConfig(s);
+          const ctxA = resolveSplitLaneContext(s, vs.laneA, 0);
+          const ctxB = resolveSplitLaneContext(s, vs.laneB, 1);
+          if (vs.layout === 'side_by_side') {
+            const hU = Math.max(modeHeightUnit(ctxA.effStaffMode) * vs.laneA.scale, modeHeightUnit(ctxB.effStaffMode) * vs.laneB.scale);
+            baseAspect = (3.45 * widthMul) / Math.max(0.55, hU);
+          } else {
+            const sumH = modeHeightUnit(ctxA.effStaffMode) * vs.laneA.scale + modeHeightUnit(ctxB.effStaffMode) * vs.laneB.scale + 0.24 * vs.gapScale;
+            baseAspect = (3.15 * widthMul) / Math.max(0.95, sumH);
+          }
+        } else {
+          const hU = modeHeightUnit(state.staffMode || 'both') + (s.showDrums && !s.onlyDrums ? 0.55 : 0);
+          baseAspect = (2.85 * widthMul) / Math.max(0.5, hU);
+        }
+      }
+      if (hasActiveStageCrop(s)) {
+        const cr = ensureStageCrop(s);
+        const wf = Math.max(0.28, (100 - cr.left - cr.right) / 100);
+        const hf = Math.max(0.28, (100 - cr.top - cr.bottom) / 100);
+        baseAspect *= (wf / hf);
+      }
+      return Math.max(0.95, Math.min(4.8, +baseAspect.toFixed(2)));
+    }
+    function filterEventByVoiceSplitMute(ev, score) {
+      if (!ev || !ev.notes?.length || !isParallelSplitActive(score)) return ev;
+      const vs = ensureVoiceSplitConfig(score);
+      if (!vs.laneA.muted && !vs.laneB.muted) return ev;
+      if (vs.laneA.muted && vs.laneB.muted) return { ...ev, notes: [] };
+      const mid = (vs.laneA.source.startsWith('pitch_') || vs.laneB.source.startsWith('pitch_'))
+        ? (score._cachedSplitMidPitch ?? (score._cachedSplitMidPitch = computeSplitMidPitch(score)))
+        : 56;
+      const kept = ev.notes.filter((n) => {
+        const inA = noteMatchesSplitSource(score, n, vs.laneA.source, mid);
+        const inB = noteMatchesSplitSource(score, n, vs.laneB.source, mid);
+        if (inA && inB) return !(vs.laneA.muted && vs.laneB.muted);
+        if (inA && vs.laneA.muted) return false;
+        if (inB && vs.laneB.muted) return false;
+        return true;
+      });
+      return { ...ev, notes: kept };
+    }
+    if (typeof window !== 'undefined') {
+      window.ScoreSplitHelper = {
+        SPLIT_STAFF_MODES,
+        getScoreSplitSources,
+        ensureVoiceSplitConfig,
+        isParallelSplitActive,
+        resolveSplitLaneEvents,
+        resolveSplitLaneContext,
+        computeScoreOptimalAspect,
+        ensureStageCrop,
+        hasActiveStageCrop,
+        filterEventByVoiceSplitMute
+      };
+    }
     function renderFrameDeterministic(timeSec, targetCanvas, targetCtx, foreground) {
      const canvas = targetCanvas || mainCanvas;
      const score = getActiveScore();
@@ -42219,7 +43603,42 @@ const TUNING_PRESETS = {
      const ctx = targetCtx || mainCtx;
      const c = vector || ctx;
      if (live) ctx.clearRect(0, 0, canvas.width, canvas.height);
-     const info = drawScoreFrame(timeSec, canvas, c, vector);
+     const applyCrop = hasActiveStageCrop(score) && !(live && state._stageCropEditing) && !review;
+     let info;
+     if (applyCrop) {
+      const cr = ensureStageCrop(score);
+      const rw = canvas.width, rh = canvas.height;
+      const cx0 = rw * (cr.left / 100);
+      const cy0 = rh * (cr.top / 100);
+      const cw = Math.max(4, rw * ((100 - cr.left - cr.right) / 100));
+      const ch = Math.max(4, rh * ((100 - cr.top - cr.bottom) / 100));
+      if (!vector) c.clearRect(0, 0, rw, rh);
+      c.save();
+      if (cr.fit) {
+       const fitSc = Math.min(rw / cw, rh / ch);
+       const ox = (rw - cw * fitSc) * 0.5;
+       const oy = (rh - ch * fitSc) * 0.5;
+       c.beginPath();
+       c.rect(ox, oy, cw * fitSc, ch * fitSc);
+       c.clip();
+       c.translate(ox - cx0 * fitSc, oy - cy0 * fitSc);
+       c.scale(fitSc, fitSc);
+      } else {
+       c.beginPath();
+       c.rect(cx0, cy0, cw, ch);
+       c.clip();
+      }
+      const prevCropTf = state._activeCropTransform;
+      state._activeCropTransform = true;
+      try {
+       info = drawScoreFrame(timeSec, canvas, c, vector);
+      } finally {
+       state._activeCropTransform = prevCropTf;
+       c.restore();
+      }
+     } else {
+      info = drawScoreFrame(timeSec, canvas, c, vector);
+     }
      if (!review) drawScoreCaptionAndHit(timeSec, vector || c, canvas, score, info);
      if (review) drawReviewSelection(vector || c);
      if (live) showScoreSvg(canvas, vector);
@@ -42325,12 +43744,12 @@ const TUNING_PRESETS = {
      }
       return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
      }
-     if (c.setTransform) c.setTransform(1, 0, 0, 1, 0, 0);
+     if (c.setTransform && !state._activeCropTransform) c.setTransform(1, 0, 0, 1, 0, 0);
      c.save();
     let gpActiveBarGeom = null;
     const stageHits = (cnv === mainCanvas && !state.isExporting) ? { w: realW, h: realH, isMatte: false, bars: [], rows: [] } : null;
      try {
-     c.clearRect(0, 0, realW, realH);
+     if (!state._activeCropTransform) c.clearRect(0, 0, realW, realH);
      if (pal.bg) {
       c.fillStyle = pal.bg;
       c.fillRect(0, 0, realW, realH);
@@ -42499,9 +43918,17 @@ const TUNING_PRESETS = {
       }
       const activeRowIdx = Math.max(0, cleanRows.findIndex(arr => arr.some(x => x.bar === activeM.bar)));
       const isSingleRowLocked = segMode === '1bar' || segMode === '2bar' || segMode === '4bar' || segMode === 'custom_phrase' || (segMode === 'auto' && state.barsPerRowMode === '1bar') || topOffsetVirt > 0 || (state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') || (isLiveMobileNarrow && aspect > 0.95);
-      const isDualVoiceStack = (state.voiceDisplayMode === 'dual_row') && score.measures.some(m => m.voiceStreams && m.voiceStreams.length >= 2);
-      const drumHeight=score.showDrums&&!score.onlyDrums?s5H+40*uScale:0;
-      const effSingleSysH = (isDualVoiceStack ? (singleSysH * 1.72 * (state.multiVoiceGapScale || 1.0) + 22 * uScale) : singleSysH)+drumHeight;
+     const parallelActive = isParallelSplitActive(score);
+     const vsCfg = parallelActive ? ensureVoiceSplitConfig(score) : null;
+     const laneCtxA = parallelActive ? resolveSplitLaneContext(score, vsCfg.laneA, 0) : null;
+     const laneCtxB = parallelActive ? resolveSplitLaneContext(score, vsCfg.laneB, 1) : null;
+     const balA = vsCfg ? (0.76 + (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneA.scale : 1;
+     const balB = vsCfg ? (1.10 - (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneB.scale : 1;
+     const isDualVoiceStack = parallelActive && vsCfg.layout === 'dual_row';
+     const drumHeight = (!parallelActive && score.showDrums && !score.onlyDrums) ? (s5H + 40 * uScale) : 0;
+     const laneEstHA = isDualVoiceStack ? computeStaffModeHeight(laneCtxA.effStaffMode, s5H * 0.84 * balA, midG * 0.72 * balA, tbH * 0.84 * balA, uScale * 0.84 * balA, hasCoupledVocalTrack, isGrandPianoJianpu) : singleSysH;
+     const laneEstHB = isDualVoiceStack ? computeStaffModeHeight(laneCtxB.effStaffMode, s5H * 0.84 * balB, midG * 0.72 * balB, tbH * 0.84 * balB, uScale * 0.84 * balB, hasCoupledVocalTrack, isGrandPianoJianpu) : 0;
+     const effSingleSysH = (isDualVoiceStack ? (laneEstHA + laneEstHB + 26 * uScale * vsCfg.gapScale) : singleSysH) + drumHeight;
      const rowPitchEst = effSingleSysH + Math.max(54 * uScale, chordTopPad + 22 * uScale);
       const maxRowsCap = segMode === 'page' ? 4 : (aspect <= 0.90 ? 3 : 2);
       const maxRowsFit = (isSingleRowLocked && segMode !== 'page') ? 1 : Math.min(maxRowsCap, Math.max(1, Math.floor((scoreAreaH + 22 * uScale) / rowPitchEst)));
@@ -42529,9 +43956,8 @@ const TUNING_PRESETS = {
       if (stageHits) {
        stageHits.rows.push({ rowIdx: rIdx, x: curX * vScale, y: (ry - chordTopPad * 0.65) * vScale, w: usedRowW * vScale, h: (effSingleSysH + chordTopPad * 0.8) * vScale });
       }
-       const vMode = state.voiceDisplayMode || 'merged';
-       const gapMul = Math.max(0.65, Math.min(1.65, state.multiVoiceGapScale || 1.0));
-       const splitFrac = Math.max(0.35, Math.min(0.65, (state.multiVoiceSplitPct || 50) / 100));
+       const gapMul = vsCfg ? vsCfg.gapScale : Math.max(0.55, Math.min(1.8, state.multiVoiceGapScale || 1.0));
+       const splitFrac = vsCfg ? (vsCfg.splitPct / 100) : Math.max(0.35, Math.min(0.65, (state.multiVoiceSplitPct || 50) / 100));
        rowMeasures.forEach((m, mInRow) => {
         const mw = (weights[mInRow] / wSum) * usedRowW;
         const isCur = m.bar === activeM.bar;
@@ -42552,48 +43978,91 @@ const TUNING_PRESETS = {
        } else if (!isCur && flowModeGp === 'spotlight') {
         c.globalAlpha *= 0.42;
        }
-        const has2Voices = m.voiceStreams && m.voiceStreams.length >= 2;
-        if (vMode === 'dual_row' && has2Voices) {
-         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, sourceMeasure:m, chord: '', sectionLabel: '', events: m.voiceStreams[1] };
-         const subU = effU * 0.84;
-         const geom1 = drawStandardMeasureEngraving(c, score, mV1, curX, ry, mw, s5H * 0.82, midG * 0.72, tbH * 0.84, pal, beatInBar, isCur, subU, mInRow === 0);
-         const ry2 = geom1.sysBot + 24 * subU * gapMul;
-         const geom2 = drawStandardMeasureEngraving(c, score, mV2, curX, ry2, mw, s5H * 0.82, midG * 0.72, tbH * 0.84, pal, beatInBar, isCur, subU, mInRow === 0);
-         if (mInRow === 0) {
+        if (parallelActive && vsCfg.layout === 'dual_row') {
+         const mV1 = { ...m, sourceMeasure: m, projectedTrack: laneCtxA.isDrumLane ? 'drums' : 'pitched', events: resolveSplitLaneEvents(score, m, vsCfg.laneA.source) };
+         const mV2 = { ...m, sourceMeasure: m, projectedTrack: laneCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: '', events: resolveSplitLaneEvents(score, m, vsCfg.laneB.source) };
+         const uA = effU * 0.84 * balA;
+         const uB = effU * 0.84 * balB;
+         const savedMode = state.staffMode;
+         let geom1, geom2;
+         const ry2BaseGap = 24 * effU * 0.84 * gapMul;
+         try {
+          state.staffMode = laneCtxA.effStaffMode;
           c.save();
-          c.strokeStyle = pal.accent; c.lineWidth = 2.0 * subU;
+          if (vsCfg.laneA.muted) c.globalAlpha *= 0.42;
+          geom1 = drawStandardMeasureEngraving(c, laneCtxA.laneScore, mV1, curX, ry, mw, s5H * 0.84 * balA, midG * 0.72 * balA, tbH * 0.84 * balA, pal, beatInBar, isCur, uA, mInRow === 0);
+          c.restore();
+          state.staffMode = laneCtxB.effStaffMode;
+          const ry2 = geom1.sysBot + ry2BaseGap;
+          c.save();
+          if (vsCfg.laneB.muted) c.globalAlpha *= 0.42;
+          geom2 = drawStandardMeasureEngraving(c, laneCtxB.laneScore, mV2, curX, ry2, mw, s5H * 0.84 * balB, midG * 0.72 * balB, tbH * 0.84 * balB, pal, beatInBar, isCur, uB, mInRow === 0);
+          c.restore();
+         } finally {
+          state.staffMode = savedMode;
+         }
+         const ry2Draw = geom1.sysBot + ry2BaseGap;
+         if (mInRow === 0) {
+          const lblU = effU * 0.84;
+          c.save();
+          c.strokeStyle = pal.accent; c.lineWidth = 2.1 * lblU;
           c.beginPath();
-          c.moveTo(curX + 3 * subU, ry - 4 * subU); c.lineTo(curX - 4 * subU, ry - 4 * subU);
-          c.lineTo(curX - 4 * subU, geom2.sysBot + 4 * subU); c.lineTo(curX + 3 * subU, geom2.sysBot + 4 * subU);
+          c.moveTo(curX + 3 * lblU, ry - 4 * lblU); c.lineTo(curX - 5 * lblU, ry - 4 * lblU);
+          c.lineTo(curX - 5 * lblU, geom2.sysBot + 4 * lblU); c.lineTo(curX + 3 * lblU, geom2.sysBot + 4 * lblU);
           c.stroke();
-          c.font = `700 ${Math.round(8.5 * subU)}px Inter, sans-serif`;
-          c.fillStyle = pal.accent; c.textAlign = 'right';
-          scoreFillText(c, 'V1', curX - 6 * subU, ry + 12 * subU);
-          scoreFillText(c, 'V2', curX - 6 * subU, ry2 + 12 * subU);
+          c.font = `700 ${Math.max(8, Math.round(9 * lblU))}px Inter, "OpenScoreFlow CJK", sans-serif`;
+          c.fillStyle = pal.accent; c.textAlign = 'right'; c.textBaseline = 'top';
+          scoreFillText(c, laneCtxA.shortLabel.slice(0, 4), curX - 7 * lblU, ry + 2 * lblU);
+          c.fillStyle = vsCfg.laneB.muted ? pal.inkSub : '#0D9488';
+          scoreFillText(c, laneCtxB.shortLabel.slice(0, 4), curX - 7 * lblU, ry2Draw + 2 * lblU);
           c.restore();
          }
-         if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
-          const px = curX + geom1.clefPad + barProg * geom1.usableW;
-          c.strokeStyle = pal.accent; c.lineWidth = 2.4 * uScale;
-          c.beginPath(); c.moveTo(px, ry - 8 * subU); c.lineTo(px, geom2.sysBot + 8 * subU); c.stroke();
-         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom2.sysBot * vScale };
+         if (stageHits) {
+          stageHits.bars.push({ bar: m.bar, rowIdx: rIdx, x: curX * vScale, y: (ry - 14 * uScale) * vScale, w: mw * vScale, h: (geom2.sysBot - ry + 24 * uScale) * vScale });
          }
-        } else if (vMode === 'side_by_side' && has2Voices) {
+         if (isCur) {
+         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom2.sysBot * vScale };
+          if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+           const px = curX + geom1.clefPad + barProg * geom1.usableW;
+           c.save();
+           c.strokeStyle = pal.accent; c.lineWidth = 2.5 * uScale;
+           c.beginPath(); c.moveTo(px, ry - 9 * uScale); c.lineTo(px, geom2.sysBot + 9 * uScale); c.stroke();
+           c.beginPath(); c.arc(px, ry - 9 * uScale, 3.4 * uScale, 0, Math.PI * 2);
+           c.fillStyle = pal.accent; c.fill();
+           c.restore();
+          }
+         }
+        } else if (parallelActive && vsCfg.layout === 'side_by_side') {
          const gapX = 10 * effU * gapMul;
          const wLeft = (mw - gapX) * splitFrac;
          const wRight = mw - gapX - wLeft;
-         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, sourceMeasure:m, sectionLabel: '声部2', events: m.voiceStreams[1] };
-         const gL = drawStandardMeasureEngraving(c, score, mV1, curX, ry, wLeft, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, mInRow === 0);
-         const gR = drawStandardMeasureEngraving(c, score, mV2, curX + wLeft + gapX, ry, wRight, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, false);
-         if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
-          const pxL = curX + gL.clefPad + barProg * gL.usableW;
-          const pxR = curX + wLeft + gapX + gR.clefPad + barProg * gR.usableW;
-          c.strokeStyle = pal.accent; c.lineWidth = 2.1 * uScale;
-          c.beginPath(); c.moveTo(pxL, ry - 8 * uScale); c.lineTo(pxL, gL.sysBot + 8 * uScale); c.stroke();
-          c.beginPath(); c.moveTo(pxR, ry - 8 * uScale); c.lineTo(pxR, gR.sysBot + 8 * uScale); c.stroke();
-         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: gL.sysBot * vScale };
+         const mV1 = { ...m, sourceMeasure: m, projectedTrack: laneCtxA.isDrumLane ? 'drums' : 'pitched', sectionLabel: mInRow === 0 ? laneCtxA.shortLabel : (m.sectionLabel || ''), events: resolveSplitLaneEvents(score, m, vsCfg.laneA.source) };
+         const mV2 = { ...m, sourceMeasure: m, projectedTrack: laneCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: mInRow === 0 ? laneCtxB.shortLabel : '', events: resolveSplitLaneEvents(score, m, vsCfg.laneB.source) };
+         const scA = vsCfg.laneA.scale, scB = vsCfg.laneB.scale;
+         const savedMode = state.staffMode;
+         let gL, gR;
+         try {
+          state.staffMode = laneCtxA.effStaffMode;
+          c.save(); if (vsCfg.laneA.muted) c.globalAlpha *= 0.42;
+          gL = drawStandardMeasureEngraving(c, laneCtxA.laneScore, mV1, curX, ry, wLeft, s5H * rowGiantMul * scA, midG * rowGiantMul * scA, tbH * rowGiantMul * scA, pal, beatInBar, isCur, effU * 0.92 * scA, mInRow === 0);
+          c.restore();
+          state.staffMode = laneCtxB.effStaffMode;
+          c.save(); if (vsCfg.laneB.muted) c.globalAlpha *= 0.42;
+          gR = drawStandardMeasureEngraving(c, laneCtxB.laneScore, mV2, curX + wLeft + gapX, ry, wRight, s5H * rowGiantMul * scB, midG * rowGiantMul * scB, tbH * rowGiantMul * scB, pal, beatInBar, isCur, effU * 0.92 * scB, mInRow === 0);
+          c.restore();
+         } finally {
+          state.staffMode = savedMode;
+         }
+         const botMax = Math.max(gL.sysBot, gR.sysBot);
+         if (isCur) {
+          gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: botMax * vScale };
+          if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+           const pxL = curX + gL.clefPad + barProg * gL.usableW;
+           const pxR = curX + wLeft + gapX + gR.clefPad + barProg * gR.usableW;
+           c.strokeStyle = pal.accent; c.lineWidth = 2.1 * uScale;
+           c.beginPath(); c.moveTo(pxL, ry - 8 * uScale); c.lineTo(pxL, gL.sysBot + 8 * uScale); c.stroke();
+           c.beginPath(); c.moveTo(pxR, ry - 8 * uScale); c.lineTo(pxR, gR.sysBot + 8 * uScale); c.stroke();
+          }
          }
         } else {
          const geom = drawStandardMeasureEngraving(c, score, m, curX, ry, mw, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU, mInRow === 0);
@@ -42660,8 +44129,19 @@ const TUNING_PRESETS = {
       const barW = 360 * uScale;
       const anchorX = sidePad + (virtW - sidePad * 2) * 0.36;
       const ribTopPad = isRibbonStrip ? Math.min(chordTopPad, 22 * uScale) : chordTopPad;
-      const maxRy = Math.max(curTop + 6, virtH - singleSysH - 10);
-      const ry = Math.min(maxRy, curTop + Math.max(ribTopPad, (scoreAreaH - singleSysH) * 0.45));
+      const parallelScroll = isParallelSplitActive(score);
+      const vsSc = parallelScroll ? ensureVoiceSplitConfig(score) : null;
+      const scCtxA = parallelScroll ? resolveSplitLaneContext(score, vsSc.laneA, 0) : null;
+      const scCtxB = parallelScroll ? resolveSplitLaneContext(score, vsSc.laneB, 1) : null;
+      const scBalA = vsSc ? (0.76 + (vsSc.balancePct - 35) / 30 * 0.34) * vsSc.laneA.scale : 1;
+      const scBalB = vsSc ? (1.10 - (vsSc.balancePct - 35) / 30 * 0.34) * vsSc.laneB.scale : 1;
+      const scrollSysH = parallelScroll
+        ? (computeStaffModeHeight(scCtxA.effStaffMode, s5H * 0.8 * scBalA, midG * 0.68 * scBalA, tbH * 0.8 * scBalA, uScale * 0.8 * scBalA, hasCoupledVocalTrack, isGrandPianoJianpu)
+           + computeStaffModeHeight(scCtxB.effStaffMode, s5H * 0.8 * scBalB, midG * 0.68 * scBalB, tbH * 0.8 * scBalB, uScale * 0.8 * scBalB, hasCoupledVocalTrack, isGrandPianoJianpu)
+           + 22 * uScale * vsSc.gapScale)
+        : singleSysH;
+      const maxRy = Math.max(curTop + 6, virtH - scrollSysH - 10);
+      const ry = Math.min(maxRy, curTop + Math.max(ribTopPad, (scoreAreaH - scrollSysH) * 0.45));
       const streamOff = (barIdx + barProg) * barW;
       c.save();
      c.beginPath(); c.rect(0, curTop - 10, virtW, scoreAreaH + 26); c.clip();
@@ -42673,15 +44153,38 @@ const TUNING_PRESETS = {
         const dist = Math.abs((idx + 0.5) - (barIdx + barProg));
          if (dist > 0.55) c.globalAlpha = Math.max(0.62, 1 - dist * 0.20);
        }
-      const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
-      if (idx === barIdx) {
-       gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale };
+      if (parallelScroll) {
+       const mA = { ...m, sourceMeasure: m, projectedTrack: scCtxA.isDrumLane ? 'drums' : 'pitched', events: resolveSplitLaneEvents(score, m, vsSc.laneA.source) };
+       const mB = { ...m, sourceMeasure: m, projectedTrack: scCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: '', events: resolveSplitLaneEvents(score, m, vsSc.laneB.source) };
+       const savedM = state.staffMode;
+       let g1, g2;
+       const gapY = 20 * uScale * 0.8 * vsSc.gapScale;
+       try {
+        state.staffMode = scCtxA.effStaffMode;
+        c.save(); if (vsSc.laneA.muted) c.globalAlpha *= 0.42;
+        g1 = drawStandardMeasureEngraving(c, scCtxA.laneScore, mA, mx, ry, barW, s5H * 0.8 * scBalA, midG * 0.68 * scBalA, tbH * 0.8 * scBalA, pal, beatInBar, idx === barIdx, uScale * 0.8 * scBalA, idx === 0);
+        c.restore();
+        state.staffMode = scCtxB.effStaffMode;
+        c.save(); if (vsSc.laneB.muted) c.globalAlpha *= 0.42;
+        g2 = drawStandardMeasureEngraving(c, scCtxB.laneScore, mB, mx, g1.sysBot + gapY, barW, s5H * 0.8 * scBalB, midG * 0.68 * scBalB, tbH * 0.8 * scBalB, pal, beatInBar, idx === barIdx, uScale * 0.8 * scBalB, idx === 0);
+        c.restore();
+       } finally {
+        state.staffMode = savedM;
+       }
+       if (idx === barIdx) {
+        gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: g2.sysBot * vScale };
+       }
+      } else {
+       const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
+       if (idx === barIdx) {
+        gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale };
+       }
       }
        c.restore();
       });
      if (phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
        c.strokeStyle = pal.accent; c.lineWidth = 2.6 * uScale;
-       c.beginPath(); c.moveTo(anchorX, ry - 12 * uScale); c.lineTo(anchorX, ry + singleSysH + 12 * uScale); c.stroke();
+       c.beginPath(); c.moveTo(anchorX, ry - 12 * uScale); c.lineTo(anchorX, ry + scrollSysH + 12 * uScale); c.stroke();
       }
       c.restore();
      }
@@ -42940,6 +44443,10 @@ const TUNING_PRESETS = {
     }
     function playGuitarNotes(ev, score) {
      if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
+     if (typeof filterEventByVoiceSplitMute === 'function') {
+      ev = filterEventByVoiceSplitMute(ev, score);
+      if (!ev.notes || !ev.notes.length) return;
+     }
      const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime && score)
       ? BgmRuntime.getEffectiveMixGains(score)
       : null;
@@ -43742,7 +45249,10 @@ const TUNING_PRESETS = {
      score.measures.forEach((m) => {
       if (!m.voiceStreams || !m.voiceStreams.length) return;
       const bpb = m.effectiveBeats || score.beatsPerBar || 4;
-      if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
+      if ((mode === 'v1_only' || mode === 'v2_only') && score.voiceSplit && typeof resolveSplitLaneEvents === 'function') {
+       const laneSrc = mode === 'v1_only' ? score.voiceSplit.laneA?.source : score.voiceSplit.laneB?.source;
+       m.events = resolveSplitLaneEvents(score, m, laneSrc || (mode === 'v1_only' ? 'v:0' : 'v:1'));
+      } else if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
        const wanted = mode === 'v1_only' ? 0 : mode === 'v2_only' ? 1 : null;
        const selected=m.voiceStreams.filter((stream,i)=>{
         const sample=stream.find(e=>e.notes?.length)?.notes[0];
@@ -43755,6 +45265,7 @@ const TUNING_PRESETS = {
       }
      });
      delete score._cachedPianoRange;
+     delete score._cachedSplitMidPitch;
     }
     async function extractScoreXmlFromZipNative(u8, gpOnly = false) {
      try {
@@ -45145,7 +46656,21 @@ const TUNING_PRESETS = {
      const hudReserve = (window.innerHeight <= 540 || window.innerWidth < 640) ? 4 : 18;
      const maxW = Math.max(160, availW - 6);
      const maxH = Math.max(100, availH - hudReserve);
-     const aspect = state.activeWorkspace==='design' || state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
+     const activeSc = getActiveScore();
+     const isFreeScoreStage = state.activeWorkspace === 'design' && state.cameraMode !== 'standing' && state.vidAspectMode === 'score_only';
+     let aspect;
+     if (isFreeScoreStage && typeof computeScoreOptimalAspect === 'function') {
+      const optA = computeScoreOptimalAspect(activeSc);
+      const boxA = maxW / Math.max(1, maxH);
+      if (boxA < 0.98) {
+       const minPortraitA = (typeof isParallelSplitActive === 'function' && isParallelSplitActive(activeSc)) ? 0.72 : 0.88;
+       aspect = Math.max(minPortraitA, Math.min(optA, Math.max(boxA * 1.18, 1.05)));
+      } else {
+       aspect = Math.max(1.15, Math.min(optA, Math.max(boxA, 2.6)));
+      }
+     } else {
+      aspect = state.activeWorkspace==='design' || state.cameraMode==='standing' ? state.ratioW / Math.max(0.1, state.ratioH) : maxW/maxH;
+     }
      let fw = maxW, fh = fw / aspect;
      if (fh > maxH) { fh = maxH; fw = fh * aspect; }
      const rFw = Math.floor(fw);
@@ -45168,8 +46693,15 @@ const TUNING_PRESETS = {
      else if (state.theme === 'alpha-light') cFrame.classList.add('simulated-video-backdrop');
      else cFrame.classList.add('bg-white');
      const outH = Number(state.exportRes) || 1080;
-     const outW = Math.round((outH * aspect) / 2) * 2;
-     document.getElementById('hudRatioText').textContent = `${state.ratioKey} · ${outW}×${outH}`;
+     if (isFreeScoreStage && typeof computeScoreOptimalAspect === 'function') {
+      const expA = computeScoreOptimalAspect(activeSc);
+      const expW = Math.round((outH * (16 / 9)) / 2) * 2;
+      const expH = Math.max(240, Math.round((expW / Math.max(0.65, expA)) / 2) * 2);
+      document.getElementById('hudRatioText').textContent = `自由原比例 · ${expW}×${expH}`;
+     } else {
+      const outW = Math.round((outH * aspect) / 2) * 2;
+      document.getElementById('hudRatioText').textContent = `${state.ratioKey} · ${outW}×${outH}`;
+     }
      const fMap = { garamond: 'EB Garamond', inter: 'Inter', grotesk: 'Space Grotesk', jetbrains: 'JetBrains Mono' };
      document.getElementById('hudFontText').textContent = `开源商用字体: ${fMap[state.titleFontKey]} + ${fMap[state.tabFontKey]}`;
      syncTransportUI();
@@ -46217,7 +47749,7 @@ const TUNING_PRESETS = {
      });
     }
     window.addEventListener('resize', queueStageResize);
- const CURRENT_APP_VERSION = '29.3.1';
+ const CURRENT_APP_VERSION = '29.4.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
@@ -47653,6 +49185,9 @@ const TUNING_PRESETS = {
       return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
      }
      if (mode === 'score_only') {
+      if (typeof computeScoreOptimalAspect === 'function') {
+       return computeScoreOptimalAspect(getActiveScore());
+      }
       const box = state.vidOvBox || {};
       const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 96));
       const hPct = Math.max(14, Math.min(85, Number(box.heightPct) || 34));
@@ -50041,9 +51576,20 @@ const TUNING_PRESETS = {
     function applyVoiceDisplayMode(newMode, announce = true) {
      state.voiceDisplayMode = newMode || 'merged';
      const s = getActiveScore();
+     if (s && typeof ensureVoiceSplitConfig === 'function') {
+      const vs = ensureVoiceSplitConfig(s);
+      if (state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side') {
+       vs.enabled = true;
+       vs.layout = state.voiceDisplayMode;
+      } else {
+       vs.enabled = false;
+      }
+     }
      syncScoreActiveVoiceEvents(s);
      syncMultiVoiceButtonsUI();
-     syncTransportUI();
+     if (typeof resizeStage === 'function') resizeStage();
+     else syncTransportUI();
+     if (window.StageDirectEditor?.renderDirectOverlay) window.StageDirectEditor.renderDirectOverlay();
      if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      if (announce) showToast(`已切换为：${VOICE_MODE_SHORT[state.voiceDisplayMode] || state.voiceDisplayMode}`);
     }
@@ -50963,7 +52509,7 @@ ${tables.rhythmsXml}
     zip.file('VERSION', '7.0');
     zip.file('meta.json', JSON.stringify({
       title: score?.title || '流动谱面工作箱 曲谱',
-      generator: 'FlowScore Studio (流动谱面工作箱) v29.3.1',
+      generator: 'FlowScore Studio (流动谱面工作箱) v29.4.0',
       license: 'Open GPIF Export'
     }, null, 2));
     zip.file('Content/score.gpif', buildGpifXml(score));
@@ -51081,7 +52627,7 @@ ${tables.rhythmsXml}
 <score-partwise version="4.0">
   <work><work-title>${title}</work-title></work>
   <identification>
-    <encoding><software>FlowScore Studio (流动谱面工作箱) v29.3.1 (MIT / SIL OFL 1.1)</software></encoding>
+    <encoding><software>FlowScore Studio (流动谱面工作箱) v29.4.0 (MIT / SIL OFL 1.1)</software></encoding>
   </identification>
   <part-list>
     <score-part id="P1"><part-name>${isDrum ? 'Drums' : 'Guitar'}</part-name></score-part>
@@ -51422,7 +52968,7 @@ function clipExportSize() {
   let width, height;
   if (state.vidAspectMode === 'score_only') {
     width = Math.round(edge * (16 / 9));
-    height = Math.max(240, Math.round(width / Math.max(1.2, aspect)));
+    height = Math.max(240, Math.round(width / Math.max(0.65, aspect)));
   } else {
     width = edge * Math.max(1, aspect);
     height = edge * Math.max(1, 1 / aspect);
@@ -54885,12 +56431,74 @@ installProjectWorkspaces();
   let directLayerEl = null;
   let knobDockEl = null;
   let measureBarEl = null;
-  let activePopover = null; // 'chords' | 'metronome' | 'fretboard' | 'rows' | 'fx' | 'meta' | null
+  let cropOverlayEl = null;
+  let activePopover = null; // 'chords' | 'metronome' | 'fretboard' | 'rows' | 'fx' | 'meta' | 'voices' | 'crop' | null
   let showDirectOverlays = true;
   let copiedMeasureJson = null;
   let copiedMeasureBar = null;
   let syncRafId = 0;
   let outsideClickBound = false;
+  let noticeClickedThisVisit = false;
+  let deferredInstallPrompt = null;
+  let installTabKey = 'desktop';
+
+  function detectInstallPlatform() {
+    if (typeof navigator === 'undefined') return 'desktop';
+    const ua = navigator.userAgent || '';
+    const isIpad = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+    if (/iPhone|iPad|iPod/i.test(ua) || isIpad) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'desktop';
+  }
+  installTabKey = detectInstallPlatform();
+
+  function isStandaloneApp() {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true);
+  }
+
+  function syncGuideButtonAttention() {
+    const btn = typeof document !== 'undefined' ? document.getElementById('osfBtnWelcomeGuide') : null;
+    if (!btn) return;
+    btn.classList.toggle('is-attention', !noticeClickedThisVisit);
+    btn.classList.toggle('is-seen', noticeClickedThisVisit);
+  }
+
+  function refreshWelcomeInstallState() {
+    const modal = typeof document !== 'undefined' ? document.getElementById('osfWelcomeNoticeModal') : null;
+    if (!modal) return;
+    const btn = modal.querySelector('#osfWelInstallBtn');
+    const status = modal.querySelector('#osfWelInstallStatus');
+    const installed = isStandaloneApp();
+    if (btn) {
+      btn.hidden = installed || !deferredInstallPrompt;
+    }
+    if (status) {
+      if (installed) {
+        status.textContent = '✓ 已以桌面应用模式离线运行';
+        status.className = 'osf-wel-install-badge is-done';
+      } else if (deferredInstallPrompt) {
+        status.textContent = '支持一键添加到桌面（离线全屏打开）';
+        status.className = 'osf-wel-install-badge is-ready';
+      } else {
+        status.textContent = '按下方步骤即可一键固定到主屏幕 / 桌面';
+        status.className = 'osf-wel-install-badge';
+      }
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      refreshWelcomeInstallState();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      refreshWelcomeInstallState();
+      if (typeof showToast === 'function') showToast('已添加到桌面，离线即可全屏启动');
+    });
+  }
 
   function requestRefitStage() {
     requestAnimationFrame(() => {
@@ -55093,9 +56701,237 @@ installProjectWorkspaces();
   }
 
   function togglePopover(kind) {
+    const prev = activePopover;
     activePopover = activePopover === kind ? null : kind;
+    if (typeof state !== 'undefined') state._stageCropEditing = activePopover === 'crop';
     renderDirectOverlay();
+    if (prev === 'crop' || activePopover === 'crop') {
+      const sc = getScore();
+      if (sc) redrawStageNow(sc);
+    }
     requestRefitStage();
+  }
+
+  function renderRotaryKnob(id, label, value, min, max, step, defVal, suffix = '%') {
+    const norm = Math.max(0, Math.min(1, (value - min) / Math.max(1e-6, max - min)));
+    const r = 17;
+    const circ = 2 * Math.PI * r;
+    const arcLen = circ * 0.75; // 270 deg sweep
+    const dashFill = arcLen * norm;
+    const angleRad = ((-225 + norm * 270) * Math.PI) / 180;
+    const dotX = (22 + Math.cos(angleRad) * 12).toFixed(2);
+    const dotY = (22 + Math.sin(angleRad) * 12).toFixed(2);
+    return `
+      <div class="osf-knob" data-knob-id="${id}" data-min="${min}" data-max="${max}" data-step="${step}" data-def="${defVal}" data-val="${value}" data-suffix="${esc(suffix)}" tabindex="0" role="slider" aria-label="${esc(label)}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${value}" title="${esc(label)}：上下拖动或滚轮微调，双击复位">
+        <svg class="osf-knob-svg" viewBox="0 0 44 44" aria-hidden="true">
+          <circle class="osf-knob-track" cx="22" cy="22" r="${r}" stroke-dasharray="${arcLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(135 22 22)"/>
+          <circle class="osf-knob-fill" cx="22" cy="22" r="${r}" stroke-dasharray="${dashFill.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(135 22 22)"/>
+          <circle class="osf-knob-cap" cx="22" cy="22" r="11.5"/>
+          <circle class="osf-knob-dot" cx="${dotX}" cy="${dotY}" r="2.2"/>
+        </svg>
+        <b class="osf-knob-val">${Math.round(value)}${esc(suffix)}</b>
+        <span class="osf-knob-lbl">${esc(label)}</span>
+      </div>
+    `;
+  }
+
+  function updateKnobVisual(el, val) {
+    const min = Number(el.dataset.min);
+    const max = Number(el.dataset.max);
+    const suffix = el.dataset.suffix || '';
+    const norm = Math.max(0, Math.min(1, (val - min) / Math.max(1e-6, max - min)));
+    const r = 17;
+    const circ = 2 * Math.PI * r;
+    const arcLen = circ * 0.75;
+    const fill = el.querySelector('.osf-knob-fill');
+    if (fill) fill.setAttribute('stroke-dasharray', `${(arcLen * norm).toFixed(2)} ${circ.toFixed(2)}`);
+    const angleRad = ((-225 + norm * 270) * Math.PI) / 180;
+    const dot = el.querySelector('.osf-knob-dot');
+    if (dot) {
+      dot.setAttribute('cx', (22 + Math.cos(angleRad) * 12).toFixed(2));
+      dot.setAttribute('cy', (22 + Math.sin(angleRad) * 12).toFixed(2));
+    }
+    const txt = el.querySelector('.osf-knob-val');
+    if (txt) txt.textContent = `${Math.round(val)}${suffix}`;
+    el.dataset.val = String(val);
+    el.setAttribute('aria-valuenow', String(val));
+  }
+
+  function bindRotaryKnob(root, id, onValue, onCommit) {
+    const el = root.querySelector(`[data-knob-id="${id}"]`);
+    if (!el) return;
+    const min = Number(el.dataset.min);
+    const max = Number(el.dataset.max);
+    const step = Number(el.dataset.step) || 1;
+    const defVal = Number(el.dataset.def);
+    const clampStep = (v) => {
+      const q = Math.round(v / step) * step;
+      return Math.max(min, Math.min(max, Number(q.toFixed(4))));
+    };
+    const apply = (v, commit = false) => {
+      const nv = clampStep(v);
+      if (nv !== Number(el.dataset.val)) {
+        updateKnobVisual(el, nv);
+        onValue(nv);
+      }
+      if (commit && onCommit) onCommit(nv);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.focus();
+      el.setPointerCapture?.(e.pointerId);
+      el.classList.add('is-dragging');
+      const startY = e.clientY;
+      const startX = e.clientX;
+      const startV = Number(el.dataset.val);
+      const span = max - min;
+      const onMove = (ev) => {
+        const dy = startY - ev.clientY;
+        const dx = (ev.clientX - startX) * 0.45;
+        const sens = ev.shiftKey ? 260 : 125;
+        apply(startV + ((dy + dx) / sens) * span, false);
+      };
+      const onUp = (ev) => {
+        el.classList.remove('is-dragging');
+        el.releasePointerCapture?.(ev.pointerId);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        if (onCommit) onCommit(Number(el.dataset.val));
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      apply(Number(el.dataset.val) + dir * step * (e.shiftKey ? 1 : 2), true);
+    }, { passive: false });
+    el.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      apply(defVal, true);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); apply(Number(el.dataset.val) + step, true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); apply(Number(el.dataset.val) - step, true); }
+      else if (e.key === 'Home') { e.preventDefault(); apply(defVal, true); }
+    });
+  }
+
+  function syncStageCropOverlay(score, isStageStep) {
+    const frame = typeof document !== 'undefined' ? document.getElementById('canvasFrame') : null;
+    const active = Boolean(score && isStageStep && activePopover === 'crop' && frame && typeof ensureStageCrop === 'function');
+    if (typeof state !== 'undefined') state._stageCropEditing = active;
+    if (!active) {
+      if (cropOverlayEl) cropOverlayEl.hidden = true;
+      return;
+    }
+    if (!cropOverlayEl || cropOverlayEl.parentElement !== frame) {
+      cropOverlayEl = document.createElement('div');
+      cropOverlayEl.id = 'osfStageCropOverlay';
+      cropOverlayEl.className = 'osf-crop-stage-overlay';
+      cropOverlayEl.innerHTML = `
+        <div class="osf-crop-veil is-t"></div>
+        <div class="osf-crop-veil is-b"></div>
+        <div class="osf-crop-veil is-l"></div>
+        <div class="osf-crop-veil is-r"></div>
+        <div class="osf-crop-frame">
+          <span class="osf-crop-dim-pill"></span>
+          <i class="osf-crop-edge is-n" data-ch="n"></i>
+          <i class="osf-crop-edge is-s" data-ch="s"></i>
+          <i class="osf-crop-edge is-w" data-ch="w"></i>
+          <i class="osf-crop-edge is-e" data-ch="e"></i>
+          <i class="osf-crop-corner is-nw" data-ch="nw"></i>
+          <i class="osf-crop-corner is-ne" data-ch="ne"></i>
+          <i class="osf-crop-corner is-sw" data-ch="sw"></i>
+          <i class="osf-crop-corner is-se" data-ch="se"></i>
+        </div>
+      `;
+      frame.append(cropOverlayEl);
+      cropOverlayEl.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('[data-ch]');
+        if (!handle) return;
+        const sc = getScore();
+        if (!sc) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ch = handle.dataset.ch;
+        const rect = frame.getBoundingClientRect();
+        const cr = ensureStageCrop(sc);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const base = { top: cr.top, bottom: cr.bottom, left: cr.left, right: cr.right };
+        const onMove = (ev) => {
+          const dxPct = ((ev.clientX - startX) / Math.max(40, rect.width)) * 100;
+          const dyPct = ((ev.clientY - startY) / Math.max(40, rect.height)) * 100;
+          if (ch.includes('n')) cr.top = Math.max(0, Math.min(42, 72 - base.bottom, Math.round(base.top + dyPct)));
+          if (ch.includes('s')) cr.bottom = Math.max(0, Math.min(42, 72 - base.top, Math.round(base.bottom - dyPct)));
+          if (ch.includes('w')) cr.left = Math.max(0, Math.min(42, 72 - base.right, Math.round(base.left + dxPct)));
+          if (ch.includes('e')) cr.right = Math.max(0, Math.min(42, 72 - base.left, Math.round(base.right - dxPct)));
+          updateCropOverlayRect(sc);
+          syncCropPopoverInputs(sc);
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          if (typeof persistScoreToBrowserCache === 'function' && !sc.isPublicDemo) persistScoreToBrowserCache(sc);
+          updateCropPillLabel(sc);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+    }
+    cropOverlayEl.hidden = false;
+    updateCropOverlayRect(score);
+  }
+
+  function updateCropOverlayRect(score) {
+    if (!cropOverlayEl || cropOverlayEl.hidden || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    const t = cr.top, b = cr.bottom, l = cr.left, r = cr.right;
+    const vt = cropOverlayEl.querySelector('.is-t');
+    const vb = cropOverlayEl.querySelector('.is-b');
+    const vl = cropOverlayEl.querySelector('.is-l');
+    const vr = cropOverlayEl.querySelector('.is-r');
+    const box = cropOverlayEl.querySelector('.osf-crop-frame');
+    const pill = cropOverlayEl.querySelector('.osf-crop-dim-pill');
+    if (vt) vt.style.cssText = `top:0;left:0;right:0;height:${t}%;`;
+    if (vb) vb.style.cssText = `bottom:0;left:0;right:0;height:${b}%;`;
+    if (vl) vl.style.cssText = `top:${t}%;bottom:${b}%;left:0;width:${l}%;`;
+    if (vr) vr.style.cssText = `top:${t}%;bottom:${b}%;right:0;width:${r}%;`;
+    if (box) box.style.cssText = `top:${t}%;bottom:${b}%;left:${l}%;right:${r}%;`;
+    if (pill) pill.textContent = `保留 ${100 - l - r}% × ${100 - t - b}% · 拖黄边微调`;
+  }
+
+  function syncCropPopoverInputs(score) {
+    if (!knobDockEl || knobDockEl.hidden || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    for (const [k, id] of [['top', 'osfDlCropT'], ['bottom', 'osfDlCropB'], ['left', 'osfDlCropL'], ['right', 'osfDlCropR']]) {
+      const inp = knobDockEl.querySelector(`#${id}`);
+      if (inp) {
+        inp.value = String(cr[k]);
+        const b = inp.parentElement?.querySelector('b');
+        if (b) b.textContent = `${cr[k]}%`;
+      }
+    }
+    const badge = knobDockEl.querySelector('#osfDlCropSummary');
+    if (badge) badge.textContent = `保留 ${100 - cr.left - cr.right}% × ${100 - cr.top - cr.bottom}%`;
+  }
+
+  function updateCropPillLabel(score) {
+    const btn = directLayerEl?.querySelector('[data-dl-open="crop"]');
+    if (!btn || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    const on = hasActiveStageCrop(score);
+    btn.classList.toggle('is-active-crop', on);
+    const txt = btn.querySelector('.osf-crop-btn-txt');
+    if (txt) txt.textContent = on ? `裁剪 ${100 - cr.left - cr.right}×${100 - cr.top - cr.bottom}%` : '裁剪';
   }
 
   function renderDirectOverlay() {
@@ -55124,8 +56960,15 @@ installProjectWorkspaces();
         if (!activePopover) return;
         if (knobDockEl && knobDockEl.contains(e.target)) return;
         if (directLayerEl && directLayerEl.contains(e.target)) return;
+        if (cropOverlayEl && cropOverlayEl.contains(e.target)) return;
+        const wasCrop = activePopover === 'crop';
         activePopover = null;
+        if (typeof state !== 'undefined') state._stageCropEditing = false;
         renderDirectOverlay();
+        if (wasCrop) {
+          const sc = getScore();
+          if (sc) redrawStageNow(sc);
+        }
         requestRefitStage();
       });
     }
@@ -55133,11 +56976,20 @@ installProjectWorkspaces();
       directLayerEl.hidden = true;
       knobDockEl.hidden = true;
       knobDockEl.innerHTML = '';
+      syncStageCropOverlay(null, false);
       if (measureBarEl) measureBarEl.hidden = true;
       return;
     }
     directLayerEl.hidden = false;
     ensureStageElements(score);
+    const cropCfg = typeof ensureStageCrop === 'function' ? ensureStageCrop(score) : { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+    const isCropped = typeof hasActiveStageCrop === 'function' && hasActiveStageCrop(score);
+    const splitInfo = (!score.matteOnly && typeof getScoreSplitSources === 'function') ? getScoreSplitSources(score) : null;
+    const vsCfg = (!score.matteOnly && typeof ensureVoiceSplitConfig === 'function') ? ensureVoiceSplitConfig(score) : null;
+    const isSplitOn = Boolean(!score.matteOnly && typeof isParallelSplitActive === 'function' && isParallelSplitActive(score));
+    const voiceModeNow = state?.voiceDisplayMode || (isSplitOn ? (vsCfg?.layout || 'dual_row') : 'merged');
+    const canSplitVoices = Boolean(!score.matteOnly && !(score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit'));
+    const staffModeNow = state?.staffMode || 'both';
 
     const se = score.stageElements;
     const mv = (typeof MotionFxEngine !== 'undefined' && MotionFxEngine.ensureScoreMetronomeVisual)
@@ -55282,8 +57134,129 @@ installProjectWorkspaces();
           ${stageAppearanceControls(score)}
         </div>
       `;
+    } else if (activePopover === 'voices' && vsCfg && splitInfo) {
+      const staffModes = window.ScoreSplitHelper?.SPLIT_STAFF_MODES || [
+        { id: 'follow', label: '跟随全局' }, { id: 'both', label: '五线+六线' }, { id: 'tab', label: '仅六线谱' },
+        { id: 'standard', label: '仅五线谱' }, { id: 'jianpu', label: '仅简谱' }, { id: 'tab_jianpu', label: '六线+简谱' },
+        { id: 'std_jianpu', label: '五线+简谱' }, { id: 'all3', label: '三谱同显' }
+      ];
+      const globalNotationChips = [
+        { id: 'both', label: '五+六' }, { id: 'tab', label: '仅六线' }, { id: 'standard', label: '仅五线' },
+        { id: 'jianpu', label: '简谱' }, { id: 'tab_jianpu', label: '六+简' }, { id: 'std_jianpu', label: '五+简' },
+        { id: 'all3', label: '三谱' }
+      ];
+      const badgeText = splitInfo.trackCount >= 2
+        ? `检出 ${splitInfo.trackCount} 轨${splitInfo.voiceCount >= 2 ? ` · ${splitInfo.voiceCount} 声部` : ''}`
+        : (splitInfo.voiceCount >= 2 ? `检出 ${splitInfo.voiceCount} 个独立声部 (Voice)` : '单声部 · 支持高低音拆分');
+      const isSide = vsCfg.layout === 'side_by_side';
+      popHtml = `
+        <div class="osf-dl-dock-card is-voice-card" data-pop="voices">
+          <div class="osf-dl-pop-head">
+            <div class="osf-dl-pop-title-group">
+              <strong>声部分离与多轨并行</strong>
+              <span class="osf-dl-meta-tag">${esc(badgeText)}</span>
+            </div>
+            <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+          </div>
+          <div class="osf-dl-chip-row">
+            <span class="osf-dl-row-cap">排版</span>
+            ${[
+              { id: 'merged', label: '合并单行' },
+              { id: 'dual_row', label: '上下双行并行' },
+              { id: 'side_by_side', label: '左右对照' },
+              { id: 'v1_only', label: '仅看上行' },
+              { id: 'v2_only', label: '仅看下行' }
+            ].map((it) => `<button type="button" data-dl-vmode="${it.id}" aria-pressed="${voiceModeNow === it.id}">${it.label}</button>`).join('')}
+          </div>
+          <div class="osf-dl-chip-row">
+            <span class="osf-dl-row-cap">全局谱型</span>
+            ${globalNotationChips.map((it) => `<button type="button" data-dl-gstaff="${it.id}" aria-pressed="${staffModeNow === it.id}">${it.label}</button>`).join('')}
+          </div>
+          <div class="osf-voice-lanes-grid">
+            <div class="osf-voice-lane-box is-lane-a">
+              <div class="osf-voice-lane-head">
+                <span><i class="osf-lane-dot is-a"></i>${isSide ? '左侧 · 声部 A' : '上行 · 声部 A'}</span>
+                <button type="button" class="osf-lane-mute" data-dl-vmute="laneA" aria-pressed="${vsCfg.laneA.muted}">${vsCfg.laneA.muted ? '已静音' : '发声中'}</button>
+              </div>
+              <div class="osf-voice-lane-sels">
+                <label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+              </div>
+            </div>
+            <div class="osf-voice-lane-box is-lane-b">
+              <div class="osf-voice-lane-head">
+                <span><i class="osf-lane-dot is-b"></i>${isSide ? '右侧 · 声部 B' : '下行 · 声部 B'}</span>
+                <button type="button" class="osf-lane-mute" data-dl-vmute="laneB" aria-pressed="${vsCfg.laneB.muted}">${vsCfg.laneB.muted ? '已静音' : '发声中'}</button>
+              </div>
+              <div class="osf-voice-lane-sels">
+                <label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+              </div>
+            </div>
+          </div>
+          <div class="osf-knob-strip">
+            ${renderRotaryKnob('gap', '并行行距', Math.round(vsCfg.gapScale * 100), 55, 180, 5, 100, '%')}
+            ${renderRotaryKnob('balance', isSide ? '左右分屏' : '上下权重', Math.round(isSide ? vsCfg.splitPct : vsCfg.balancePct), 35, 65, 1, 50, '%')}
+            ${renderRotaryKnob('scaleA', '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleB', '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
+            <div class="osf-knob-actions">
+              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">交换上下</button>
+              <button type="button" class="osf-dl-btn-soft" id="osfDlResetVoices">复位旋钮</button>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activePopover === 'crop') {
+      const keepW = 100 - cropCfg.left - cropCfg.right;
+      const keepH = 100 - cropCfg.top - cropCfg.bottom;
+      const curPageMatte = (score.matteOnly && typeof getEffectivePageMatte === 'function')
+        ? getEffectivePageMatte(score, score.measures?.[getCurrentBarIndex(score)]?.origBox?.pageIdx || 0)
+        : null;
+      const curStaffFilter = curPageMatte?.staffFilter || 'all';
+      popHtml = `
+        <div class="osf-dl-dock-card is-crop-card" data-pop="crop">
+          <div class="osf-dl-pop-head">
+            <div class="osf-dl-pop-title-group">
+              <strong>谱面画面裁剪</strong>
+              <span class="osf-dl-meta-tag is-warn" id="osfDlCropSummary">保留 ${keepW}% × ${keepH}%</span>
+            </div>
+            <div class="osf-dl-head-acts">
+              <button type="button" class="osf-dl-btn-warn" id="osfDlCropDone">✓ 完成应用</button>
+              <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+            </div>
+          </div>
+          <div class="osf-dl-chip-row">
+            <button type="button" data-dl-cpreset="reset">还原不裁</button>
+            <button type="button" data-dl-cpreset="notitle">去标题留白</button>
+            <button type="button" data-dl-cpreset="top">裁去顶部</button>
+            <button type="button" data-dl-cpreset="bottom">裁去底部</button>
+            <button type="button" data-dl-cpreset="tight">紧凑居中</button>
+            ${score.matteOnly ? `
+              <span class="osf-dl-row-cap">谱表</span>
+              <button type="button" data-dl-mstaff="all" aria-pressed="${curStaffFilter === 'all'}">全部保留</button>
+              <button type="button" data-dl-mstaff="tab" aria-pressed="${curStaffFilter === 'tab'}">仅六线谱</button>
+              <button type="button" data-dl-mstaff="staff" aria-pressed="${curStaffFilter === 'staff'}">仅五线谱</button>
+            ` : ''}
+            <label class="osf-dl-check-inline"><input type="checkbox" id="osfDlCropFit" ${cropCfg.fit ? 'checked' : ''}><span>裁后自动铺满</span></label>
+          </div>
+          <div class="osf-dl-crop-sliders">
+            <label class="osf-dl-range is-warn"><span>上裁</span><input type="range" id="osfDlCropT" min="0" max="42" step="1" value="${cropCfg.top}"><b>${cropCfg.top}%</b></label>
+            <label class="osf-dl-range is-warn"><span>下裁</span><input type="range" id="osfDlCropB" min="0" max="42" step="1" value="${cropCfg.bottom}"><b>${cropCfg.bottom}%</b></label>
+            <label class="osf-dl-range is-warn"><span>左裁</span><input type="range" id="osfDlCropL" min="0" max="42" step="1" value="${cropCfg.left}"><b>${cropCfg.left}%</b></label>
+            <label class="osf-dl-range is-warn"><span>右裁</span><input type="range" id="osfDlCropR" min="0" max="42" step="1" value="${cropCfg.right}"><b>${cropCfg.right}%</b></label>
+          </div>
+          <p class="osf-dl-subnote">提示：可直接拖拽下方画布上的黄色四边与四角手柄实时框选；关闭面板后立即输出干净裁剪画面，并同步至剪辑与导出。</p>
+        </div>
+      `;
     }
 
+    const voiceBadge = splitInfo && splitInfo.hasNativeMulti
+      ? (splitInfo.trackCount >= 2 ? `${splitInfo.trackCount}轨` : `${splitInfo.voiceCount}声部`)
+      : '';
+    const voiceQuickLabel = isSplitOn
+      ? (vsCfg?.layout === 'side_by_side' ? '✓ 左右分声部' : '✓ 双行分声部')
+      : (voiceModeNow === 'v1_only' ? '✓ 仅上行' : (voiceModeNow === 'v2_only' ? '✓ 仅下行' : `声部分离${voiceBadge ? ` · ${voiceBadge}` : ''}`));
+    const paletteActive = Boolean(score.stageAppearance?.preset && score.stageAppearance.preset !== 'white');
     directLayerEl.innerHTML = `
       <div class="osf-dl-edge-row">
         <button type="button" class="osf-dl-hotspot is-meta ${activePopover === 'meta' ? 'is-open' : ''}" data-dl-open="meta" title="点击原地修改曲名、BPM、拍号与变调夹">
@@ -55292,15 +57265,22 @@ installProjectWorkspaces();
           <em>改</em>
         </button>
 
+        ${canSplitVoices && !drumStage ? `<div class="osf-dl-element-box is-voice ${isSplitOn || voiceModeNow === 'v1_only' || voiceModeNow === 'v2_only' ? 'is-lit' : (splitInfo?.hasNativeMulti ? 'is-suggest' : 'is-ghost')} ${activePopover === 'voices' ? 'is-open' : ''}" data-el="voices">
+          <button type="button" class="osf-dl-el-check" data-dl-quick="voices" title="一键拆分双声部 / 双轨并行显示">${esc(voiceQuickLabel)}</button>
+          <button type="button" class="osf-dl-el-gear" data-dl-open="voices" title="设置上下轨道、各自谱型（五线/六线/简谱）与旋钮微调">旋钮</button>
+        </div>` : ''}
+
         ${!drumTrack && !drumStage ? `<div class="osf-dl-element-box ${isChordOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'chords' ? 'is-open' : ''}" data-el="chords">
-          <button type="button" class="osf-dl-el-check" data-dl-quick="chords" title="${isChordOn ? '点击展开和弦图属性或熄灭' : '点击点亮和弦图'}">${isChordOn ? '✓ 和弦图' : '✓ 点亮和弦图'}</button>
+          <button type="button" class="osf-dl-el-check" data-dl-quick="chords" title="${isChordOn ? '点击熄灭隐藏和弦图' : '点击点亮和弦图'}">${isChordOn ? '✓ 和弦图' : '和弦图'}</button>
           <button type="button" class="osf-dl-el-gear" data-dl-open="chords" title="调整和弦图位置、缩放与透明度">调</button>
         </div>` : ''}
 
-        <button type="button" class="osf-dl-fx-badge ${activePopover === 'fx' ? 'is-open' : ''}" data-dl-open="fx" aria-expanded="${activePopover === 'fx'}">谱面配色</button>
+        <button type="button" class="osf-dl-fx-badge ${paletteActive ? 'is-lit' : ''} ${activePopover === 'fx' ? 'is-open' : ''}" data-dl-open="fx" aria-expanded="${activePopover === 'fx'}" title="高亮切换透明/亮白/暗夜/黑金/绿幕与自定义谱线配色"><i class="osf-fx-swatch-dot" aria-hidden="true"></i><span>谱面配色</span></button>
+
+        <button type="button" class="osf-dl-crop-btn ${isCropped ? 'is-active-crop' : ''} ${activePopover === 'crop' ? 'is-open' : ''}" data-dl-open="crop" aria-expanded="${activePopover === 'crop'}" title="四边自由裁剪谱面画面（支持画布拖拽黄框与自动铺满）"><svg class="osf-crop-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 1.5v10h10"/><path d="M1.5 4.5h10v10"/></svg><span class="osf-crop-btn-txt">${isCropped ? `裁剪 ${100 - cropCfg.left - cropCfg.right}×${100 - cropCfg.top - cropCfg.bottom}%` : '裁剪'}</span></button>
 
         <div class="osf-dl-element-box ${isMetroOn ? 'is-lit' : 'is-ghost'} is-metro ${activePopover === 'metronome' ? 'is-open' : ''}" data-el="metronome">
-          <button type="button" class="osf-dl-el-check" data-dl-quick="metronome" title="${isMetroOn ? '图形化节拍器与小节线闪烁已点亮' : '点击点亮右上角节拍器与小节线闪烁'}">${isMetroOn ? '✓ 节拍闪烁' : '✓ 点亮节拍器'}</button>
+          <button type="button" class="osf-dl-el-check" data-dl-quick="metronome" title="${isMetroOn ? '图形化节拍器与小节线闪烁已点亮' : '点击点亮右上角节拍器与小节线闪烁'}">${isMetroOn ? '✓ 节拍闪烁' : '节拍器'}</button>
           <button type="button" class="osf-dl-el-gear" data-dl-open="metronome" title="设置节拍器形态、尺寸与透明度">调</button>
         </div>
 
@@ -55313,7 +57293,7 @@ installProjectWorkspaces();
             </div>
           ` : `
             <div class="osf-dl-element-box is-fret-box ${isFretOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'fretboard' ? 'is-open' : ''}">
-              <button type="button" class="osf-dl-el-check" data-dl-quick="fretboard">${isFretOn ? (isStanding ? '✓ 立式舞台' : '✓ 底部指板') : '✓ 点亮指板'}</button>
+              <button type="button" class="osf-dl-el-check" data-dl-quick="fretboard">${isFretOn ? (isStanding ? '✓ 立式舞台' : '✓ 底部指板') : '指板'}</button>
               ${isFretOn && !isStanding ? '<button type="button" class="osf-dl-el-gear" data-dl-quick="fret-min" title="收起为紧凑文字指板">收起</button>' : ''}
               <button type="button" class="osf-dl-el-gear" data-dl-open="fretboard" title="切换立式双卡/简笔画架子鼓/钢琴瀑布流与缩放透明">形态</button>
             </div>
@@ -55333,6 +57313,7 @@ installProjectWorkspaces();
       knobDockEl.hidden = true;
     }
 
+    syncStageCropOverlay(score, isStageStep);
     bindDirectOverlayEvents(score);
     renderMeasureBar();
   }
@@ -55410,6 +57391,23 @@ installProjectWorkspaces();
           se.fretMinimized = false;
           redrawStageNow(score);
           renderDirectOverlay();
+        } else if (act === 'voices' && typeof ensureVoiceSplitConfig === 'function') {
+          const vs = ensureVoiceSplitConfig(score);
+          const turnOn = !isParallelSplitActive(score);
+          vs.enabled = turnOn;
+          if (turnOn) {
+            state.voiceDisplayMode = vs.layout || 'dual_row';
+            state.multiVoiceGapScale = vs.gapScale;
+            state.multiVoiceSplitPct = vs.splitPct;
+          } else {
+            state.voiceDisplayMode = 'merged';
+          }
+          if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+          if (typeof syncMultiVoiceButtonsUI === 'function') syncMultiVoiceButtonsUI();
+          if (typeof showToast === 'function') showToast(turnOn ? '已开启双行并行分声部（点「旋钮」可分轨与选谱型）' : '已切换为合并单行谱面');
+          redrawStageNow(score);
+          renderDirectOverlay();
+          requestRefitStage();
         }
       };
     });
@@ -55418,7 +57416,14 @@ installProjectWorkspaces();
     const popRoot = knobDockEl;
 
     const closeBtn = popRoot.querySelector('.osf-dl-close');
-    if (closeBtn) closeBtn.onclick = () => { activePopover = null; renderDirectOverlay(); requestRefitStage(); };
+    if (closeBtn) closeBtn.onclick = () => {
+      const wasCrop = activePopover === 'crop';
+      activePopover = null;
+      if (typeof state !== 'undefined') state._stageCropEditing = false;
+      renderDirectOverlay();
+      if (wasCrop) redrawStageNow(score);
+      requestRefitStage();
+    };
 
     // Popover: Meta inline editing
     const titleInp = popRoot.querySelector('#osfDlTitleInp');
@@ -55569,6 +57574,156 @@ installProjectWorkspaces();
       redrawStageNow(score);
       window.WorkbenchShell?.refreshAppearancePanels();
     });
+
+    // Popover: Voices / Multi-track parallel split + rotary knobs
+    if (activePopover === 'voices' && typeof ensureVoiceSplitConfig === 'function') {
+      const vs = ensureVoiceSplitConfig(score);
+      const commitVoice = (refit = false, rebuildPop = false) => {
+        state.multiVoiceGapScale = vs.gapScale;
+        state.multiVoiceSplitPct = vs.splitPct;
+        if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+        if (typeof syncMultiVoiceButtonsUI === 'function') syncMultiVoiceButtonsUI();
+        redrawStageNow(score);
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        if (rebuildPop) renderDirectOverlay();
+        if (refit) requestRefitStage();
+      };
+      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+        b.onclick = () => {
+          const md = b.dataset.dlVmode;
+          state.voiceDisplayMode = md;
+          if (md === 'dual_row' || md === 'side_by_side') {
+            vs.enabled = true;
+            vs.layout = md;
+          } else {
+            vs.enabled = false;
+          }
+          commitVoice(true, true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-gstaff]').forEach((b) => {
+        b.onclick = () => {
+          state.staffMode = b.dataset.dlGstaff;
+          score.displayMode = state.staffMode;
+          if (typeof syncNotationLayers === 'function') syncNotationLayers();
+          commitVoice(true, true);
+          window.WorkbenchShell?.refreshAppearancePanels?.();
+        };
+      });
+      const selASrc = popRoot.querySelector('#osfDlLaneASrc');
+      const selBSrc = popRoot.querySelector('#osfDlLaneBSrc');
+      const selAMode = popRoot.querySelector('#osfDlLaneAMode');
+      const selBMode = popRoot.querySelector('#osfDlLaneBMode');
+      if (selASrc) selASrc.onchange = () => { vs.laneA.source = selASrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
+      if (selBSrc) selBSrc.onchange = () => { vs.laneB.source = selBSrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
+      if (selAMode) selAMode.onchange = () => { vs.laneA.staffMode = selAMode.value; commitVoice(true, false); };
+      if (selBMode) selBMode.onchange = () => { vs.laneB.staffMode = selBMode.value; commitVoice(true, false); };
+      popRoot.querySelectorAll('[data-dl-vmute]').forEach((b) => {
+        b.onclick = () => {
+          const key = b.dataset.dlVmute;
+          vs[key].muted = !vs[key].muted;
+          b.setAttribute('aria-pressed', String(vs[key].muted));
+          b.textContent = vs[key].muted ? '已静音' : '发声中';
+          redrawStageNow(score);
+        };
+      });
+      bindRotaryKnob(popRoot, 'gap', (v) => { vs.gapScale = +(v / 100).toFixed(2); state.multiVoiceGapScale = vs.gapScale; redrawStageNow(score); }, () => commitVoice(true, false));
+      bindRotaryKnob(popRoot, 'balance', (v) => {
+        if (vs.layout === 'side_by_side') { vs.splitPct = v; state.multiVoiceSplitPct = v; }
+        else vs.balancePct = v;
+        redrawStageNow(score);
+      }, () => commitVoice(false, false));
+      bindRotaryKnob(popRoot, 'scaleA', (v) => { vs.laneA.scale = +(v / 100).toFixed(2); redrawStageNow(score); }, () => commitVoice(true, false));
+      bindRotaryKnob(popRoot, 'scaleB', (v) => { vs.laneB.scale = +(v / 100).toFixed(2); redrawStageNow(score); }, () => commitVoice(true, false));
+      const swapBtn = popRoot.querySelector('#osfDlSwapLanes');
+      if (swapBtn) swapBtn.onclick = () => {
+        const tmp = vs.laneA;
+        vs.laneA = vs.laneB;
+        vs.laneB = tmp;
+        commitVoice(true, true);
+      };
+      const rstVoice = popRoot.querySelector('#osfDlResetVoices');
+      if (rstVoice) rstVoice.onclick = () => {
+        vs.gapScale = 1.0;
+        vs.splitPct = 50;
+        vs.balancePct = 50;
+        vs.laneA.scale = 1.0;
+        vs.laneB.scale = 1.0;
+        vs.laneA.muted = false;
+        vs.laneB.muted = false;
+        vs.laneA.staffMode = 'follow';
+        vs.laneB.staffMode = 'follow';
+        commitVoice(true, true);
+      };
+    }
+
+    // Popover: Yellow Stage Crop
+    if (activePopover === 'crop' && typeof ensureStageCrop === 'function') {
+      const cr = ensureStageCrop(score);
+      const syncCropAll = (persist = false) => {
+        ensureStageCrop(score);
+        updateCropOverlayRect(score);
+        syncCropPopoverInputs(score);
+        updateCropPillLabel(score);
+        if (persist && typeof persistScoreToBrowserCache === 'function' && !score.isPublicDemo) persistScoreToBrowserCache(score);
+      };
+      for (const [k, id] of [['top', 'osfDlCropT'], ['bottom', 'osfDlCropB'], ['left', 'osfDlCropL'], ['right', 'osfDlCropR']]) {
+        const inp = popRoot.querySelector(`#${id}`);
+        if (!inp) continue;
+        inp.oninput = () => {
+          cr[k] = Number(inp.value) || 0;
+          if (k === 'top' && cr.top + cr.bottom > 72) cr.bottom = 72 - cr.top;
+          if (k === 'bottom' && cr.top + cr.bottom > 72) cr.top = 72 - cr.bottom;
+          if (k === 'left' && cr.left + cr.right > 72) cr.right = 72 - cr.left;
+          if (k === 'right' && cr.left + cr.right > 72) cr.left = 72 - cr.right;
+          syncCropAll(false);
+        };
+        inp.onchange = () => syncCropAll(true);
+      }
+      const fitChk = popRoot.querySelector('#osfDlCropFit');
+      if (fitChk) fitChk.onchange = () => { cr.fit = fitChk.checked; syncCropAll(true); };
+      popRoot.querySelectorAll('[data-dl-cpreset]').forEach((b) => {
+        b.onclick = () => {
+          const p = b.dataset.dlCpreset;
+          if (p === 'reset') Object.assign(cr, { top: 0, bottom: 0, left: 0, right: 0 });
+          else if (p === 'notitle') Object.assign(cr, { top: 15, bottom: 2, left: 2, right: 2 });
+          else if (p === 'top') Object.assign(cr, { top: 24, bottom: 0, left: 0, right: 0 });
+          else if (p === 'bottom') Object.assign(cr, { top: 0, bottom: 24, left: 0, right: 0 });
+          else if (p === 'tight') Object.assign(cr, { top: 12, bottom: 12, left: 4, right: 4 });
+          syncCropAll(true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-mstaff]').forEach((b) => {
+        b.onclick = () => {
+          const pIdx = score.measures?.[getCurrentBarIndex(score)]?.origBox?.pageIdx || 0;
+          if (typeof setPageMattePatch === 'function') {
+            setPageMattePatch(score, pIdx, { staffFilter: b.dataset.dlMstaff });
+          } else if (typeof getEffectivePageMatte === 'function') {
+            score.pageMattes ||= {};
+            score.pageMattes[pIdx] = { ...getEffectivePageMatte(score, pIdx), staffFilter: b.dataset.dlMstaff };
+          }
+          if (typeof invalidateAlphaMatteCache === 'function') invalidateAlphaMatteCache(score.id);
+          redrawStageNow(score);
+          renderDirectOverlay();
+        };
+      });
+      const doneBtn = popRoot.querySelector('#osfDlCropDone');
+      if (doneBtn) doneBtn.onclick = () => {
+        activePopover = null;
+        state._stageCropEditing = false;
+        renderDirectOverlay();
+        redrawStageNow(score);
+        requestRefitStage();
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        if (typeof showToast === 'function') {
+          showToast(hasActiveStageCrop(score) ? `已应用谱面裁剪（保留 ${100 - cr.left - cr.right}% × ${100 - cr.top - cr.bottom}%）` : '已还原完整谱面画面');
+        }
+      };
+    }
   }
 
   function renderMeasureBar() {
@@ -55685,13 +57840,16 @@ installProjectWorkspaces();
       const focused = [directLayerEl, knobDockEl, measureBarEl].some(el => el?.contains(document.activeElement));
       if (rebuild && !state.isPlaying && activePopover === null && !focused && !overlayPointers.size) {
         renderDirectOverlay();
-      } else if (score && measureBarEl) {
+      } else {
+        if (rebuild) needsOverlayRender = true;
+        if (score && measureBarEl) {
         const bar = getCurrentBarNumber(score);
         const zoom = Math.round((Number(ensureStageElements(score).barZoomMap[bar]) || 1) * 100);
         const fields = [['#osfMeBarNum', bar], ['#osfMeBarTotal', score.measures?.length || 1], ['#osfMeZReset', `${zoom}%`]];
         for (const [sel, value] of fields) {
           const el = measureBarEl.querySelector(sel);
           if (el && el.textContent !== String(value)) el.textContent = String(value);
+        }
         }
       }
     });
@@ -55729,34 +57887,63 @@ installProjectWorkspaces();
 
   function openWelcomeModal(forceShow = false) {
     if (typeof document === 'undefined') return;
+    if (forceShow) {
+      noticeClickedThisVisit = true;
+      syncGuideButtonAttention();
+    }
     if (!forceShow) {
       try {
         if (localStorage.getItem(WELCOME_LS_KEY) === '1') return;
       } catch (_) {}
     }
+    const guideSteps = {
+      ios: '在 Safari 点击底部（或顶部）<strong>分享图标</strong> → 向下滑动选择<strong>「添加到主屏幕」</strong> → 点击右上角<strong>「添加」</strong>，即可全屏离线打开。',
+      android: '在 Chrome / Edge / 系统浏览器点击右上角<strong>菜单（⋮）</strong> → 选择<strong>「安装应用」或「添加到主屏幕」</strong>，即可生成桌面图标。',
+      desktop: '在 Chrome / Edge 地址栏最右侧点击<strong>安装图标</strong>（或右上角菜单 → 投放、保存和分享 → <strong>安装流动谱面工作箱</strong>），即可像本地软件一样独立窗口运行。'
+    };
     let modal = document.getElementById('osfWelcomeNoticeModal');
     if (!modal) {
       modal = document.createElement('div');
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="欢迎使用流动谱面工作箱 v29.3.1">
+        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.4.0">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.3.1 · 动态曲谱、音画对轨与混音工作站</span>
-                <h2>选择工作模式</h2>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v29.4.0 · 公告与桌面安装</span>
+                <h2>添加到桌面 · 三端离线直用</h2>
               </div>
             </div>
             <button type="button" class="osf-welcome-close" id="osfWelClose" aria-label="关闭公告">×</button>
           </div>
-          <p class="osf-welcome-lead">专为动态曲谱与演奏视频创作打造：一步导入透明抠图、画幅三方联动、极简剪辑、库乐队风简易混音与 A4 分页 PDF / 视频直出。</p>
+
+          <section class="osf-wel-install-card">
+            <div class="osf-wel-install-top">
+              <div>
+                <strong>把网页添加到桌面（免商店 · 纯离线全屏）</strong>
+                <span id="osfWelInstallStatus" class="osf-wel-install-badge">按下方步骤即可一键固定到主屏幕 / 桌面</span>
+              </div>
+              <button type="button" class="osf-wel-install-btn" id="osfWelInstallBtn" hidden>立即添加到桌面</button>
+            </div>
+            <div class="osf-wel-os-tabs" role="tablist" aria-label="选择设备系统">
+              <button type="button" data-wel-os="ios" aria-pressed="${installTabKey === 'ios'}">iPhone / iPad</button>
+              <button type="button" data-wel-os="android" aria-pressed="${installTabKey === 'android'}">Android 手机</button>
+              <button type="button" data-wel-os="desktop" aria-pressed="${installTabKey === 'desktop'}">电脑桌面</button>
+            </div>
+            <p class="osf-wel-os-step" id="osfWelOsStep">${guideSteps[installTabKey]}</p>
+            <div class="osf-wel-story-box">
+              <b>关于为什么暂未上架 APP（开发者声明）：</b>
+              不是不想上线独立 APP，而是我们的初衷是先用一套工具打通<strong>手机、平板、电脑三端与所有操作系统</strong>，兼顾手机端算力，同时把运营和维护成本降到最低——免安装包、打开即用、全部处理在本地离线完成。目前整个项目<strong>纯为爱发电、免费开源</strong>；等以后有更多人使用、或者有人愿意为此付费支持时，再正式推进各平台原生 APP 上架。
+            </div>
+          </section>
+
           <div class="osf-welcome-modes">
             <button type="button" class="osf-wel-mode-card is-std" id="osfWelPickStd">
               <span class="osf-wel-tag">推荐日常快速出片</span>
               <strong>标准模式（极速清爽）</strong>
-              <p>直入 6 步流水线：极简导入、单行画幅比例、透明谱面设计、剪辑对轨、简易混音与一站式导出。</p>
+              <p>直入 6 步流水线：极简导入、自由原比例画幅、透明谱面设计、双声部拆分、剪辑混音与一站式导出。</p>
             </button>
             <button type="button" class="osf-wel-mode-card is-adv" id="osfWelPickAdv">
               <strong>实验性功能（Beta）</strong>
@@ -55764,16 +57951,36 @@ installProjectWorkspaces();
             </button>
           </div>
           <div class="osf-welcome-tips">
-            <div><b>画布即界面</b> 在预览页直接点改曲名/BPM，点亮虚影和弦图/节拍器/指板，支持复制/剪切/插入/删除小节。</div>
-            <div><b>自由缩放</b> 剪辑页悬停画幅空白处滚轮/双指缩放整个画幅，悬停谱面框直接缩放谱面大小。</div>
+            <div><b>双声部分离</b> 在谱面页顶栏点击「声部分离 / 旋钮」，可将双声部或双轨并行显示，并独立选择五线谱、六线谱或简谱。</div>
+            <div><b>黄色裁剪框</b> 点击谱面页黄色「裁剪」按钮即可四边自由拖拽去留白，并同步到剪辑与导出。</div>
           </div>
           <div class="osf-welcome-foot">
-            <label class="osf-wel-noshow"><input type="checkbox" id="osfWelDontShow"> 下次打开不再自动弹出（可随时点击顶栏公告重看）</label>
-            <button type="button" class="osf-wel-skip" id="osfWelDismiss">先随便看看 →</button>
+            <label class="osf-wel-noshow"><input type="checkbox" id="osfWelDontShow"> 下次打开不再自动弹出（每次进入顶栏黄色「公告」仍会提醒）</label>
+            <button type="button" class="osf-wel-skip" id="osfWelDismiss">知道了，开始使用 →</button>
           </div>
         </div>
       `;
       document.body.append(modal);
+      const osStepEl = modal.querySelector('#osfWelOsStep');
+      modal.querySelectorAll('[data-wel-os]').forEach((b) => {
+        b.onclick = () => {
+          installTabKey = b.dataset.welOs;
+          modal.querySelectorAll('[data-wel-os]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          if (osStepEl) osStepEl.innerHTML = guideSteps[installTabKey] || guideSteps.desktop;
+        };
+      });
+      const instBtn = modal.querySelector('#osfWelInstallBtn');
+      if (instBtn) {
+        instBtn.onclick = async () => {
+          if (!deferredInstallPrompt) return;
+          try {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            if (choice?.outcome === 'accepted') deferredInstallPrompt = null;
+          } catch (_) {}
+          refreshWelcomeInstallState();
+        };
+      }
       const closeFn = () => {
         const chk = modal.querySelector('#osfWelDontShow');
         if (chk && chk.checked) {
@@ -55795,6 +58002,7 @@ installProjectWorkspaces();
         modal.hidden = true;
       };
     }
+    refreshWelcomeInstallState();
     modal.hidden = false;
   }
 
@@ -55826,6 +58034,7 @@ installProjectWorkspaces();
 
   function boot() {
     initVisualViewportSync();
+    syncGuideButtonAttention();
     applyAppMode(appMode, { silent: true });
     renderDirectOverlay();
     setTimeout(() => openWelcomeModal(false), 320);
@@ -56346,6 +58555,18 @@ installProjectWorkspaces();
       return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
     }
     if (mode === 'score_only') {
+      const activeSc = typeof getActiveScore === 'function' ? getActiveScore() : null;
+      if (typeof computeScoreOptimalAspect === 'function') {
+        return computeScoreOptimalAspect(activeSc);
+      }
+      const hlp = typeof window !== 'undefined' ? window.ScoreSplitHelper : null;
+      if (typeof hlp?.computeScoreOptimalAspect === 'function') {
+        return hlp.computeScoreOptimalAspect(activeSc);
+      }
+      const fs = activeSc?.frameSetup;
+      if (fs && fs.ratioMode === 'custom' && Number(fs.customAspect) > 0.4) {
+        return Math.max(0.65, Math.min(5.2, Number(fs.customAspect)));
+      }
       const box = state?.vidOvBox || {};
       const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 96));
       const hPct = Math.max(14, Math.min(85, Number(box.heightPct) || 34));
@@ -56366,6 +58587,9 @@ installProjectWorkspaces();
     if (!score.frameSetup || typeof score.frameSetup !== 'object') {
       score.frameSetup = { mode: hasVideo ? 'native_vid' : 'score_only' };
     }
+    if (score.frameSetup.ratioMode !== 'custom') {
+      score.frameSetup.ratioMode = 'auto';
+    }
     const activeMode = score.frameSetup.mode || (hasVideo ? 'native_vid' : 'score_only');
     if (typeof state !== 'undefined') {
       state.vidAspectMode = activeMode;
@@ -56374,6 +58598,47 @@ installProjectWorkspaces();
     const timeSigStr = `${score.beatsPerBar || 4}/${score.beatUnit || 4}`;
     const labOn = WorkflowPrefs.getLabBetaEnabled();
     const isScoreOnly = activeMode === 'score_only';
+    const splitHlp = (typeof window !== 'undefined' && window.ScoreSplitHelper) ? window.ScoreSplitHelper : null;
+    const canSplit = Boolean(!score.matteOnly && !score.onlyDrums && splitHlp);
+    const splitInfo = canSplit ? splitHlp.getScoreSplitSources(score) : null;
+    const vsCfg = canSplit ? splitHlp.ensureVoiceSplitConfig(score) : null;
+    const splitActive = canSplit ? splitHlp.isParallelSplitActive(score) : false;
+    const splitStaffModes = splitHlp?.SPLIT_STAFF_MODES || [
+      { id: 'follow', label: '跟随全局' },
+      { id: 'both', label: '五线+六线' },
+      { id: 'tab', label: '仅六线谱' },
+      { id: 'standard', label: '仅五线谱' },
+      { id: 'jianpu', label: '仅简谱' },
+      { id: 'tab_jianpu', label: '六线+简谱' },
+      { id: 'std_jianpu', label: '五线+简谱' },
+      { id: 'all3', label: '三谱同显' }
+    ];
+    const staffShortLabel = (md) => ({
+      both: '五+六',
+      tab: '仅六线',
+      standard: '仅五线',
+      jianpu: '仅简谱',
+      tab_jianpu: '六+简',
+      std_jianpu: '五+简',
+      all3: '三谱同显'
+    }[md] || '五+六');
+    const getFreeRatioStats = () => {
+      const ratio = parseAspectRatioValue('score_only', hasVideo);
+      const baseH = Number(typeof state !== 'undefined' ? state.exportRes : 1080) || 1080;
+      const estW = Math.round((baseH * (16 / 9)) / 2) * 2;
+      const estH = Math.max(240, Math.round((estW / Math.max(0.65, ratio)) / 2) * 2);
+      return { ratio, estW, estH };
+    };
+    const ratioMode = score.frameSetup.ratioMode || 'auto';
+    const freeStats = getFreeRatioStats();
+    if (!(Number(score.frameSetup.customAspect) > 0.4)) {
+      score.frameSetup.customAspect = +Math.max(0.80, Math.min(4.50, freeStats.ratio)).toFixed(2);
+    }
+    const detectedVoiceHint = splitInfo
+      ? (splitInfo.trackCount >= 2
+          ? `已检出 ${splitInfo.trackCount} 轨`
+          : (splitInfo.voiceCount >= 2 ? `已检出 ${splitInfo.voiceCount} 声部` : '支持高低音拆分'))
+      : '';
 
     const aspectOptions = [
       { id: 'score_only', label: '仅有谱面' },
@@ -56404,7 +58669,7 @@ installProjectWorkspaces();
       <div class="osf-frame-preview-bar">
         <div class="osf-frame-bar-info">
           <strong>${escHtml(score.title || '当前曲谱')}</strong>
-          <span>${isScoreOnly ? '纯谱面长条输出 · 直接导出透明谱面' : `模拟 ${activeMode === 'native_vid' ? '实拍原片' : activeMode} 画幅 · 可直接拖动谱面位置`}</span>
+          <span id="osfFrBarSub">${isScoreOnly ? `自由原比例 · 无固定外框${splitActive ? ' · 双声部并行' : ''} · 约 ${freeStats.estW}×${freeStats.estH}` : `模拟 ${activeMode === 'native_vid' ? '实拍原片' : activeMode} 画幅${splitActive ? ' · 双声部并行' : ''} · 可直接拖动谱面位置`}</span>
         </div>
         ${hasPages ? `
           <div class="osf-frame-bar-tools">
@@ -56417,10 +58682,10 @@ installProjectWorkspaces();
         <canvas id="osfFramePreviewCanvas" class="osf-frame-preview-canvas"></canvas>
       </div>
       <div class="osf-frame-link-banner" id="osfFrameLinkageBanner">
-        <strong>三方联动提示：</strong>此处选定的画幅比例与叠放位置将实时同步至 <b>第4步剪辑</b> 与 <b>第6步导出</b>——选「仅有谱面」默认输出透明大长条；选 16:9 / 9:16 / 4:3 等画幅则按当前画中画位置直接导出成品。
+        <strong>三方联动提示：</strong>此处选定的画幅与声部排版将实时同步至 <b>第3步谱面</b>、<b>第4步剪辑</b> 与 <b>第6步导出</b>——选「仅有谱面」无固定画幅框，按曲谱最佳原比例自由输出透明谱面；选 16:9 / 9:16 / 4:3 等画幅则按画中画位置直接合成成品。
       </div>
       <div class="osf-frame-preview-tip">
-        ${isScoreOnly ? '当前为「仅有谱面」模式（纯单行示意图，不混入真实多行谱面）。需要叠加到实拍视频时，点右侧切换 16:9 / 9:16 / 4:3 或导入视频即可。' : '提示：在上方预览画幅内直接拖拽单行谱面框调整叠放位置，滚轮缩放谱面比例，靠近中心线自动吸附。'}
+        ${isScoreOnly ? `当前为「仅有谱面」无框自由模式：全画幅透明棋盘格底，按曲谱自然最佳原比例自适应展示${splitActive ? '（已开启双声部并行双行）' : ''}。需叠加实拍视频时，点右侧切换 16:9 / 9:16 / 4:3 或导入视频即可。` : '提示：在上方预览画幅内直接拖拽谱面框调整叠放位置，滚轮缩放谱面比例，靠近中心线自动吸附。'}
       </div>
     `;
 
@@ -56446,10 +58711,45 @@ installProjectWorkspaces();
           <label class="osf-slider-row"><span>谱面高度</span><input type="range" data-fbox="heightPct" min="14" max="76" step="1" value="${Math.round(box.heightPct || 26)}"><output>${Math.round(box.heightPct || 26)}%</output></label>
           <label class="osf-slider-row"><span>上下位置</span><input type="range" data-fbox="cy" min="10" max="90" step="1" value="${Math.round((box.cy ?? 0.80) * 100)}"><output>${Math.round((box.cy ?? 0.80) * 100)}%</output></label>
         ` : `
-          <label class="osf-slider-row" style="margin-top:8px;"><span>长条高宽紧凑度</span><input type="range" data-fbox="heightPct" min="18" max="60" step="1" value="${Math.round(box.heightPct || 34)}"><output>${Math.round(box.heightPct || 34)}%</output></label>
+          <div class="osf-subdivider">纯谱面比例（无固定视频外框）</div>
+          <div class="osf-seg-grid-2">
+            <button type="button" data-fratiomode="auto" aria-pressed="${ratioMode === 'auto'}">自动最佳原比例</button>
+            <button type="button" data-fratiomode="custom" aria-pressed="${ratioMode === 'custom'}">手动自由比例</button>
+          </div>
+          <div class="osf-frame-ratio-meta" id="osfFrFreeRatioReadout">
+            <span>当前比例 <b>${freeStats.ratio.toFixed(2)}:1</b></span>
+            <span>预计导出 <b>${freeStats.estW} × ${freeStats.estH}</b></span>
+          </div>
+          ${ratioMode === 'custom' ? `
+            <label class="osf-slider-row"><span>自由宽高比</span><input type="range" id="osfFrCustomAspect" min="0.80" max="4.50" step="0.05" value="${Number(score.frameSetup.customAspect || freeStats.ratio).toFixed(2)}"><output>${Number(score.frameSetup.customAspect || freeStats.ratio).toFixed(2)}:1</output></label>
+          ` : ''}
         `}
         <label class="osf-slider-row"><span>谱面缩放</span><input type="range" data-fbox="scale" min="65" max="180" step="5" value="${Math.round((box.scale ?? 1.0) * 100)}"><output>${Math.round((box.scale ?? 1.0) * 100)}%</output></label>
         <label class="osf-slider-row"><span>谱面不透明度</span><input type="range" data-fbox="scoreOpacity" min="25" max="100" step="2" value="${Math.round((box.scoreOpacity ?? 1.0) * 100)}"><output>${Math.round((box.scoreOpacity ?? 1.0) * 100)}%</output></label>
+        ${canSplit && vsCfg && splitInfo ? `
+          <div class="osf-subdivider osf-frame-split-head">
+            <span>声部 / 音轨排版</span>
+            <small class="${splitInfo.hasNativeMulti ? 'is-accent' : ''}">${escHtml(detectedVoiceHint)}</small>
+          </div>
+          <div class="osf-seg-grid-2">
+            <button type="button" data-fsplit="merged" aria-pressed="${!splitActive}">合并单行</button>
+            <button type="button" data-fsplit="dual_row" aria-pressed="${splitActive}">${vsCfg.layout === 'side_by_side' && splitActive ? '左右并行分声部' : '双行并行分声部'}</button>
+          </div>
+          ${splitActive ? `
+            <div class="osf-frame-split-lanes">
+              <div class="osf-frame-lane-row">
+                <span class="osf-frame-lane-tag is-a">${vsCfg.layout === 'side_by_side' ? '左轨' : '上行'}</span>
+                <select id="osfFrLaneASrc" aria-label="上行轨道或声部">${splitInfo.sources.map((s) => `<option value="${escHtml(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${escHtml(s.label)}</option>`).join('')}</select>
+                <select id="osfFrLaneAMode" aria-label="上行谱型">${splitStaffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+              </div>
+              <div class="osf-frame-lane-row">
+                <span class="osf-frame-lane-tag is-b">${vsCfg.layout === 'side_by_side' ? '右轨' : '下行'}</span>
+                <select id="osfFrLaneBSrc" aria-label="下行轨道或声部">${splitInfo.sources.map((s) => `<option value="${escHtml(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${escHtml(s.label)}</option>`).join('')}</select>
+                <select id="osfFrLaneBMode" aria-label="下行谱型">${splitStaffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+              </div>
+            </div>
+          ` : ''}
+        ` : ''}
       </section>
 
       <details class="osf-cf-card osf-cf-accordion" id="osfCfMicroTuneAccordion" ${microTuneOpen ? 'open' : ''}>
@@ -56541,17 +58841,202 @@ installProjectWorkspaces();
       }
     };
 
+    const drawSchematicStaveLines = (ctx, x, y, w, h, staffMode, lineCol) => {
+      const padX = Math.max(8, Math.min(20, w * 0.035));
+      const x0 = x + padX;
+      const x1 = x + w - padX;
+      if (x1 <= x0 + 12 || h < 18) return;
+      ctx.save();
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = 1;
+      const drawGroup = (topY, botY, count) => {
+        if (botY <= topY + 2) return;
+        for (let i = 0; i < count; i++) {
+          const yy = Math.round(topY + ((botY - topY) * i) / Math.max(1, count - 1)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x0, yy);
+          ctx.lineTo(x1, yy);
+          ctx.stroke();
+        }
+      };
+      if (staffMode === 'standard') {
+        drawGroup(y + h * 0.28, y + h * 0.72, 5);
+      } else if (staffMode === 'tab') {
+        drawGroup(y + h * 0.24, y + h * 0.76, 6);
+      } else if (staffMode === 'jianpu') {
+        const yy = Math.round(y + h * 0.56) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (staffMode === 'tab_jianpu') {
+        drawGroup(y + h * 0.18, y + h * 0.62, 6);
+        const yy = Math.round(y + h * 0.80) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (staffMode === 'std_jianpu') {
+        drawGroup(y + h * 0.18, y + h * 0.60, 5);
+        const yy = Math.round(y + h * 0.80) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        drawGroup(y + h * 0.16, y + h * 0.42, 5);
+        drawGroup(y + h * 0.55, y + h * 0.85, 6);
+      }
+      ctx.restore();
+    };
+
+    const drawFreeLaneStrip = (ctx, x, y, w, h, opts) => {
+      const { accent, alpha, staffMode, title, sub, badge, muted, isDarkUi } = opts;
+      ctx.save();
+      const effAlpha = Math.max(0.24, Math.min(0.92, alpha * (muted ? 0.50 : 0.84)));
+      drawRoundedBoxPath(ctx, x, y, w, h, 10);
+      ctx.fillStyle = isDarkUi
+        ? `rgba(24, 29, 40, ${effAlpha})`
+        : `rgba(255, 255, 255, ${effAlpha})`;
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 2, y + 2, Math.max(1, w - 4), Math.max(1, h - 4));
+      ctx.clip();
+      drawSchematicStaveLines(
+        ctx, x, y, w, h, staffMode,
+        isDarkUi ? 'rgba(203, 213, 225, 0.16)' : 'rgba(20, 23, 31, 0.11)'
+      );
+      if (badge && w >= 120 && h >= 34) {
+        ctx.font = '700 10px "Inter", "OpenScoreFlow CJK", sans-serif';
+        const bw = Math.min(w - 20, ctx.measureText(badge).width + 14);
+        drawRoundedBoxPath(ctx, x + 10, y + 7, bw, 18, 9);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, x + 17, y + 16);
+      }
+      const titleSize = Math.max(12, Math.min(18, Math.round(Math.min(w * 0.065, h * 0.30))));
+      const subSize = Math.max(10, Math.min(12, Math.round(titleSize * 0.70)));
+      const showSub = Boolean(sub && h >= 44 && w >= 130);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isDarkUi ? '#F1F5F9' : '#14171F';
+      ctx.font = `700 ${titleSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+      ctx.fillText(title, x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.68) : (y + h * 0.5));
+      if (showSub) {
+        ctx.fillStyle = isDarkUi ? '#CBD5E1' : accent;
+        ctx.font = `600 ${subSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+        ctx.fillText(sub, x + w * 0.5, y + h * 0.5 + titleSize * 0.62);
+      }
+      ctx.restore();
+      ctx.restore();
+    };
+
     const drawProportionExampleCard = (ctx, x, y, w, h, isFullStrip, alpha = 1) => {
       ctx.save();
       const rootCs = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
       const isDarkUi = typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark';
       const accentCol = rootCs?.getPropertyValue('--osf-accent')?.trim() || '#0071E3';
-      const rad = isFullStrip ? 6 : 10;
+      const curSplit = Boolean(canSplit && splitHlp.isParallelSplitActive(score));
+      const curVs = curSplit ? splitHlp.ensureVoiceSplitConfig(score) : null;
+      const scPct = Math.round((box.scale ?? 1) * 100);
+
+      if (isFullStrip) {
+        const stats = getFreeRatioStats();
+        if (curSplit && curVs) {
+          const ctxA = splitHlp.resolveSplitLaneContext(score, curVs.laneA, 0);
+          const ctxB = splitHlp.resolveSplitLaneContext(score, curVs.laneB, 1);
+          const modeA = staffShortLabel(ctxA.effStaffMode);
+          const modeB = staffShortLabel(ctxB.effStaffMode);
+          const colA = accentCol;
+          const colB = '#0D9488';
+          if (curVs.layout === 'side_by_side') {
+            const gap = Math.max(8, Math.min(24, w * 0.028 * (curVs.gapScale || 1)));
+            const splitFrac = Math.max(0.35, Math.min(0.65, (curVs.splitPct || 50) / 100));
+            const wA = Math.max(40, (w - gap) * splitFrac);
+            const wB = Math.max(40, w - gap - wA);
+            drawFreeLaneStrip(ctx, x, y, wA, h, {
+              accent: colA, alpha, staffMode: ctxA.effStaffMode, isDarkUi,
+              badge: `左 · ${modeA}`,
+              title: ctxA.fullLabel,
+              sub: `${ctxA.isDrumLane ? '鼓谱' : modeA}${curVs.laneA.muted ? ' · 已静音' : ''}`,
+              muted: curVs.laneA.muted
+            });
+            drawFreeLaneStrip(ctx, x + wA + gap, y, wB, h, {
+              accent: colB, alpha, staffMode: ctxB.effStaffMode, isDarkUi,
+              badge: `右 · ${modeB}`,
+              title: ctxB.fullLabel,
+              sub: `${ctxB.isDrumLane ? '鼓谱' : modeB}${curVs.laneB.muted ? ' · 已静音' : ''}`,
+              muted: curVs.laneB.muted
+            });
+          } else {
+            const brkW = 12;
+            const sx = x + brkW;
+            const sw = Math.max(60, w - brkW);
+            const gap = Math.max(8, Math.min(28, h * 0.08 * (curVs.gapScale || 1)));
+            const bal = Math.max(0.35, Math.min(0.65, (curVs.balancePct || 50) / 100));
+            const hA = Math.max(32, (h - gap) * bal);
+            const hB = Math.max(32, h - gap - hA);
+            ctx.save();
+            ctx.strokeStyle = isDarkUi ? 'rgba(226, 232, 240, 0.72)' : 'rgba(20, 23, 31, 0.62)';
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x + 9, y + 6);
+            ctx.lineTo(x + 2, y + 10);
+            ctx.lineTo(x + 2, y + h - 10);
+            ctx.lineTo(x + 9, y + h - 6);
+            ctx.stroke();
+            ctx.restore();
+            drawFreeLaneStrip(ctx, sx, y, sw, hA, {
+              accent: colA, alpha, staffMode: ctxA.effStaffMode, isDarkUi,
+              badge: `上行 · ${ctxA.shortLabel}`,
+              title: `${ctxA.fullLabel} (${ctxA.isDrumLane ? '鼓谱' : modeA})`,
+              sub: curVs.laneA.muted ? '已静音 · 仅作画面参考' : `权重 ${Math.round(bal * 100)}% · 缩放 ${Math.round((curVs.laneA.scale || 1) * 100)}%`,
+              muted: curVs.laneA.muted
+            });
+            drawFreeLaneStrip(ctx, sx, y + hA + gap, sw, hB, {
+              accent: colB, alpha, staffMode: ctxB.effStaffMode, isDarkUi,
+              badge: `下行 · ${ctxB.shortLabel}`,
+              title: `${ctxB.fullLabel} (${ctxB.isDrumLane ? '鼓谱' : modeB})`,
+              sub: curVs.laneB.muted ? '已静音 · 仅作画面参考' : `权重 ${Math.round((1 - bal) * 100)}% · 缩放 ${Math.round((curVs.laneB.scale || 1) * 100)}%`,
+              muted: curVs.laneB.muted
+            });
+          }
+        } else {
+          const curStaff = score.onlyDrums ? 'standard' : (typeof state !== 'undefined' ? (state.staffMode || 'both') : 'both');
+          const modeLbl = score.matteOnly ? '原图抠图' : (score.onlyDrums ? '架子鼓谱' : staffShortLabel(curStaff));
+          drawFreeLaneStrip(ctx, x, y, w, h, {
+            accent: accentCol, alpha, staffMode: curStaff, isDarkUi,
+            badge: score.frameSetup.ratioMode === 'custom' ? '手动自由比例' : '自动最佳原比例',
+            title: '谱面示例',
+            sub: `${modeLbl} · ${stats.ratio.toFixed(2)}:1 · 约 ${stats.estW}×${stats.estH} · 缩放 ${scPct}%`,
+            muted: false
+          });
+        }
+        ctx.restore();
+        return;
+      }
+
+      const rad = 10;
       const fillAlpha = Math.max(0.28, Math.min(0.92, alpha * 0.86));
       drawRoundedBoxPath(ctx, x, y, w, h, rad);
-      ctx.fillStyle = isFullStrip
-        ? `rgba(255, 255, 255, ${Math.min(0.84, fillAlpha)})`
-        : `rgba(255, 255, 255, ${fillAlpha})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`;
       ctx.fill();
       ctx.strokeStyle = accentCol;
       ctx.lineWidth = 1.8;
@@ -56562,20 +59047,52 @@ installProjectWorkspaces();
       ctx.beginPath();
       ctx.rect(x + 2, y + 2, Math.max(1, w - 4), Math.max(1, h - 4));
       ctx.clip();
-      const midY = Math.round(y + h * 0.5) + 0.5;
-      ctx.strokeStyle = isDarkUi ? 'rgba(51, 65, 85, 0.28)' : 'rgba(0, 113, 227, 0.24)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(x + 12, midY);
-      ctx.lineTo(x + w - 12, midY);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (curSplit && curVs && curVs.layout === 'side_by_side') {
+        const divX = Math.round(x + w * Math.max(0.35, Math.min(0.65, (curVs.splitPct || 50) / 100))) + 0.5;
+        drawSchematicStaveLines(ctx, x, y, divX - x, h, 'tab', 'rgba(0, 113, 227, 0.14)');
+        drawSchematicStaveLines(ctx, divX, y, x + w - divX, h, 'tab', 'rgba(13, 148, 136, 0.14)');
+        ctx.strokeStyle = 'rgba(0, 113, 227, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(divX, y + 6);
+        ctx.lineTo(divX, y + h - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (curSplit && curVs) {
+        const bal = Math.max(0.35, Math.min(0.65, (curVs.balancePct || 50) / 100));
+        const divY = Math.round(y + h * bal) + 0.5;
+        drawSchematicStaveLines(ctx, x + 8, y + 2, w - 12, divY - y - 3, 'tab', 'rgba(0, 113, 227, 0.15)');
+        drawSchematicStaveLines(ctx, x + 8, divY + 2, w - 12, y + h - divY - 4, 'tab', 'rgba(13, 148, 136, 0.15)');
+        ctx.strokeStyle = 'rgba(0, 113, 227, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x + 12, divY);
+        ctx.lineTo(x + w - 12, divY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(20, 23, 31, 0.48)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 6);
+        ctx.lineTo(x + 8, y + h - 6);
+        ctx.stroke();
+      } else {
+        const midY = Math.round(y + h * 0.5) + 0.5;
+        ctx.strokeStyle = isDarkUi ? 'rgba(51, 65, 85, 0.28)' : 'rgba(0, 113, 227, 0.24)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x + 12, midY);
+        ctx.lineTo(x + w - 12, midY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Crisp center typography: "谱面示例" + live proportion readout
       const wPct = Math.round(box.widthPct || 94);
       const hPct = Math.round(box.heightPct || 26);
-      const scPct = Math.round((box.scale ?? 1) * 100);
       const titleSize = Math.max(13, Math.min(20, Math.round(Math.min(w * 0.08, h * 0.34))));
       const subSize = Math.max(10, Math.min(12.5, Math.round(titleSize * 0.68)));
       const showSub = h >= 44 && w >= 120;
@@ -56583,33 +59100,29 @@ installProjectWorkspaces();
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#14171F';
       ctx.font = `700 ${titleSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
-      ctx.fillText('谱面示例', x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.72) : (y + h * 0.5));
+      ctx.fillText(curSplit ? '双声部并行谱面' : '谱面示例', x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.72) : (y + h * 0.5));
       if (showSub) {
         ctx.fillStyle = isDarkUi ? '#334155' : accentCol;
         ctx.font = `600 ${subSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
-        const subTxt = isFullStrip
-          ? `仅透明谱面条 · 宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}%`
-          : `宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}% · 拖边微调`;
+        const subTxt = `宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}% · 拖边微调`;
         ctx.fillText(subTxt, x + w * 0.5, y + h * 0.5 + titleSize * 0.64);
       }
       ctx.restore();
 
       // Sleek Apple-style resize handles on corners & edges (framed composite mode)
-      if (!isFullStrip) {
-        const pts = [
-          [x, y], [x + w * 0.5, y], [x + w, y],
-          [x, y + h * 0.5], [x + w, y + h * 0.5],
-          [x, y + h], [x + w * 0.5, y + h], [x + w, y + h]
-        ];
-        for (const [hx, hy] of pts) {
-          ctx.beginPath();
-          ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fill();
-          ctx.strokeStyle = accentCol;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-        }
+      const pts = [
+        [x, y], [x + w * 0.5, y], [x + w, y],
+        [x, y + h * 0.5], [x + w, y + h * 0.5],
+        [x, y + h], [x + w * 0.5, y + h], [x + w, y + h]
+      ];
+      for (const [hx, hy] of pts) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       }
       ctx.restore();
     };
@@ -56690,21 +59203,53 @@ installProjectWorkspaces();
       ctx.fillStyle = rootCs?.getPropertyValue('--osf-bg')?.trim() || '#E9ECF1';
       ctx.fillRect(0, 0, cw, ch);
 
+      if (isScoreOnly) {
+        // Full-bleed borderless transparent checkerboard — no fixed video frame rectangle
+        drawChecker(ctx, 0, 0, cw, ch, 14);
+        const isDarkUi = typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark';
+        const stats = getFreeRatioStats();
+        const padX = Math.max(18, Math.round(cw * 0.055));
+        const padTop = 38;
+        const padBot = Math.max(20, Math.round(ch * 0.08));
+        const availW = Math.max(120, cw - padX * 2);
+        const availH = Math.max(90, ch - padTop - padBot);
+        let sw = availW;
+        let sh = sw / stats.ratio;
+        if (sh > availH) {
+          sh = availH;
+          sw = sh * stats.ratio;
+        }
+        const sx = (cw - sw) / 2;
+        const sy = padTop + (availH - sh) / 2;
+        lastOvRect = { x: sx, y: sy, w: sw, h: sh };
+        drawProportionExampleCard(ctx, sx, sy, sw, sh, true, box.scoreOpacity ?? 1);
+
+        const label = `无固定框 · 透明底 · ${score.frameSetup.ratioMode === 'custom' ? '手动' : '最佳原比例'} ${stats.ratio.toFixed(2)}:1`;
+        ctx.save();
+        ctx.font = '600 11px "Inter", "OpenScoreFlow CJK", sans-serif';
+        const pw = Math.min(cw - 24, ctx.measureText(label).width + 18);
+        drawRoundedBoxPath(ctx, 12, 10, pw, 22, 11);
+        ctx.fillStyle = isDarkUi ? 'rgba(15, 23, 42, 0.78)' : 'rgba(255, 255, 255, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = isDarkUi ? 'rgba(148, 163, 184, 0.28)' : 'rgba(20, 23, 31, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = isDarkUi ? '#E2E8F0' : '#334155';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 21, 21);
+        ctx.restore();
+        return;
+      }
+
       const fr = computeFrameRect(cw, ch);
       ctx.save();
       ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
       ctx.shadowBlur = 22;
       ctx.shadowOffsetY = 8;
-      ctx.fillStyle = isScoreOnly ? '#FFFFFF' : '#111827';
+      ctx.fillStyle = '#111827';
       ctx.fillRect(fr.x, fr.y, fr.w, fr.h);
       ctx.restore();
-
-      if (isScoreOnly) {
-        drawChecker(ctx, fr.x, fr.y, fr.w, fr.h, 14);
-        lastOvRect = { x: fr.x, y: fr.y, w: fr.w, h: fr.h };
-        drawProportionExampleCard(ctx, fr.x, fr.y, fr.w, fr.h, true, box.scoreOpacity ?? 1);
-        return;
-      }
 
       // Video / framed composite preview
       ctx.save();
@@ -56937,6 +59482,88 @@ installProjectWorkspaces();
         persistFrameChanges();
       };
     }
+
+    const updateFreeRatioReadouts = () => {
+      const st = getFreeRatioStats();
+      const ro = ctrlCol.querySelector('#osfFrFreeRatioReadout');
+      if (ro) {
+        ro.innerHTML = `<span>当前比例 <b>${st.ratio.toFixed(2)}:1</b></span><span>预计导出 <b>${st.estW} × ${st.estH}</b></span>`;
+      }
+      const sub = previewCol.querySelector('#osfFrBarSub');
+      if (sub && isScoreOnly) {
+        const sp = Boolean(canSplit && splitHlp.isParallelSplitActive(score));
+        sub.textContent = `自由原比例 · 无固定外框${sp ? ' · 双声部并行' : ''} · 约 ${st.estW}×${st.estH}`;
+      }
+    };
+    for (const b of ctrlCol.querySelectorAll('[data-fratiomode]')) {
+      b.onclick = () => {
+        const m = b.dataset.fratiomode === 'custom' ? 'custom' : 'auto';
+        score.frameSetup.ratioMode = m;
+        if (m === 'custom' && !(Number(score.frameSetup.customAspect) > 0.4)) {
+          score.frameSetup.customAspect = +Math.max(0.80, Math.min(4.50, getFreeRatioStats().ratio)).toFixed(2);
+        }
+        if (typeof resizeStage === 'function') resizeStage();
+        persistFrameChanges();
+        renderFrameSetupStep(container, score);
+      };
+    }
+    const customAspInp = ctrlCol.querySelector('#osfFrCustomAspect');
+    if (customAspInp) {
+      const out = customAspInp.parentElement?.querySelector('output');
+      customAspInp.oninput = () => {
+        const val = +Math.max(0.80, Math.min(4.50, Number(customAspInp.value) || 2.2)).toFixed(2);
+        score.frameSetup.ratioMode = 'custom';
+        score.frameSetup.customAspect = val;
+        if (out) out.textContent = `${val.toFixed(2)}:1`;
+        updateFreeRatioReadouts();
+        drawFramePreview();
+      };
+      customAspInp.onchange = () => {
+        if (typeof resizeStage === 'function') resizeStage();
+        persistFrameChanges();
+      };
+    }
+    const syncSplitChangeFromStep2 = (rerenderStep) => {
+      if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+      if (typeof resizeStage === 'function') resizeStage();
+      window.StageDirectEditor?.renderDirectOverlay?.();
+      if (typeof renderFrameDeterministic === 'function' && typeof state !== 'undefined') {
+        renderFrameDeterministic(state.currentTimeSec || 0);
+      }
+      persistFrameChanges();
+      if (rerenderStep) {
+        renderFrameSetupStep(container, score);
+      } else {
+        updateFreeRatioReadouts();
+        drawFramePreview();
+      }
+    };
+    for (const b of ctrlCol.querySelectorAll('[data-fsplit]')) {
+      b.onclick = () => {
+        if (!canSplit || !vsCfg) return;
+        const wantSplit = b.dataset.fsplit === 'dual_row';
+        vsCfg.enabled = wantSplit;
+        vsCfg.layout = wantSplit ? (vsCfg.layout === 'side_by_side' ? 'side_by_side' : 'dual_row') : 'merged';
+        if (typeof applyVoiceDisplayMode === 'function') {
+          applyVoiceDisplayMode(vsCfg.layout, false);
+        } else if (typeof state !== 'undefined') {
+          state.voiceDisplayMode = vsCfg.layout;
+        }
+        syncSplitChangeFromStep2(true);
+      };
+    }
+    const bindSplitSel = (id, laneKey, prop) => {
+      const el = ctrlCol.querySelector(id);
+      if (!el || !vsCfg) return;
+      el.onchange = () => {
+        vsCfg[laneKey][prop] = el.value;
+        syncSplitChangeFromStep2(false);
+      };
+    };
+    bindSplitSel('#osfFrLaneASrc', 'laneA', 'source');
+    bindSplitSel('#osfFrLaneAMode', 'laneA', 'staffMode');
+    bindSplitSel('#osfFrLaneBSrc', 'laneB', 'source');
+    bindSplitSel('#osfFrLaneBMode', 'laneB', 'staffMode');
 
     const acc = ctrlCol.querySelector('#osfCfMicroTuneAccordion');
     if (acc) {
@@ -65257,7 +67884,7 @@ installProjectWorkspaces();
         if (origBtn) origBtn.click();
         else if (typeof layerBits !== 'undefined' && layerBits[k]) {
           const nextBits = (Math.max(0, notationModes.indexOf(state.staffMode)) ^ layerBits[k]) || layerBits[k];
-          state.staffMode = notationModes[nextBits] || 'tab6';
+          state.staffMode = notationModes[nextBits] || 'tab';
           if (typeof syncNotationLayers === 'function') syncNotationLayers();
         }
         renderNotationPanelInto(container, isCompact);
@@ -65655,7 +68282,7 @@ installProjectWorkspaces();
     const row1IsImage = expState.row1Format === 'alpha_png' || expState.row1Format === 'a4_pdf';
     const frameModeVal = score?.frameSetup?.mode || (typeof state !== 'undefined' ? state.vidAspectMode : 'score_only') || 'score_only';
     const frameLabelMap = {
-      score_only: '仅有谱面（透明长条）',
+      score_only: '仅有谱面（自由原比例 · 无固定框）',
       native_vid: '贴合原视频比例',
       '16:9': '16:9 横屏',
       '9:16': '9:16 竖屏',
@@ -66469,7 +69096,7 @@ installProjectWorkspaces();
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-        <span class="osf-brand-name">流动谱面工作箱 <small>v29.3.1</small></span>
+        <span class="osf-brand-name">流动谱面工作箱 <small>v29.4.0</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -66506,7 +69133,7 @@ installProjectWorkspaces();
         <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="切换标准布局和高级布局">
           <span class="osf-mode-dot is-std"></span><span>标准布局</span>
         </button>
-        <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn" title="查看 v29.3 引导说明">公告</button>
+        <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn is-attention" title="查看公告 · 添加到桌面与版本说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
         <div class="osf-theme-wrap">
           <button type="button" id="osfBtnThemeSwitch" class="osf-theme-btn" aria-haspopup="true" aria-expanded="false" title="切换外观主题（6套明暗配色）"><i class="osf-theme-btn-dot" id="osfThemeBtnDot" aria-hidden="true"></i><span id="osfThemeBtnLabel">简约亮白</span></button>

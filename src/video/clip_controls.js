@@ -162,7 +162,7 @@ function clipExportSize() {
   let width, height;
   if (state.vidAspectMode === 'score_only') {
     width = Math.round(edge * (16 / 9));
-    height = Math.max(240, Math.round(width / Math.max(1.2, aspect)));
+    height = Math.max(240, Math.round(width / Math.max(0.65, aspect)));
   } else {
     width = edge * Math.max(1, aspect);
     height = edge * Math.max(1, 1 / aspect);

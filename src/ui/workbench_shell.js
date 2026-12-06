@@ -1353,7 +1353,7 @@
         if (origBtn) origBtn.click();
         else if (typeof layerBits !== 'undefined' && layerBits[k]) {
           const nextBits = (Math.max(0, notationModes.indexOf(state.staffMode)) ^ layerBits[k]) || layerBits[k];
-          state.staffMode = notationModes[nextBits] || 'tab6';
+          state.staffMode = notationModes[nextBits] || 'tab';
           if (typeof syncNotationLayers === 'function') syncNotationLayers();
         }
         renderNotationPanelInto(container, isCompact);
@@ -1751,7 +1751,7 @@
     const row1IsImage = expState.row1Format === 'alpha_png' || expState.row1Format === 'a4_pdf';
     const frameModeVal = score?.frameSetup?.mode || (typeof state !== 'undefined' ? state.vidAspectMode : 'score_only') || 'score_only';
     const frameLabelMap = {
-      score_only: '仅有谱面（透明长条）',
+      score_only: '仅有谱面（自由原比例 · 无固定框）',
       native_vid: '贴合原视频比例',
       '16:9': '16:9 横屏',
       '9:16': '9:16 竖屏',
@@ -2565,7 +2565,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-        <span class="osf-brand-name">流动谱面工作箱 <small>v29.3.1</small></span>
+        <span class="osf-brand-name">流动谱面工作箱 <small>v29.4.0</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -2602,7 +2602,7 @@
         <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="切换标准布局和高级布局">
           <span class="osf-mode-dot is-std"></span><span>标准布局</span>
         </button>
-        <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn" title="查看 v29.3 引导说明">公告</button>
+        <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn is-attention" title="查看公告 · 添加到桌面与版本说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
         <div class="osf-theme-wrap">
           <button type="button" id="osfBtnThemeSwitch" class="osf-theme-btn" aria-haspopup="true" aria-expanded="false" title="切换外观主题（6套明暗配色）"><i class="osf-theme-btn-dot" id="osfThemeBtnDot" aria-hidden="true"></i><span id="osfThemeBtnLabel">简约亮白</span></button>

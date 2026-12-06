@@ -498,6 +498,18 @@
       return state.vidElement.videoWidth / Math.max(1, state.vidElement.videoHeight);
     }
     if (mode === 'score_only') {
+      const activeSc = typeof getActiveScore === 'function' ? getActiveScore() : null;
+      if (typeof computeScoreOptimalAspect === 'function') {
+        return computeScoreOptimalAspect(activeSc);
+      }
+      const hlp = typeof window !== 'undefined' ? window.ScoreSplitHelper : null;
+      if (typeof hlp?.computeScoreOptimalAspect === 'function') {
+        return hlp.computeScoreOptimalAspect(activeSc);
+      }
+      const fs = activeSc?.frameSetup;
+      if (fs && fs.ratioMode === 'custom' && Number(fs.customAspect) > 0.4) {
+        return Math.max(0.65, Math.min(5.2, Number(fs.customAspect)));
+      }
       const box = state?.vidOvBox || {};
       const wPct = Math.max(25, Math.min(100, Number(box.widthPct) || 96));
       const hPct = Math.max(14, Math.min(85, Number(box.heightPct) || 34));
@@ -518,6 +530,9 @@
     if (!score.frameSetup || typeof score.frameSetup !== 'object') {
       score.frameSetup = { mode: hasVideo ? 'native_vid' : 'score_only' };
     }
+    if (score.frameSetup.ratioMode !== 'custom') {
+      score.frameSetup.ratioMode = 'auto';
+    }
     const activeMode = score.frameSetup.mode || (hasVideo ? 'native_vid' : 'score_only');
     if (typeof state !== 'undefined') {
       state.vidAspectMode = activeMode;
@@ -526,6 +541,47 @@
     const timeSigStr = `${score.beatsPerBar || 4}/${score.beatUnit || 4}`;
     const labOn = WorkflowPrefs.getLabBetaEnabled();
     const isScoreOnly = activeMode === 'score_only';
+    const splitHlp = (typeof window !== 'undefined' && window.ScoreSplitHelper) ? window.ScoreSplitHelper : null;
+    const canSplit = Boolean(!score.matteOnly && !score.onlyDrums && splitHlp);
+    const splitInfo = canSplit ? splitHlp.getScoreSplitSources(score) : null;
+    const vsCfg = canSplit ? splitHlp.ensureVoiceSplitConfig(score) : null;
+    const splitActive = canSplit ? splitHlp.isParallelSplitActive(score) : false;
+    const splitStaffModes = splitHlp?.SPLIT_STAFF_MODES || [
+      { id: 'follow', label: '跟随全局' },
+      { id: 'both', label: '五线+六线' },
+      { id: 'tab', label: '仅六线谱' },
+      { id: 'standard', label: '仅五线谱' },
+      { id: 'jianpu', label: '仅简谱' },
+      { id: 'tab_jianpu', label: '六线+简谱' },
+      { id: 'std_jianpu', label: '五线+简谱' },
+      { id: 'all3', label: '三谱同显' }
+    ];
+    const staffShortLabel = (md) => ({
+      both: '五+六',
+      tab: '仅六线',
+      standard: '仅五线',
+      jianpu: '仅简谱',
+      tab_jianpu: '六+简',
+      std_jianpu: '五+简',
+      all3: '三谱同显'
+    }[md] || '五+六');
+    const getFreeRatioStats = () => {
+      const ratio = parseAspectRatioValue('score_only', hasVideo);
+      const baseH = Number(typeof state !== 'undefined' ? state.exportRes : 1080) || 1080;
+      const estW = Math.round((baseH * (16 / 9)) / 2) * 2;
+      const estH = Math.max(240, Math.round((estW / Math.max(0.65, ratio)) / 2) * 2);
+      return { ratio, estW, estH };
+    };
+    const ratioMode = score.frameSetup.ratioMode || 'auto';
+    const freeStats = getFreeRatioStats();
+    if (!(Number(score.frameSetup.customAspect) > 0.4)) {
+      score.frameSetup.customAspect = +Math.max(0.80, Math.min(4.50, freeStats.ratio)).toFixed(2);
+    }
+    const detectedVoiceHint = splitInfo
+      ? (splitInfo.trackCount >= 2
+          ? `已检出 ${splitInfo.trackCount} 轨`
+          : (splitInfo.voiceCount >= 2 ? `已检出 ${splitInfo.voiceCount} 声部` : '支持高低音拆分'))
+      : '';
 
     const aspectOptions = [
       { id: 'score_only', label: '仅有谱面' },
@@ -556,7 +612,7 @@
       <div class="osf-frame-preview-bar">
         <div class="osf-frame-bar-info">
           <strong>${escHtml(score.title || '当前曲谱')}</strong>
-          <span>${isScoreOnly ? '纯谱面长条输出 · 直接导出透明谱面' : `模拟 ${activeMode === 'native_vid' ? '实拍原片' : activeMode} 画幅 · 可直接拖动谱面位置`}</span>
+          <span id="osfFrBarSub">${isScoreOnly ? `自由原比例 · 无固定外框${splitActive ? ' · 双声部并行' : ''} · 约 ${freeStats.estW}×${freeStats.estH}` : `模拟 ${activeMode === 'native_vid' ? '实拍原片' : activeMode} 画幅${splitActive ? ' · 双声部并行' : ''} · 可直接拖动谱面位置`}</span>
         </div>
         ${hasPages ? `
           <div class="osf-frame-bar-tools">
@@ -569,10 +625,10 @@
         <canvas id="osfFramePreviewCanvas" class="osf-frame-preview-canvas"></canvas>
       </div>
       <div class="osf-frame-link-banner" id="osfFrameLinkageBanner">
-        <strong>三方联动提示：</strong>此处选定的画幅比例与叠放位置将实时同步至 <b>第4步剪辑</b> 与 <b>第6步导出</b>——选「仅有谱面」默认输出透明大长条；选 16:9 / 9:16 / 4:3 等画幅则按当前画中画位置直接导出成品。
+        <strong>三方联动提示：</strong>此处选定的画幅与声部排版将实时同步至 <b>第3步谱面</b>、<b>第4步剪辑</b> 与 <b>第6步导出</b>——选「仅有谱面」无固定画幅框，按曲谱最佳原比例自由输出透明谱面；选 16:9 / 9:16 / 4:3 等画幅则按画中画位置直接合成成品。
       </div>
       <div class="osf-frame-preview-tip">
-        ${isScoreOnly ? '当前为「仅有谱面」模式（纯单行示意图，不混入真实多行谱面）。需要叠加到实拍视频时，点右侧切换 16:9 / 9:16 / 4:3 或导入视频即可。' : '提示：在上方预览画幅内直接拖拽单行谱面框调整叠放位置，滚轮缩放谱面比例，靠近中心线自动吸附。'}
+        ${isScoreOnly ? `当前为「仅有谱面」无框自由模式：全画幅透明棋盘格底，按曲谱自然最佳原比例自适应展示${splitActive ? '（已开启双声部并行双行）' : ''}。需叠加实拍视频时，点右侧切换 16:9 / 9:16 / 4:3 或导入视频即可。` : '提示：在上方预览画幅内直接拖拽谱面框调整叠放位置，滚轮缩放谱面比例，靠近中心线自动吸附。'}
       </div>
     `;
 
@@ -598,10 +654,45 @@
           <label class="osf-slider-row"><span>谱面高度</span><input type="range" data-fbox="heightPct" min="14" max="76" step="1" value="${Math.round(box.heightPct || 26)}"><output>${Math.round(box.heightPct || 26)}%</output></label>
           <label class="osf-slider-row"><span>上下位置</span><input type="range" data-fbox="cy" min="10" max="90" step="1" value="${Math.round((box.cy ?? 0.80) * 100)}"><output>${Math.round((box.cy ?? 0.80) * 100)}%</output></label>
         ` : `
-          <label class="osf-slider-row" style="margin-top:8px;"><span>长条高宽紧凑度</span><input type="range" data-fbox="heightPct" min="18" max="60" step="1" value="${Math.round(box.heightPct || 34)}"><output>${Math.round(box.heightPct || 34)}%</output></label>
+          <div class="osf-subdivider">纯谱面比例（无固定视频外框）</div>
+          <div class="osf-seg-grid-2">
+            <button type="button" data-fratiomode="auto" aria-pressed="${ratioMode === 'auto'}">自动最佳原比例</button>
+            <button type="button" data-fratiomode="custom" aria-pressed="${ratioMode === 'custom'}">手动自由比例</button>
+          </div>
+          <div class="osf-frame-ratio-meta" id="osfFrFreeRatioReadout">
+            <span>当前比例 <b>${freeStats.ratio.toFixed(2)}:1</b></span>
+            <span>预计导出 <b>${freeStats.estW} × ${freeStats.estH}</b></span>
+          </div>
+          ${ratioMode === 'custom' ? `
+            <label class="osf-slider-row"><span>自由宽高比</span><input type="range" id="osfFrCustomAspect" min="0.80" max="4.50" step="0.05" value="${Number(score.frameSetup.customAspect || freeStats.ratio).toFixed(2)}"><output>${Number(score.frameSetup.customAspect || freeStats.ratio).toFixed(2)}:1</output></label>
+          ` : ''}
         `}
         <label class="osf-slider-row"><span>谱面缩放</span><input type="range" data-fbox="scale" min="65" max="180" step="5" value="${Math.round((box.scale ?? 1.0) * 100)}"><output>${Math.round((box.scale ?? 1.0) * 100)}%</output></label>
         <label class="osf-slider-row"><span>谱面不透明度</span><input type="range" data-fbox="scoreOpacity" min="25" max="100" step="2" value="${Math.round((box.scoreOpacity ?? 1.0) * 100)}"><output>${Math.round((box.scoreOpacity ?? 1.0) * 100)}%</output></label>
+        ${canSplit && vsCfg && splitInfo ? `
+          <div class="osf-subdivider osf-frame-split-head">
+            <span>声部 / 音轨排版</span>
+            <small class="${splitInfo.hasNativeMulti ? 'is-accent' : ''}">${escHtml(detectedVoiceHint)}</small>
+          </div>
+          <div class="osf-seg-grid-2">
+            <button type="button" data-fsplit="merged" aria-pressed="${!splitActive}">合并单行</button>
+            <button type="button" data-fsplit="dual_row" aria-pressed="${splitActive}">${vsCfg.layout === 'side_by_side' && splitActive ? '左右并行分声部' : '双行并行分声部'}</button>
+          </div>
+          ${splitActive ? `
+            <div class="osf-frame-split-lanes">
+              <div class="osf-frame-lane-row">
+                <span class="osf-frame-lane-tag is-a">${vsCfg.layout === 'side_by_side' ? '左轨' : '上行'}</span>
+                <select id="osfFrLaneASrc" aria-label="上行轨道或声部">${splitInfo.sources.map((s) => `<option value="${escHtml(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${escHtml(s.label)}</option>`).join('')}</select>
+                <select id="osfFrLaneAMode" aria-label="上行谱型">${splitStaffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+              </div>
+              <div class="osf-frame-lane-row">
+                <span class="osf-frame-lane-tag is-b">${vsCfg.layout === 'side_by_side' ? '右轨' : '下行'}</span>
+                <select id="osfFrLaneBSrc" aria-label="下行轨道或声部">${splitInfo.sources.map((s) => `<option value="${escHtml(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${escHtml(s.label)}</option>`).join('')}</select>
+                <select id="osfFrLaneBMode" aria-label="下行谱型">${splitStaffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+              </div>
+            </div>
+          ` : ''}
+        ` : ''}
       </section>
 
       <details class="osf-cf-card osf-cf-accordion" id="osfCfMicroTuneAccordion" ${microTuneOpen ? 'open' : ''}>
@@ -693,17 +784,202 @@
       }
     };
 
+    const drawSchematicStaveLines = (ctx, x, y, w, h, staffMode, lineCol) => {
+      const padX = Math.max(8, Math.min(20, w * 0.035));
+      const x0 = x + padX;
+      const x1 = x + w - padX;
+      if (x1 <= x0 + 12 || h < 18) return;
+      ctx.save();
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = 1;
+      const drawGroup = (topY, botY, count) => {
+        if (botY <= topY + 2) return;
+        for (let i = 0; i < count; i++) {
+          const yy = Math.round(topY + ((botY - topY) * i) / Math.max(1, count - 1)) + 0.5;
+          ctx.beginPath();
+          ctx.moveTo(x0, yy);
+          ctx.lineTo(x1, yy);
+          ctx.stroke();
+        }
+      };
+      if (staffMode === 'standard') {
+        drawGroup(y + h * 0.28, y + h * 0.72, 5);
+      } else if (staffMode === 'tab') {
+        drawGroup(y + h * 0.24, y + h * 0.76, 6);
+      } else if (staffMode === 'jianpu') {
+        const yy = Math.round(y + h * 0.56) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (staffMode === 'tab_jianpu') {
+        drawGroup(y + h * 0.18, y + h * 0.62, 6);
+        const yy = Math.round(y + h * 0.80) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (staffMode === 'std_jianpu') {
+        drawGroup(y + h * 0.18, y + h * 0.60, 5);
+        const yy = Math.round(y + h * 0.80) + 0.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x0, yy);
+        ctx.lineTo(x1, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        drawGroup(y + h * 0.16, y + h * 0.42, 5);
+        drawGroup(y + h * 0.55, y + h * 0.85, 6);
+      }
+      ctx.restore();
+    };
+
+    const drawFreeLaneStrip = (ctx, x, y, w, h, opts) => {
+      const { accent, alpha, staffMode, title, sub, badge, muted, isDarkUi } = opts;
+      ctx.save();
+      const effAlpha = Math.max(0.24, Math.min(0.92, alpha * (muted ? 0.50 : 0.84)));
+      drawRoundedBoxPath(ctx, x, y, w, h, 10);
+      ctx.fillStyle = isDarkUi
+        ? `rgba(24, 29, 40, ${effAlpha})`
+        : `rgba(255, 255, 255, ${effAlpha})`;
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x + 2, y + 2, Math.max(1, w - 4), Math.max(1, h - 4));
+      ctx.clip();
+      drawSchematicStaveLines(
+        ctx, x, y, w, h, staffMode,
+        isDarkUi ? 'rgba(203, 213, 225, 0.16)' : 'rgba(20, 23, 31, 0.11)'
+      );
+      if (badge && w >= 120 && h >= 34) {
+        ctx.font = '700 10px "Inter", "OpenScoreFlow CJK", sans-serif';
+        const bw = Math.min(w - 20, ctx.measureText(badge).width + 14);
+        drawRoundedBoxPath(ctx, x + 10, y + 7, bw, 18, 9);
+        ctx.fillStyle = accent;
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, x + 17, y + 16);
+      }
+      const titleSize = Math.max(12, Math.min(18, Math.round(Math.min(w * 0.065, h * 0.30))));
+      const subSize = Math.max(10, Math.min(12, Math.round(titleSize * 0.70)));
+      const showSub = Boolean(sub && h >= 44 && w >= 130);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isDarkUi ? '#F1F5F9' : '#14171F';
+      ctx.font = `700 ${titleSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+      ctx.fillText(title, x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.68) : (y + h * 0.5));
+      if (showSub) {
+        ctx.fillStyle = isDarkUi ? '#CBD5E1' : accent;
+        ctx.font = `600 ${subSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+        ctx.fillText(sub, x + w * 0.5, y + h * 0.5 + titleSize * 0.62);
+      }
+      ctx.restore();
+      ctx.restore();
+    };
+
     const drawProportionExampleCard = (ctx, x, y, w, h, isFullStrip, alpha = 1) => {
       ctx.save();
       const rootCs = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
       const isDarkUi = typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark';
       const accentCol = rootCs?.getPropertyValue('--osf-accent')?.trim() || '#0071E3';
-      const rad = isFullStrip ? 6 : 10;
+      const curSplit = Boolean(canSplit && splitHlp.isParallelSplitActive(score));
+      const curVs = curSplit ? splitHlp.ensureVoiceSplitConfig(score) : null;
+      const scPct = Math.round((box.scale ?? 1) * 100);
+
+      if (isFullStrip) {
+        const stats = getFreeRatioStats();
+        if (curSplit && curVs) {
+          const ctxA = splitHlp.resolveSplitLaneContext(score, curVs.laneA, 0);
+          const ctxB = splitHlp.resolveSplitLaneContext(score, curVs.laneB, 1);
+          const modeA = staffShortLabel(ctxA.effStaffMode);
+          const modeB = staffShortLabel(ctxB.effStaffMode);
+          const colA = accentCol;
+          const colB = '#0D9488';
+          if (curVs.layout === 'side_by_side') {
+            const gap = Math.max(8, Math.min(24, w * 0.028 * (curVs.gapScale || 1)));
+            const splitFrac = Math.max(0.35, Math.min(0.65, (curVs.splitPct || 50) / 100));
+            const wA = Math.max(40, (w - gap) * splitFrac);
+            const wB = Math.max(40, w - gap - wA);
+            drawFreeLaneStrip(ctx, x, y, wA, h, {
+              accent: colA, alpha, staffMode: ctxA.effStaffMode, isDarkUi,
+              badge: `左 · ${modeA}`,
+              title: ctxA.fullLabel,
+              sub: `${ctxA.isDrumLane ? '鼓谱' : modeA}${curVs.laneA.muted ? ' · 已静音' : ''}`,
+              muted: curVs.laneA.muted
+            });
+            drawFreeLaneStrip(ctx, x + wA + gap, y, wB, h, {
+              accent: colB, alpha, staffMode: ctxB.effStaffMode, isDarkUi,
+              badge: `右 · ${modeB}`,
+              title: ctxB.fullLabel,
+              sub: `${ctxB.isDrumLane ? '鼓谱' : modeB}${curVs.laneB.muted ? ' · 已静音' : ''}`,
+              muted: curVs.laneB.muted
+            });
+          } else {
+            const brkW = 12;
+            const sx = x + brkW;
+            const sw = Math.max(60, w - brkW);
+            const gap = Math.max(8, Math.min(28, h * 0.08 * (curVs.gapScale || 1)));
+            const bal = Math.max(0.35, Math.min(0.65, (curVs.balancePct || 50) / 100));
+            const hA = Math.max(32, (h - gap) * bal);
+            const hB = Math.max(32, h - gap - hA);
+            ctx.save();
+            ctx.strokeStyle = isDarkUi ? 'rgba(226, 232, 240, 0.72)' : 'rgba(20, 23, 31, 0.62)';
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x + 9, y + 6);
+            ctx.lineTo(x + 2, y + 10);
+            ctx.lineTo(x + 2, y + h - 10);
+            ctx.lineTo(x + 9, y + h - 6);
+            ctx.stroke();
+            ctx.restore();
+            drawFreeLaneStrip(ctx, sx, y, sw, hA, {
+              accent: colA, alpha, staffMode: ctxA.effStaffMode, isDarkUi,
+              badge: `上行 · ${ctxA.shortLabel}`,
+              title: `${ctxA.fullLabel} (${ctxA.isDrumLane ? '鼓谱' : modeA})`,
+              sub: curVs.laneA.muted ? '已静音 · 仅作画面参考' : `权重 ${Math.round(bal * 100)}% · 缩放 ${Math.round((curVs.laneA.scale || 1) * 100)}%`,
+              muted: curVs.laneA.muted
+            });
+            drawFreeLaneStrip(ctx, sx, y + hA + gap, sw, hB, {
+              accent: colB, alpha, staffMode: ctxB.effStaffMode, isDarkUi,
+              badge: `下行 · ${ctxB.shortLabel}`,
+              title: `${ctxB.fullLabel} (${ctxB.isDrumLane ? '鼓谱' : modeB})`,
+              sub: curVs.laneB.muted ? '已静音 · 仅作画面参考' : `权重 ${Math.round((1 - bal) * 100)}% · 缩放 ${Math.round((curVs.laneB.scale || 1) * 100)}%`,
+              muted: curVs.laneB.muted
+            });
+          }
+        } else {
+          const curStaff = score.onlyDrums ? 'standard' : (typeof state !== 'undefined' ? (state.staffMode || 'both') : 'both');
+          const modeLbl = score.matteOnly ? '原图抠图' : (score.onlyDrums ? '架子鼓谱' : staffShortLabel(curStaff));
+          drawFreeLaneStrip(ctx, x, y, w, h, {
+            accent: accentCol, alpha, staffMode: curStaff, isDarkUi,
+            badge: score.frameSetup.ratioMode === 'custom' ? '手动自由比例' : '自动最佳原比例',
+            title: '谱面示例',
+            sub: `${modeLbl} · ${stats.ratio.toFixed(2)}:1 · 约 ${stats.estW}×${stats.estH} · 缩放 ${scPct}%`,
+            muted: false
+          });
+        }
+        ctx.restore();
+        return;
+      }
+
+      const rad = 10;
       const fillAlpha = Math.max(0.28, Math.min(0.92, alpha * 0.86));
       drawRoundedBoxPath(ctx, x, y, w, h, rad);
-      ctx.fillStyle = isFullStrip
-        ? `rgba(255, 255, 255, ${Math.min(0.84, fillAlpha)})`
-        : `rgba(255, 255, 255, ${fillAlpha})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`;
       ctx.fill();
       ctx.strokeStyle = accentCol;
       ctx.lineWidth = 1.8;
@@ -714,20 +990,52 @@
       ctx.beginPath();
       ctx.rect(x + 2, y + 2, Math.max(1, w - 4), Math.max(1, h - 4));
       ctx.clip();
-      const midY = Math.round(y + h * 0.5) + 0.5;
-      ctx.strokeStyle = isDarkUi ? 'rgba(51, 65, 85, 0.28)' : 'rgba(0, 113, 227, 0.24)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(x + 12, midY);
-      ctx.lineTo(x + w - 12, midY);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (curSplit && curVs && curVs.layout === 'side_by_side') {
+        const divX = Math.round(x + w * Math.max(0.35, Math.min(0.65, (curVs.splitPct || 50) / 100))) + 0.5;
+        drawSchematicStaveLines(ctx, x, y, divX - x, h, 'tab', 'rgba(0, 113, 227, 0.14)');
+        drawSchematicStaveLines(ctx, divX, y, x + w - divX, h, 'tab', 'rgba(13, 148, 136, 0.14)');
+        ctx.strokeStyle = 'rgba(0, 113, 227, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(divX, y + 6);
+        ctx.lineTo(divX, y + h - 6);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (curSplit && curVs) {
+        const bal = Math.max(0.35, Math.min(0.65, (curVs.balancePct || 50) / 100));
+        const divY = Math.round(y + h * bal) + 0.5;
+        drawSchematicStaveLines(ctx, x + 8, y + 2, w - 12, divY - y - 3, 'tab', 'rgba(0, 113, 227, 0.15)');
+        drawSchematicStaveLines(ctx, x + 8, divY + 2, w - 12, y + h - divY - 4, 'tab', 'rgba(13, 148, 136, 0.15)');
+        ctx.strokeStyle = 'rgba(0, 113, 227, 0.42)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x + 12, divY);
+        ctx.lineTo(x + w - 12, divY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(20, 23, 31, 0.48)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 6);
+        ctx.lineTo(x + 8, y + h - 6);
+        ctx.stroke();
+      } else {
+        const midY = Math.round(y + h * 0.5) + 0.5;
+        ctx.strokeStyle = isDarkUi ? 'rgba(51, 65, 85, 0.28)' : 'rgba(0, 113, 227, 0.24)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x + 12, midY);
+        ctx.lineTo(x + w - 12, midY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Crisp center typography: "谱面示例" + live proportion readout
       const wPct = Math.round(box.widthPct || 94);
       const hPct = Math.round(box.heightPct || 26);
-      const scPct = Math.round((box.scale ?? 1) * 100);
       const titleSize = Math.max(13, Math.min(20, Math.round(Math.min(w * 0.08, h * 0.34))));
       const subSize = Math.max(10, Math.min(12.5, Math.round(titleSize * 0.68)));
       const showSub = h >= 44 && w >= 120;
@@ -735,33 +1043,29 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#14171F';
       ctx.font = `700 ${titleSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
-      ctx.fillText('谱面示例', x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.72) : (y + h * 0.5));
+      ctx.fillText(curSplit ? '双声部并行谱面' : '谱面示例', x + w * 0.5, showSub ? (y + h * 0.5 - subSize * 0.72) : (y + h * 0.5));
       if (showSub) {
         ctx.fillStyle = isDarkUi ? '#334155' : accentCol;
         ctx.font = `600 ${subSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
-        const subTxt = isFullStrip
-          ? `仅透明谱面条 · 宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}%`
-          : `宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}% · 拖边微调`;
+        const subTxt = `宽 ${wPct}% × 高 ${hPct}% · 缩放 ${scPct}% · 拖边微调`;
         ctx.fillText(subTxt, x + w * 0.5, y + h * 0.5 + titleSize * 0.64);
       }
       ctx.restore();
 
       // Sleek Apple-style resize handles on corners & edges (framed composite mode)
-      if (!isFullStrip) {
-        const pts = [
-          [x, y], [x + w * 0.5, y], [x + w, y],
-          [x, y + h * 0.5], [x + w, y + h * 0.5],
-          [x, y + h], [x + w * 0.5, y + h], [x + w, y + h]
-        ];
-        for (const [hx, hy] of pts) {
-          ctx.beginPath();
-          ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fill();
-          ctx.strokeStyle = accentCol;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-        }
+      const pts = [
+        [x, y], [x + w * 0.5, y], [x + w, y],
+        [x, y + h * 0.5], [x + w, y + h * 0.5],
+        [x, y + h], [x + w * 0.5, y + h], [x + w, y + h]
+      ];
+      for (const [hx, hy] of pts) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       }
       ctx.restore();
     };
@@ -842,21 +1146,53 @@
       ctx.fillStyle = rootCs?.getPropertyValue('--osf-bg')?.trim() || '#E9ECF1';
       ctx.fillRect(0, 0, cw, ch);
 
+      if (isScoreOnly) {
+        // Full-bleed borderless transparent checkerboard — no fixed video frame rectangle
+        drawChecker(ctx, 0, 0, cw, ch, 14);
+        const isDarkUi = typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark';
+        const stats = getFreeRatioStats();
+        const padX = Math.max(18, Math.round(cw * 0.055));
+        const padTop = 38;
+        const padBot = Math.max(20, Math.round(ch * 0.08));
+        const availW = Math.max(120, cw - padX * 2);
+        const availH = Math.max(90, ch - padTop - padBot);
+        let sw = availW;
+        let sh = sw / stats.ratio;
+        if (sh > availH) {
+          sh = availH;
+          sw = sh * stats.ratio;
+        }
+        const sx = (cw - sw) / 2;
+        const sy = padTop + (availH - sh) / 2;
+        lastOvRect = { x: sx, y: sy, w: sw, h: sh };
+        drawProportionExampleCard(ctx, sx, sy, sw, sh, true, box.scoreOpacity ?? 1);
+
+        const label = `无固定框 · 透明底 · ${score.frameSetup.ratioMode === 'custom' ? '手动' : '最佳原比例'} ${stats.ratio.toFixed(2)}:1`;
+        ctx.save();
+        ctx.font = '600 11px "Inter", "OpenScoreFlow CJK", sans-serif';
+        const pw = Math.min(cw - 24, ctx.measureText(label).width + 18);
+        drawRoundedBoxPath(ctx, 12, 10, pw, 22, 11);
+        ctx.fillStyle = isDarkUi ? 'rgba(15, 23, 42, 0.78)' : 'rgba(255, 255, 255, 0.88)';
+        ctx.fill();
+        ctx.strokeStyle = isDarkUi ? 'rgba(148, 163, 184, 0.28)' : 'rgba(20, 23, 31, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = isDarkUi ? '#E2E8F0' : '#334155';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 21, 21);
+        ctx.restore();
+        return;
+      }
+
       const fr = computeFrameRect(cw, ch);
       ctx.save();
       ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
       ctx.shadowBlur = 22;
       ctx.shadowOffsetY = 8;
-      ctx.fillStyle = isScoreOnly ? '#FFFFFF' : '#111827';
+      ctx.fillStyle = '#111827';
       ctx.fillRect(fr.x, fr.y, fr.w, fr.h);
       ctx.restore();
-
-      if (isScoreOnly) {
-        drawChecker(ctx, fr.x, fr.y, fr.w, fr.h, 14);
-        lastOvRect = { x: fr.x, y: fr.y, w: fr.w, h: fr.h };
-        drawProportionExampleCard(ctx, fr.x, fr.y, fr.w, fr.h, true, box.scoreOpacity ?? 1);
-        return;
-      }
 
       // Video / framed composite preview
       ctx.save();
@@ -1089,6 +1425,88 @@
         persistFrameChanges();
       };
     }
+
+    const updateFreeRatioReadouts = () => {
+      const st = getFreeRatioStats();
+      const ro = ctrlCol.querySelector('#osfFrFreeRatioReadout');
+      if (ro) {
+        ro.innerHTML = `<span>当前比例 <b>${st.ratio.toFixed(2)}:1</b></span><span>预计导出 <b>${st.estW} × ${st.estH}</b></span>`;
+      }
+      const sub = previewCol.querySelector('#osfFrBarSub');
+      if (sub && isScoreOnly) {
+        const sp = Boolean(canSplit && splitHlp.isParallelSplitActive(score));
+        sub.textContent = `自由原比例 · 无固定外框${sp ? ' · 双声部并行' : ''} · 约 ${st.estW}×${st.estH}`;
+      }
+    };
+    for (const b of ctrlCol.querySelectorAll('[data-fratiomode]')) {
+      b.onclick = () => {
+        const m = b.dataset.fratiomode === 'custom' ? 'custom' : 'auto';
+        score.frameSetup.ratioMode = m;
+        if (m === 'custom' && !(Number(score.frameSetup.customAspect) > 0.4)) {
+          score.frameSetup.customAspect = +Math.max(0.80, Math.min(4.50, getFreeRatioStats().ratio)).toFixed(2);
+        }
+        if (typeof resizeStage === 'function') resizeStage();
+        persistFrameChanges();
+        renderFrameSetupStep(container, score);
+      };
+    }
+    const customAspInp = ctrlCol.querySelector('#osfFrCustomAspect');
+    if (customAspInp) {
+      const out = customAspInp.parentElement?.querySelector('output');
+      customAspInp.oninput = () => {
+        const val = +Math.max(0.80, Math.min(4.50, Number(customAspInp.value) || 2.2)).toFixed(2);
+        score.frameSetup.ratioMode = 'custom';
+        score.frameSetup.customAspect = val;
+        if (out) out.textContent = `${val.toFixed(2)}:1`;
+        updateFreeRatioReadouts();
+        drawFramePreview();
+      };
+      customAspInp.onchange = () => {
+        if (typeof resizeStage === 'function') resizeStage();
+        persistFrameChanges();
+      };
+    }
+    const syncSplitChangeFromStep2 = (rerenderStep) => {
+      if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+      if (typeof resizeStage === 'function') resizeStage();
+      window.StageDirectEditor?.renderDirectOverlay?.();
+      if (typeof renderFrameDeterministic === 'function' && typeof state !== 'undefined') {
+        renderFrameDeterministic(state.currentTimeSec || 0);
+      }
+      persistFrameChanges();
+      if (rerenderStep) {
+        renderFrameSetupStep(container, score);
+      } else {
+        updateFreeRatioReadouts();
+        drawFramePreview();
+      }
+    };
+    for (const b of ctrlCol.querySelectorAll('[data-fsplit]')) {
+      b.onclick = () => {
+        if (!canSplit || !vsCfg) return;
+        const wantSplit = b.dataset.fsplit === 'dual_row';
+        vsCfg.enabled = wantSplit;
+        vsCfg.layout = wantSplit ? (vsCfg.layout === 'side_by_side' ? 'side_by_side' : 'dual_row') : 'merged';
+        if (typeof applyVoiceDisplayMode === 'function') {
+          applyVoiceDisplayMode(vsCfg.layout, false);
+        } else if (typeof state !== 'undefined') {
+          state.voiceDisplayMode = vsCfg.layout;
+        }
+        syncSplitChangeFromStep2(true);
+      };
+    }
+    const bindSplitSel = (id, laneKey, prop) => {
+      const el = ctrlCol.querySelector(id);
+      if (!el || !vsCfg) return;
+      el.onchange = () => {
+        vsCfg[laneKey][prop] = el.value;
+        syncSplitChangeFromStep2(false);
+      };
+    };
+    bindSplitSel('#osfFrLaneASrc', 'laneA', 'source');
+    bindSplitSel('#osfFrLaneAMode', 'laneA', 'staffMode');
+    bindSplitSel('#osfFrLaneBSrc', 'laneB', 'source');
+    bindSplitSel('#osfFrLaneBMode', 'laneB', 'staffMode');
 
     const acc = ctrlCol.querySelector('#osfCfMicroTuneAccordion');
     if (acc) {

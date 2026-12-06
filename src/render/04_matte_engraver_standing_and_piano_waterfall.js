@@ -2943,6 +2943,421 @@
       };
      }
     }
+    const SPLIT_STAFF_MODES = [
+      { id: 'follow', label: '跟随全局' },
+      { id: 'both', label: '五线+六线' },
+      { id: 'tab', label: '仅六线谱' },
+      { id: 'standard', label: '仅五线谱' },
+      { id: 'jianpu', label: '仅简谱' },
+      { id: 'tab_jianpu', label: '六线+简谱' },
+      { id: 'std_jianpu', label: '五线+简谱' },
+      { id: 'all3', label: '三谱同显' }
+    ];
+    function getSplitStreamTag(score, measure, stream, idx) {
+      const sample = stream?.find(e => e.notes?.length)?.notes?.[0];
+      if (sample && Number.isFinite(sample.voiceIdx)) return sample.voiceIdx;
+      if (measure && Array.isArray(measure.voiceTags) && Number.isFinite(measure.voiceTags[idx])) return measure.voiceTags[idx];
+      if (sample && sample.trackId != null && Array.isArray(score?.tracks)) {
+        const ti = score.tracks.findIndex(t => String(t.id) === String(sample.trackId));
+        if (ti >= 0) return ti * 4;
+      }
+      return idx;
+    }
+    function getScoreSplitSources(score) {
+      const sources = [];
+      if (!score || !Array.isArray(score.measures)) {
+        return { sources: [{ id: 'all', label: '全部音符', short: 'ALL', trackIdx: -1, voiceSlot: -1, drums: false }], hasNativeMulti: false, trackCount: 0, voiceCount: 1, defaultA: 'all', defaultB: 'all' };
+      }
+      const tracks = Array.isArray(score.tracks) ? score.tracks : [];
+      const voicesByTrack = new Map();
+      const noteVoiceSlots = new Set();
+      for (const m of score.measures) {
+        if (Array.isArray(m.voiceStreams) && m.voiceStreams.length) {
+          m.voiceStreams.forEach((stream, i) => {
+            if (!Array.isArray(stream) || !stream.some(e => e.notes?.length)) return;
+            const tag = getSplitStreamTag(score, m, stream, i);
+            const ti = tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0;
+            const vs = ((tag % 4) + 4) % 4;
+            if (!voicesByTrack.has(ti)) voicesByTrack.set(ti, new Set());
+            voicesByTrack.get(ti).add(vs);
+            noteVoiceSlots.add(vs);
+          });
+        } else if (Array.isArray(m.events)) {
+          for (const ev of m.events) {
+            for (const n of (ev.notes || [])) {
+              if (n.isRest) continue;
+              const tag = Number.isFinite(n.voiceIdx) ? n.voiceIdx : 0;
+              const ti = (n.trackId != null && tracks.length)
+                ? Math.max(0, tracks.findIndex(t => String(t.id) === String(n.trackId)))
+                : (tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0);
+              const vs = ((tag % 4) + 4) % 4;
+              if (!voicesByTrack.has(ti)) voicesByTrack.set(ti, new Set());
+              voicesByTrack.get(ti).add(vs);
+              noteVoiceSlots.add(vs);
+            }
+          }
+        }
+      }
+      const trackCount = tracks.length;
+      if (trackCount >= 2) {
+        tracks.forEach((t, ti) => {
+          const rawName = (t.name || `轨道 ${ti + 1}`).trim();
+          const shortName = rawName.length > 5 ? `T${ti + 1}` : rawName;
+          sources.push({
+            id: `t:${ti}`,
+            label: `轨 ${ti + 1} · ${rawName}${t.drums ? ' (鼓)' : ''}`,
+            short: t.drums ? 'DR' : shortName,
+            trackIdx: ti,
+            trackId: t.id,
+            voiceSlot: -1,
+            drums: Boolean(t.drums)
+          });
+        });
+        tracks.forEach((t, ti) => {
+          const vSet = voicesByTrack.get(ti);
+          if (!vSet || vSet.size < 2) return;
+          const rawName = (t.name || `轨${ti + 1}`).trim().slice(0, 8);
+          for (const vs of Array.from(vSet).sort((a, b) => a - b)) {
+            sources.push({
+              id: `tv:${ti}:${vs}`,
+              label: `轨 ${ti + 1} (${rawName}) · 声部 ${vs + 1} (V${vs + 1})`,
+              short: `T${ti + 1}V${vs + 1}`,
+              trackIdx: ti,
+              trackId: t.id,
+              voiceSlot: vs,
+              drums: Boolean(t.drums)
+            });
+          }
+        });
+      } else {
+        const vSlots = Array.from(voicesByTrack.get(0) || noteVoiceSlots).sort((a, b) => a - b);
+        if (vSlots.length >= 2) {
+          for (const vs of vSlots) {
+            sources.push({
+              id: `v:${vs}`,
+              label: `声部 ${vs + 1} (Voice ${vs + 1})`,
+              short: `V${vs + 1}`,
+              trackIdx: 0,
+              voiceSlot: vs,
+              drums: Boolean(tracks[0]?.drums)
+            });
+          }
+        }
+      }
+      let maxVoiceInAnyTrack = 1;
+      for (const s of voicesByTrack.values()) {
+        if (s.size > maxVoiceInAnyTrack) maxVoiceInAnyTrack = s.size;
+      }
+      const hasNativeMulti = trackCount >= 2 || maxVoiceInAnyTrack >= 2;
+      sources.push({ id: 'pitch_hi', label: '自动高音声部（旋律）', short: 'HI', trackIdx: -1, voiceSlot: -1, drums: false });
+      sources.push({ id: 'pitch_lo', label: '自动低音声部（伴奏）', short: 'LO', trackIdx: -1, voiceSlot: -1, drums: false });
+      sources.push({ id: 'all', label: '全部合并', short: 'ALL', trackIdx: -1, voiceSlot: -1, drums: false });
+      let defaultA = 'pitch_hi';
+      let defaultB = 'pitch_lo';
+      const activeTi = (score.activeTrackId != null && trackCount >= 2)
+        ? tracks.findIndex(t => String(t.id) === String(score.activeTrackId))
+        : -1;
+      if (activeTi >= 0 && (voicesByTrack.get(activeTi)?.size || 0) >= 2) {
+        const vs = Array.from(voicesByTrack.get(activeTi)).sort((a, b) => a - b);
+        defaultA = `tv:${activeTi}:${vs[0]}`;
+        defaultB = `tv:${activeTi}:${vs[1]}`;
+      } else if (trackCount < 2 && maxVoiceInAnyTrack >= 2) {
+        const vs = Array.from(voicesByTrack.get(0) || noteVoiceSlots).sort((a, b) => a - b);
+        defaultA = `v:${vs[0]}`;
+        defaultB = `v:${vs[1]}`;
+      } else if (trackCount >= 2) {
+        const pitched = tracks.map((t, i) => ({ t, i })).filter(x => !x.t.drums);
+        if (pitched.length >= 2) {
+          defaultA = `t:${pitched[0].i}`;
+          defaultB = `t:${pitched[1].i}`;
+        } else {
+          defaultA = 't:0';
+          defaultB = 't:1';
+        }
+      }
+      return { sources, hasNativeMulti, trackCount, voiceCount: maxVoiceInAnyTrack, defaultA, defaultB };
+    }
+    function ensureVoiceSplitConfig(score) {
+      const info = getScoreSplitSources(score);
+      const validIds = new Set(info.sources.map(s => s.id));
+      if (!score) {
+        return {
+          enabled: false, layout: 'dual_row', gapScale: 1.0, splitPct: 50, balancePct: 50,
+          laneA: { source: 'all', staffMode: 'follow', scale: 1.0, muted: false },
+          laneB: { source: 'all', staffMode: 'follow', scale: 1.0, muted: false }
+        };
+      }
+      if (!score.voiceSplit || typeof score.voiceSplit !== 'object') {
+        score.voiceSplit = {
+          enabled: state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side',
+          layout: state.voiceDisplayMode === 'side_by_side' ? 'side_by_side' : 'dual_row',
+          gapScale: Math.max(0.55, Math.min(1.8, Number(state.multiVoiceGapScale) || 1.0)),
+          splitPct: Math.max(35, Math.min(65, Number(state.multiVoiceSplitPct) || 50)),
+          balancePct: 50,
+          laneA: { source: info.defaultA, staffMode: 'follow', scale: 1.0, muted: false },
+          laneB: { source: info.defaultB, staffMode: 'follow', scale: 1.0, muted: false }
+        };
+      }
+      const vs = score.voiceSplit;
+      if (vs.layout !== 'side_by_side') vs.layout = 'dual_row';
+      vs.gapScale = Math.max(0.55, Math.min(1.8, Number(vs.gapScale) || 1.0));
+      vs.splitPct = Math.max(35, Math.min(65, Number(vs.splitPct) || 50));
+      vs.balancePct = Math.max(35, Math.min(65, Number(vs.balancePct) || 50));
+      const normLane = (lane, fallback) => {
+        const out = (lane && typeof lane === 'object') ? lane : {};
+        if (!validIds.has(out.source)) out.source = fallback;
+        if (!SPLIT_STAFF_MODES.some(m => m.id === out.staffMode)) out.staffMode = 'follow';
+        out.scale = Math.max(0.7, Math.min(1.3, Number(out.scale) || 1.0));
+        out.muted = Boolean(out.muted);
+        return out;
+      };
+      vs.laneA = normLane(vs.laneA, info.defaultA);
+      vs.laneB = normLane(vs.laneB, info.defaultB);
+      return vs;
+    }
+    function isParallelSplitActive(score) {
+      if (!score || score.matteOnly) return false;
+      if (score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') return false;
+      if (score.voiceSplit?.enabled) return true;
+      return state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side';
+    }
+    function estimateNotePitchMidi(score, n) {
+      if (Number.isFinite(n?.midi)) return n.midi;
+      const tuning = getTuningMidiArray(score);
+      const strIdx = Math.max(0, Math.min(tuning.length - 1, (Number(n?.str) || 1) - 1));
+      return (tuning[strIdx] || 52) + (Number(score?.capo) || 0) + (Number(n?.fret) || 0);
+    }
+    function noteMatchesSplitSource(score, n, sourceId, midPitch = 56) {
+      if (!sourceId || sourceId === 'all') return true;
+      const tracks = Array.isArray(score?.tracks) ? score.tracks : [];
+      const tag = Number.isFinite(n?.voiceIdx) ? n.voiceIdx : 0;
+      const nTi = (n?.trackId != null && tracks.length)
+        ? tracks.findIndex(t => String(t.id) === String(n.trackId))
+        : Math.floor(tag / 4);
+      const nVs = ((tag % 4) + 4) % 4;
+      if (sourceId.startsWith('t:')) {
+        const ti = Number(sourceId.slice(2));
+        return nTi === ti;
+      }
+      if (sourceId.startsWith('tv:')) {
+        const [, tStr, vStr] = sourceId.split(':');
+        return nTi === Number(tStr) && nVs === Number(vStr);
+      }
+      if (sourceId.startsWith('v:')) {
+        const vs = Number(sourceId.slice(2));
+        return nVs === vs;
+      }
+      if (sourceId === 'pitch_hi') return estimateNotePitchMidi(score, n) >= midPitch;
+      if (sourceId === 'pitch_lo') return estimateNotePitchMidi(score, n) < midPitch;
+      return true;
+    }
+    function computeSplitMidPitch(score) {
+      if (!score?.measures?.length) return 56;
+      const pitches = [];
+      for (const m of score.measures) {
+        const evs = m.mergedEvents || m.events || [];
+        for (const ev of evs) {
+          for (const n of (ev.notes || [])) {
+            if (!n.isRest && !n.drumRole) pitches.push(estimateNotePitchMidi(score, n));
+          }
+        }
+      }
+      if (!pitches.length) return 56;
+      pitches.sort((a, b) => a - b);
+      return pitches[Math.floor(pitches.length * 0.48)];
+    }
+    function resolveSplitLaneEvents(score, measure, sourceId) {
+      const bpb = measure.effectiveBeats || score.beatsPerBar || 4;
+      const restBar = [{ beat: 0, dur: bpb, isRestEvent: true, notes: [] }];
+      if (!sourceId || sourceId === 'all') {
+        const evs = measure.mergedEvents || measure.events || [];
+        return evs.length ? evs : restBar;
+      }
+      const tracks = Array.isArray(score.tracks) ? score.tracks : [];
+      if (Array.isArray(measure.voiceStreams) && measure.voiceStreams.length && (sourceId.startsWith('t:') || sourceId.startsWith('tv:') || sourceId.startsWith('v:'))) {
+        const matched = measure.voiceStreams.filter((stream, i) => {
+          const tag = getSplitStreamTag(score, measure, stream, i);
+          const ti = tracks.length ? Math.max(0, Math.min(tracks.length - 1, Math.floor(tag / 4))) : 0;
+          const vs = ((tag % 4) + 4) % 4;
+          if (sourceId.startsWith('t:')) return ti === Number(sourceId.slice(2));
+          if (sourceId.startsWith('tv:')) {
+            const [, tStr, vStr] = sourceId.split(':');
+            return ti === Number(tStr) && vs === Number(vStr);
+          }
+          if (sourceId.startsWith('v:')) return vs === Number(sourceId.slice(2));
+          return false;
+        });
+        if (matched.length === 1) return matched[0].length ? matched[0] : restBar;
+        if (matched.length > 1) return typeof fusePolyphonicVoiceStreams === 'function' ? fusePolyphonicVoiceStreams(matched, bpb) : matched[0];
+        return restBar;
+      }
+      const baseEvs = measure.mergedEvents || measure.events || [];
+      const mid = (sourceId === 'pitch_hi' || sourceId === 'pitch_lo') ? (score._cachedSplitMidPitch ?? (score._cachedSplitMidPitch = computeSplitMidPitch(score))) : 56;
+      const filtered = [];
+      for (const ev of baseEvs) {
+        if (ev.isRestEvent || !ev.notes?.length) {
+          filtered.push({ ...ev, sourceEvent: ev, isRestEvent: true, notes: [] });
+          continue;
+        }
+        const keep = ev.notes.filter(n => !n.isRest && noteMatchesSplitSource(score, n, sourceId, mid));
+        if (keep.length) filtered.push({ ...ev, sourceEvent: ev, isRestEvent: false, notes: keep });
+        else filtered.push({ beat: ev.beat, dur: ev.dur, isRestEvent: true, notes: [] });
+      }
+      return filtered.some(e => e.notes?.length) ? filtered : restBar;
+    }
+    function resolveSplitLaneContext(score, laneCfg, laneIdx) {
+      const info = getScoreSplitSources(score);
+      const src = info.sources.find(s => s.id === laneCfg?.source) || info.sources[laneIdx] || info.sources[0];
+      const tracks = Array.isArray(score?.tracks) ? score.tracks : [];
+      const trk = (src && src.trackIdx >= 0 && tracks[src.trackIdx]) ? tracks[src.trackIdx] : null;
+      const isDrumLane = Boolean(src?.drums || trk?.drums);
+      const effStaffMode = isDrumLane
+        ? 'standard'
+        : ((laneCfg?.staffMode && laneCfg.staffMode !== 'follow') ? laneCfg.staffMode : (state.staffMode || 'both'));
+      const laneScore = (trk && Array.isArray(trk.tuning) && trk.tuning.length >= 4)
+        ? { ...score, customTuningMidi: trk.tuning, capo: trk.capo ?? score.capo ?? 0 }
+        : score;
+      return {
+        src,
+        trk,
+        isDrumLane,
+        effStaffMode,
+        laneScore,
+        shortLabel: src?.short || (laneIdx === 0 ? 'V1' : 'V2'),
+        fullLabel: src?.label || (laneIdx === 0 ? '声部 1' : '声部 2')
+      };
+    }
+    function computeStaffModeHeight(mode, s5H, midG, tbH, uScale, hasCoupledVocalTrack, isGrandPianoJianpu) {
+      const coupledJpExtra = 46 * uScale;
+      if (mode === 'both') return s5H + midG + tbH;
+      if (mode === 'all3') return s5H + midG + tbH + coupledJpExtra;
+      if (mode === 'tab_jianpu') return tbH + coupledJpExtra;
+      if (mode === 'std_jianpu') return s5H + coupledJpExtra;
+      if (mode === 'tab') return tbH + (hasCoupledVocalTrack ? 44 * uScale : 14 * uScale);
+      if (mode === 'jianpu') return s5H * (isGrandPianoJianpu ? 2.45 : 1.55);
+      return s5H + 10 * uScale;
+    }
+    function ensureStageCrop(score) {
+      if (!score) return { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+      if (!score.stageElements || typeof score.stageElements !== 'object') {
+        score.stageElements = { rowOffsets: {}, barZoomMap: {} };
+      }
+      const raw = score.stageElements.crop;
+      const c = (raw && typeof raw === 'object') ? raw : { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+      c.top = Math.max(0, Math.min(42, Math.round(Number(c.top) || 0)));
+      c.bottom = Math.max(0, Math.min(42, Math.round(Number(c.bottom) || 0)));
+      if (c.top + c.bottom > 72) c.bottom = Math.max(0, 72 - c.top);
+      c.left = Math.max(0, Math.min(42, Math.round(Number(c.left) || 0)));
+      c.right = Math.max(0, Math.min(42, Math.round(Number(c.right) || 0)));
+      if (c.left + c.right > 72) c.right = Math.max(0, 72 - c.left);
+      c.fit = c.fit !== false;
+      score.stageElements.crop = c;
+      return c;
+    }
+    function hasActiveStageCrop(score) {
+      const c = score?.stageElements?.crop;
+      if (!c) return false;
+      return (Number(c.top) || 0) > 0 || (Number(c.bottom) || 0) > 0 || (Number(c.left) || 0) > 0 || (Number(c.right) || 0) > 0;
+    }
+    function computeScoreOptimalAspect(score) {
+      const s = score || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+      if (!s) return 2.8;
+      const fs = s.frameSetup;
+      if (fs && fs.ratioMode === 'custom' && Number(fs.customAspect) > 0.4) {
+        return Math.max(0.65, Math.min(5.2, Number(fs.customAspect)));
+      }
+      let baseAspect = 2.85;
+      if (s.matteOnly && Array.isArray(s.measures) && s.measures.length) {
+        const rows = new Map();
+        for (const m of s.measures) {
+          if (!m.origBox) continue;
+          const k = `${m.origBox.pageIdx || 0}:${m.row || 0}`;
+          const cur = rows.get(k) || { x0: 1, x1: 0, y0: 1, y1: 0 };
+          cur.x0 = Math.min(cur.x0, m.origBox.x0 ?? 0);
+          cur.x1 = Math.max(cur.x1, m.origBox.x1 ?? 1);
+          cur.y0 = Math.min(cur.y0, m.origBox.sysY0 ?? 0);
+          cur.y1 = Math.max(cur.y1, m.origBox.sysY1 ?? 0.25);
+          rows.set(k, cur);
+        }
+        const ratios = [];
+        for (const r of rows.values()) {
+          const rw = Math.max(0.15, r.x1 - r.x0);
+          const rh = Math.max(0.06, r.y1 - r.y0);
+          ratios.push((rw / rh) * 0.72);
+        }
+        if (ratios.length) {
+          ratios.sort((a, b) => a - b);
+          baseAspect = Math.max(1.4, Math.min(4.8, ratios[Math.floor(ratios.length / 2)]));
+        }
+      } else {
+        const modeHeightUnit = (md) => {
+          if (md === 'all3') return 1.38;
+          if (md === 'both') return 1.0;
+          if (md === 'tab_jianpu') return 0.86;
+          if (md === 'std_jianpu') return 0.72;
+          if (md === 'tab') return 0.62;
+          if (md === 'jianpu') return 0.58;
+          return 0.50;
+        };
+        const splitOn = isParallelSplitActive(s);
+        const seg = s.motionConfig?.segmentMode || state.barsPerRowMode || 'auto';
+        const widthMul = seg === '1bar' ? 0.66 : (seg === '2bar' ? 0.84 : (seg === '4bar' ? 1.15 : 1.0));
+        if (splitOn) {
+          const vs = ensureVoiceSplitConfig(s);
+          const ctxA = resolveSplitLaneContext(s, vs.laneA, 0);
+          const ctxB = resolveSplitLaneContext(s, vs.laneB, 1);
+          if (vs.layout === 'side_by_side') {
+            const hU = Math.max(modeHeightUnit(ctxA.effStaffMode) * vs.laneA.scale, modeHeightUnit(ctxB.effStaffMode) * vs.laneB.scale);
+            baseAspect = (3.45 * widthMul) / Math.max(0.55, hU);
+          } else {
+            const sumH = modeHeightUnit(ctxA.effStaffMode) * vs.laneA.scale + modeHeightUnit(ctxB.effStaffMode) * vs.laneB.scale + 0.24 * vs.gapScale;
+            baseAspect = (3.15 * widthMul) / Math.max(0.95, sumH);
+          }
+        } else {
+          const hU = modeHeightUnit(state.staffMode || 'both') + (s.showDrums && !s.onlyDrums ? 0.55 : 0);
+          baseAspect = (2.85 * widthMul) / Math.max(0.5, hU);
+        }
+      }
+      if (hasActiveStageCrop(s)) {
+        const cr = ensureStageCrop(s);
+        const wf = Math.max(0.28, (100 - cr.left - cr.right) / 100);
+        const hf = Math.max(0.28, (100 - cr.top - cr.bottom) / 100);
+        baseAspect *= (wf / hf);
+      }
+      return Math.max(0.95, Math.min(4.8, +baseAspect.toFixed(2)));
+    }
+    function filterEventByVoiceSplitMute(ev, score) {
+      if (!ev || !ev.notes?.length || !isParallelSplitActive(score)) return ev;
+      const vs = ensureVoiceSplitConfig(score);
+      if (!vs.laneA.muted && !vs.laneB.muted) return ev;
+      if (vs.laneA.muted && vs.laneB.muted) return { ...ev, notes: [] };
+      const mid = (vs.laneA.source.startsWith('pitch_') || vs.laneB.source.startsWith('pitch_'))
+        ? (score._cachedSplitMidPitch ?? (score._cachedSplitMidPitch = computeSplitMidPitch(score)))
+        : 56;
+      const kept = ev.notes.filter((n) => {
+        const inA = noteMatchesSplitSource(score, n, vs.laneA.source, mid);
+        const inB = noteMatchesSplitSource(score, n, vs.laneB.source, mid);
+        if (inA && inB) return !(vs.laneA.muted && vs.laneB.muted);
+        if (inA && vs.laneA.muted) return false;
+        if (inB && vs.laneB.muted) return false;
+        return true;
+      });
+      return { ...ev, notes: kept };
+    }
+    if (typeof window !== 'undefined') {
+      window.ScoreSplitHelper = {
+        SPLIT_STAFF_MODES,
+        getScoreSplitSources,
+        ensureVoiceSplitConfig,
+        isParallelSplitActive,
+        resolveSplitLaneEvents,
+        resolveSplitLaneContext,
+        computeScoreOptimalAspect,
+        ensureStageCrop,
+        hasActiveStageCrop,
+        filterEventByVoiceSplitMute
+      };
+    }
     function renderFrameDeterministic(timeSec, targetCanvas, targetCtx, foreground) {
      const canvas = targetCanvas || mainCanvas;
      const score = getActiveScore();
@@ -2953,7 +3368,42 @@
      const ctx = targetCtx || mainCtx;
      const c = vector || ctx;
      if (live) ctx.clearRect(0, 0, canvas.width, canvas.height);
-     const info = drawScoreFrame(timeSec, canvas, c, vector);
+     const applyCrop = hasActiveStageCrop(score) && !(live && state._stageCropEditing) && !review;
+     let info;
+     if (applyCrop) {
+      const cr = ensureStageCrop(score);
+      const rw = canvas.width, rh = canvas.height;
+      const cx0 = rw * (cr.left / 100);
+      const cy0 = rh * (cr.top / 100);
+      const cw = Math.max(4, rw * ((100 - cr.left - cr.right) / 100));
+      const ch = Math.max(4, rh * ((100 - cr.top - cr.bottom) / 100));
+      if (!vector) c.clearRect(0, 0, rw, rh);
+      c.save();
+      if (cr.fit) {
+       const fitSc = Math.min(rw / cw, rh / ch);
+       const ox = (rw - cw * fitSc) * 0.5;
+       const oy = (rh - ch * fitSc) * 0.5;
+       c.beginPath();
+       c.rect(ox, oy, cw * fitSc, ch * fitSc);
+       c.clip();
+       c.translate(ox - cx0 * fitSc, oy - cy0 * fitSc);
+       c.scale(fitSc, fitSc);
+      } else {
+       c.beginPath();
+       c.rect(cx0, cy0, cw, ch);
+       c.clip();
+      }
+      const prevCropTf = state._activeCropTransform;
+      state._activeCropTransform = true;
+      try {
+       info = drawScoreFrame(timeSec, canvas, c, vector);
+      } finally {
+       state._activeCropTransform = prevCropTf;
+       c.restore();
+      }
+     } else {
+      info = drawScoreFrame(timeSec, canvas, c, vector);
+     }
      if (!review) drawScoreCaptionAndHit(timeSec, vector || c, canvas, score, info);
      if (review) drawReviewSelection(vector || c);
      if (live) showScoreSvg(canvas, vector);
@@ -3059,12 +3509,12 @@
      }
       return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
      }
-     if (c.setTransform) c.setTransform(1, 0, 0, 1, 0, 0);
+     if (c.setTransform && !state._activeCropTransform) c.setTransform(1, 0, 0, 1, 0, 0);
      c.save();
     let gpActiveBarGeom = null;
     const stageHits = (cnv === mainCanvas && !state.isExporting) ? { w: realW, h: realH, isMatte: false, bars: [], rows: [] } : null;
      try {
-     c.clearRect(0, 0, realW, realH);
+     if (!state._activeCropTransform) c.clearRect(0, 0, realW, realH);
      if (pal.bg) {
       c.fillStyle = pal.bg;
       c.fillRect(0, 0, realW, realH);
@@ -3233,9 +3683,17 @@
       }
       const activeRowIdx = Math.max(0, cleanRows.findIndex(arr => arr.some(x => x.bar === activeM.bar)));
       const isSingleRowLocked = segMode === '1bar' || segMode === '2bar' || segMode === '4bar' || segMode === 'custom_phrase' || (segMode === 'auto' && state.barsPerRowMode === '1bar') || topOffsetVirt > 0 || (state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') || (isLiveMobileNarrow && aspect > 0.95);
-      const isDualVoiceStack = (state.voiceDisplayMode === 'dual_row') && score.measures.some(m => m.voiceStreams && m.voiceStreams.length >= 2);
-      const drumHeight=score.showDrums&&!score.onlyDrums?s5H+40*uScale:0;
-      const effSingleSysH = (isDualVoiceStack ? (singleSysH * 1.72 * (state.multiVoiceGapScale || 1.0) + 22 * uScale) : singleSysH)+drumHeight;
+     const parallelActive = isParallelSplitActive(score);
+     const vsCfg = parallelActive ? ensureVoiceSplitConfig(score) : null;
+     const laneCtxA = parallelActive ? resolveSplitLaneContext(score, vsCfg.laneA, 0) : null;
+     const laneCtxB = parallelActive ? resolveSplitLaneContext(score, vsCfg.laneB, 1) : null;
+     const balA = vsCfg ? (0.76 + (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneA.scale : 1;
+     const balB = vsCfg ? (1.10 - (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneB.scale : 1;
+     const isDualVoiceStack = parallelActive && vsCfg.layout === 'dual_row';
+     const drumHeight = (!parallelActive && score.showDrums && !score.onlyDrums) ? (s5H + 40 * uScale) : 0;
+     const laneEstHA = isDualVoiceStack ? computeStaffModeHeight(laneCtxA.effStaffMode, s5H * 0.84 * balA, midG * 0.72 * balA, tbH * 0.84 * balA, uScale * 0.84 * balA, hasCoupledVocalTrack, isGrandPianoJianpu) : singleSysH;
+     const laneEstHB = isDualVoiceStack ? computeStaffModeHeight(laneCtxB.effStaffMode, s5H * 0.84 * balB, midG * 0.72 * balB, tbH * 0.84 * balB, uScale * 0.84 * balB, hasCoupledVocalTrack, isGrandPianoJianpu) : 0;
+     const effSingleSysH = (isDualVoiceStack ? (laneEstHA + laneEstHB + 26 * uScale * vsCfg.gapScale) : singleSysH) + drumHeight;
      const rowPitchEst = effSingleSysH + Math.max(54 * uScale, chordTopPad + 22 * uScale);
       const maxRowsCap = segMode === 'page' ? 4 : (aspect <= 0.90 ? 3 : 2);
       const maxRowsFit = (isSingleRowLocked && segMode !== 'page') ? 1 : Math.min(maxRowsCap, Math.max(1, Math.floor((scoreAreaH + 22 * uScale) / rowPitchEst)));
@@ -3263,9 +3721,8 @@
       if (stageHits) {
        stageHits.rows.push({ rowIdx: rIdx, x: curX * vScale, y: (ry - chordTopPad * 0.65) * vScale, w: usedRowW * vScale, h: (effSingleSysH + chordTopPad * 0.8) * vScale });
       }
-       const vMode = state.voiceDisplayMode || 'merged';
-       const gapMul = Math.max(0.65, Math.min(1.65, state.multiVoiceGapScale || 1.0));
-       const splitFrac = Math.max(0.35, Math.min(0.65, (state.multiVoiceSplitPct || 50) / 100));
+       const gapMul = vsCfg ? vsCfg.gapScale : Math.max(0.55, Math.min(1.8, state.multiVoiceGapScale || 1.0));
+       const splitFrac = vsCfg ? (vsCfg.splitPct / 100) : Math.max(0.35, Math.min(0.65, (state.multiVoiceSplitPct || 50) / 100));
        rowMeasures.forEach((m, mInRow) => {
         const mw = (weights[mInRow] / wSum) * usedRowW;
         const isCur = m.bar === activeM.bar;
@@ -3286,48 +3743,91 @@
        } else if (!isCur && flowModeGp === 'spotlight') {
         c.globalAlpha *= 0.42;
        }
-        const has2Voices = m.voiceStreams && m.voiceStreams.length >= 2;
-        if (vMode === 'dual_row' && has2Voices) {
-         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, sourceMeasure:m, chord: '', sectionLabel: '', events: m.voiceStreams[1] };
-         const subU = effU * 0.84;
-         const geom1 = drawStandardMeasureEngraving(c, score, mV1, curX, ry, mw, s5H * 0.82, midG * 0.72, tbH * 0.84, pal, beatInBar, isCur, subU, mInRow === 0);
-         const ry2 = geom1.sysBot + 24 * subU * gapMul;
-         const geom2 = drawStandardMeasureEngraving(c, score, mV2, curX, ry2, mw, s5H * 0.82, midG * 0.72, tbH * 0.84, pal, beatInBar, isCur, subU, mInRow === 0);
-         if (mInRow === 0) {
+        if (parallelActive && vsCfg.layout === 'dual_row') {
+         const mV1 = { ...m, sourceMeasure: m, projectedTrack: laneCtxA.isDrumLane ? 'drums' : 'pitched', events: resolveSplitLaneEvents(score, m, vsCfg.laneA.source) };
+         const mV2 = { ...m, sourceMeasure: m, projectedTrack: laneCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: '', events: resolveSplitLaneEvents(score, m, vsCfg.laneB.source) };
+         const uA = effU * 0.84 * balA;
+         const uB = effU * 0.84 * balB;
+         const savedMode = state.staffMode;
+         let geom1, geom2;
+         const ry2BaseGap = 24 * effU * 0.84 * gapMul;
+         try {
+          state.staffMode = laneCtxA.effStaffMode;
           c.save();
-          c.strokeStyle = pal.accent; c.lineWidth = 2.0 * subU;
+          if (vsCfg.laneA.muted) c.globalAlpha *= 0.42;
+          geom1 = drawStandardMeasureEngraving(c, laneCtxA.laneScore, mV1, curX, ry, mw, s5H * 0.84 * balA, midG * 0.72 * balA, tbH * 0.84 * balA, pal, beatInBar, isCur, uA, mInRow === 0);
+          c.restore();
+          state.staffMode = laneCtxB.effStaffMode;
+          const ry2 = geom1.sysBot + ry2BaseGap;
+          c.save();
+          if (vsCfg.laneB.muted) c.globalAlpha *= 0.42;
+          geom2 = drawStandardMeasureEngraving(c, laneCtxB.laneScore, mV2, curX, ry2, mw, s5H * 0.84 * balB, midG * 0.72 * balB, tbH * 0.84 * balB, pal, beatInBar, isCur, uB, mInRow === 0);
+          c.restore();
+         } finally {
+          state.staffMode = savedMode;
+         }
+         const ry2Draw = geom1.sysBot + ry2BaseGap;
+         if (mInRow === 0) {
+          const lblU = effU * 0.84;
+          c.save();
+          c.strokeStyle = pal.accent; c.lineWidth = 2.1 * lblU;
           c.beginPath();
-          c.moveTo(curX + 3 * subU, ry - 4 * subU); c.lineTo(curX - 4 * subU, ry - 4 * subU);
-          c.lineTo(curX - 4 * subU, geom2.sysBot + 4 * subU); c.lineTo(curX + 3 * subU, geom2.sysBot + 4 * subU);
+          c.moveTo(curX + 3 * lblU, ry - 4 * lblU); c.lineTo(curX - 5 * lblU, ry - 4 * lblU);
+          c.lineTo(curX - 5 * lblU, geom2.sysBot + 4 * lblU); c.lineTo(curX + 3 * lblU, geom2.sysBot + 4 * lblU);
           c.stroke();
-          c.font = `700 ${Math.round(8.5 * subU)}px Inter, sans-serif`;
-          c.fillStyle = pal.accent; c.textAlign = 'right';
-          scoreFillText(c, 'V1', curX - 6 * subU, ry + 12 * subU);
-          scoreFillText(c, 'V2', curX - 6 * subU, ry2 + 12 * subU);
+          c.font = `700 ${Math.max(8, Math.round(9 * lblU))}px Inter, "OpenScoreFlow CJK", sans-serif`;
+          c.fillStyle = pal.accent; c.textAlign = 'right'; c.textBaseline = 'top';
+          scoreFillText(c, laneCtxA.shortLabel.slice(0, 4), curX - 7 * lblU, ry + 2 * lblU);
+          c.fillStyle = vsCfg.laneB.muted ? pal.inkSub : '#0D9488';
+          scoreFillText(c, laneCtxB.shortLabel.slice(0, 4), curX - 7 * lblU, ry2Draw + 2 * lblU);
           c.restore();
          }
-         if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
-          const px = curX + geom1.clefPad + barProg * geom1.usableW;
-          c.strokeStyle = pal.accent; c.lineWidth = 2.4 * uScale;
-          c.beginPath(); c.moveTo(px, ry - 8 * subU); c.lineTo(px, geom2.sysBot + 8 * subU); c.stroke();
-         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom2.sysBot * vScale };
+         if (stageHits) {
+          stageHits.bars.push({ bar: m.bar, rowIdx: rIdx, x: curX * vScale, y: (ry - 14 * uScale) * vScale, w: mw * vScale, h: (geom2.sysBot - ry + 24 * uScale) * vScale });
          }
-        } else if (vMode === 'side_by_side' && has2Voices) {
+         if (isCur) {
+         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: geom2.sysBot * vScale };
+          if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+           const px = curX + geom1.clefPad + barProg * geom1.usableW;
+           c.save();
+           c.strokeStyle = pal.accent; c.lineWidth = 2.5 * uScale;
+           c.beginPath(); c.moveTo(px, ry - 9 * uScale); c.lineTo(px, geom2.sysBot + 9 * uScale); c.stroke();
+           c.beginPath(); c.arc(px, ry - 9 * uScale, 3.4 * uScale, 0, Math.PI * 2);
+           c.fillStyle = pal.accent; c.fill();
+           c.restore();
+          }
+         }
+        } else if (parallelActive && vsCfg.layout === 'side_by_side') {
          const gapX = 10 * effU * gapMul;
          const wLeft = (mw - gapX) * splitFrac;
          const wRight = mw - gapX - wLeft;
-         const mV1 = { ...m, sourceMeasure:m, events: m.voiceStreams[0] };
-         const mV2 = { ...m, sourceMeasure:m, sectionLabel: '声部2', events: m.voiceStreams[1] };
-         const gL = drawStandardMeasureEngraving(c, score, mV1, curX, ry, wLeft, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, mInRow === 0);
-         const gR = drawStandardMeasureEngraving(c, score, mV2, curX + wLeft + gapX, ry, wRight, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU * 0.92, false);
-         if (isCur && !isCountIn && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
-          const pxL = curX + gL.clefPad + barProg * gL.usableW;
-          const pxR = curX + wLeft + gapX + gR.clefPad + barProg * gR.usableW;
-          c.strokeStyle = pal.accent; c.lineWidth = 2.1 * uScale;
-          c.beginPath(); c.moveTo(pxL, ry - 8 * uScale); c.lineTo(pxL, gL.sysBot + 8 * uScale); c.stroke();
-          c.beginPath(); c.moveTo(pxR, ry - 8 * uScale); c.lineTo(pxR, gR.sysBot + 8 * uScale); c.stroke();
-         gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: gL.sysBot * vScale };
+         const mV1 = { ...m, sourceMeasure: m, projectedTrack: laneCtxA.isDrumLane ? 'drums' : 'pitched', sectionLabel: mInRow === 0 ? laneCtxA.shortLabel : (m.sectionLabel || ''), events: resolveSplitLaneEvents(score, m, vsCfg.laneA.source) };
+         const mV2 = { ...m, sourceMeasure: m, projectedTrack: laneCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: mInRow === 0 ? laneCtxB.shortLabel : '', events: resolveSplitLaneEvents(score, m, vsCfg.laneB.source) };
+         const scA = vsCfg.laneA.scale, scB = vsCfg.laneB.scale;
+         const savedMode = state.staffMode;
+         let gL, gR;
+         try {
+          state.staffMode = laneCtxA.effStaffMode;
+          c.save(); if (vsCfg.laneA.muted) c.globalAlpha *= 0.42;
+          gL = drawStandardMeasureEngraving(c, laneCtxA.laneScore, mV1, curX, ry, wLeft, s5H * rowGiantMul * scA, midG * rowGiantMul * scA, tbH * rowGiantMul * scA, pal, beatInBar, isCur, effU * 0.92 * scA, mInRow === 0);
+          c.restore();
+          state.staffMode = laneCtxB.effStaffMode;
+          c.save(); if (vsCfg.laneB.muted) c.globalAlpha *= 0.42;
+          gR = drawStandardMeasureEngraving(c, laneCtxB.laneScore, mV2, curX + wLeft + gapX, ry, wRight, s5H * rowGiantMul * scB, midG * rowGiantMul * scB, tbH * rowGiantMul * scB, pal, beatInBar, isCur, effU * 0.92 * scB, mInRow === 0);
+          c.restore();
+         } finally {
+          state.staffMode = savedMode;
+         }
+         const botMax = Math.max(gL.sysBot, gR.sysBot);
+         if (isCur) {
+          gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: botMax * vScale };
+          if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
+           const pxL = curX + gL.clefPad + barProg * gL.usableW;
+           const pxR = curX + wLeft + gapX + gR.clefPad + barProg * gR.usableW;
+           c.strokeStyle = pal.accent; c.lineWidth = 2.1 * uScale;
+           c.beginPath(); c.moveTo(pxL, ry - 8 * uScale); c.lineTo(pxL, gL.sysBot + 8 * uScale); c.stroke();
+           c.beginPath(); c.moveTo(pxR, ry - 8 * uScale); c.lineTo(pxR, gR.sysBot + 8 * uScale); c.stroke();
+          }
          }
         } else {
          const geom = drawStandardMeasureEngraving(c, score, m, curX, ry, mw, s5H * rowGiantMul, midG * rowGiantMul, tbH * rowGiantMul, pal, beatInBar, isCur, effU, mInRow === 0);
@@ -3394,8 +3894,19 @@
       const barW = 360 * uScale;
       const anchorX = sidePad + (virtW - sidePad * 2) * 0.36;
       const ribTopPad = isRibbonStrip ? Math.min(chordTopPad, 22 * uScale) : chordTopPad;
-      const maxRy = Math.max(curTop + 6, virtH - singleSysH - 10);
-      const ry = Math.min(maxRy, curTop + Math.max(ribTopPad, (scoreAreaH - singleSysH) * 0.45));
+      const parallelScroll = isParallelSplitActive(score);
+      const vsSc = parallelScroll ? ensureVoiceSplitConfig(score) : null;
+      const scCtxA = parallelScroll ? resolveSplitLaneContext(score, vsSc.laneA, 0) : null;
+      const scCtxB = parallelScroll ? resolveSplitLaneContext(score, vsSc.laneB, 1) : null;
+      const scBalA = vsSc ? (0.76 + (vsSc.balancePct - 35) / 30 * 0.34) * vsSc.laneA.scale : 1;
+      const scBalB = vsSc ? (1.10 - (vsSc.balancePct - 35) / 30 * 0.34) * vsSc.laneB.scale : 1;
+      const scrollSysH = parallelScroll
+        ? (computeStaffModeHeight(scCtxA.effStaffMode, s5H * 0.8 * scBalA, midG * 0.68 * scBalA, tbH * 0.8 * scBalA, uScale * 0.8 * scBalA, hasCoupledVocalTrack, isGrandPianoJianpu)
+           + computeStaffModeHeight(scCtxB.effStaffMode, s5H * 0.8 * scBalB, midG * 0.68 * scBalB, tbH * 0.8 * scBalB, uScale * 0.8 * scBalB, hasCoupledVocalTrack, isGrandPianoJianpu)
+           + 22 * uScale * vsSc.gapScale)
+        : singleSysH;
+      const maxRy = Math.max(curTop + 6, virtH - scrollSysH - 10);
+      const ry = Math.min(maxRy, curTop + Math.max(ribTopPad, (scoreAreaH - scrollSysH) * 0.45));
       const streamOff = (barIdx + barProg) * barW;
       c.save();
      c.beginPath(); c.rect(0, curTop - 10, virtW, scoreAreaH + 26); c.clip();
@@ -3407,15 +3918,38 @@
         const dist = Math.abs((idx + 0.5) - (barIdx + barProg));
          if (dist > 0.55) c.globalAlpha = Math.max(0.62, 1 - dist * 0.20);
        }
-      const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
-      if (idx === barIdx) {
-       gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale };
+      if (parallelScroll) {
+       const mA = { ...m, sourceMeasure: m, projectedTrack: scCtxA.isDrumLane ? 'drums' : 'pitched', events: resolveSplitLaneEvents(score, m, vsSc.laneA.source) };
+       const mB = { ...m, sourceMeasure: m, projectedTrack: scCtxB.isDrumLane ? 'drums' : 'pitched', chord: '', sectionLabel: '', events: resolveSplitLaneEvents(score, m, vsSc.laneB.source) };
+       const savedM = state.staffMode;
+       let g1, g2;
+       const gapY = 20 * uScale * 0.8 * vsSc.gapScale;
+       try {
+        state.staffMode = scCtxA.effStaffMode;
+        c.save(); if (vsSc.laneA.muted) c.globalAlpha *= 0.42;
+        g1 = drawStandardMeasureEngraving(c, scCtxA.laneScore, mA, mx, ry, barW, s5H * 0.8 * scBalA, midG * 0.68 * scBalA, tbH * 0.8 * scBalA, pal, beatInBar, idx === barIdx, uScale * 0.8 * scBalA, idx === 0);
+        c.restore();
+        state.staffMode = scCtxB.effStaffMode;
+        c.save(); if (vsSc.laneB.muted) c.globalAlpha *= 0.42;
+        g2 = drawStandardMeasureEngraving(c, scCtxB.laneScore, mB, mx, g1.sysBot + gapY, barW, s5H * 0.8 * scBalB, midG * 0.68 * scBalB, tbH * 0.8 * scBalB, pal, beatInBar, idx === barIdx, uScale * 0.8 * scBalB, idx === 0);
+        c.restore();
+       } finally {
+        state.staffMode = savedM;
+       }
+       if (idx === barIdx) {
+        gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: g2.sysBot * vScale };
+       }
+      } else {
+       const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
+       if (idx === barIdx) {
+        gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale };
+       }
       }
        c.restore();
       });
      if (phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
        c.strokeStyle = pal.accent; c.lineWidth = 2.6 * uScale;
-       c.beginPath(); c.moveTo(anchorX, ry - 12 * uScale); c.lineTo(anchorX, ry + singleSysH + 12 * uScale); c.stroke();
+       c.beginPath(); c.moveTo(anchorX, ry - 12 * uScale); c.lineTo(anchorX, ry + scrollSysH + 12 * uScale); c.stroke();
       }
       c.restore();
      }

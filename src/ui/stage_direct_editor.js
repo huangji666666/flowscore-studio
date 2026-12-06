@@ -59,12 +59,74 @@
   let directLayerEl = null;
   let knobDockEl = null;
   let measureBarEl = null;
-  let activePopover = null; // 'chords' | 'metronome' | 'fretboard' | 'rows' | 'fx' | 'meta' | null
+  let cropOverlayEl = null;
+  let activePopover = null; // 'chords' | 'metronome' | 'fretboard' | 'rows' | 'fx' | 'meta' | 'voices' | 'crop' | null
   let showDirectOverlays = true;
   let copiedMeasureJson = null;
   let copiedMeasureBar = null;
   let syncRafId = 0;
   let outsideClickBound = false;
+  let noticeClickedThisVisit = false;
+  let deferredInstallPrompt = null;
+  let installTabKey = 'desktop';
+
+  function detectInstallPlatform() {
+    if (typeof navigator === 'undefined') return 'desktop';
+    const ua = navigator.userAgent || '';
+    const isIpad = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+    if (/iPhone|iPad|iPod/i.test(ua) || isIpad) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'desktop';
+  }
+  installTabKey = detectInstallPlatform();
+
+  function isStandaloneApp() {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true);
+  }
+
+  function syncGuideButtonAttention() {
+    const btn = typeof document !== 'undefined' ? document.getElementById('osfBtnWelcomeGuide') : null;
+    if (!btn) return;
+    btn.classList.toggle('is-attention', !noticeClickedThisVisit);
+    btn.classList.toggle('is-seen', noticeClickedThisVisit);
+  }
+
+  function refreshWelcomeInstallState() {
+    const modal = typeof document !== 'undefined' ? document.getElementById('osfWelcomeNoticeModal') : null;
+    if (!modal) return;
+    const btn = modal.querySelector('#osfWelInstallBtn');
+    const status = modal.querySelector('#osfWelInstallStatus');
+    const installed = isStandaloneApp();
+    if (btn) {
+      btn.hidden = installed || !deferredInstallPrompt;
+    }
+    if (status) {
+      if (installed) {
+        status.textContent = '✓ 已以桌面应用模式离线运行';
+        status.className = 'osf-wel-install-badge is-done';
+      } else if (deferredInstallPrompt) {
+        status.textContent = '支持一键添加到桌面（离线全屏打开）';
+        status.className = 'osf-wel-install-badge is-ready';
+      } else {
+        status.textContent = '按下方步骤即可一键固定到主屏幕 / 桌面';
+        status.className = 'osf-wel-install-badge';
+      }
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      refreshWelcomeInstallState();
+    });
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      refreshWelcomeInstallState();
+      if (typeof showToast === 'function') showToast('已添加到桌面，离线即可全屏启动');
+    });
+  }
 
   function requestRefitStage() {
     requestAnimationFrame(() => {
@@ -267,9 +329,237 @@
   }
 
   function togglePopover(kind) {
+    const prev = activePopover;
     activePopover = activePopover === kind ? null : kind;
+    if (typeof state !== 'undefined') state._stageCropEditing = activePopover === 'crop';
     renderDirectOverlay();
+    if (prev === 'crop' || activePopover === 'crop') {
+      const sc = getScore();
+      if (sc) redrawStageNow(sc);
+    }
     requestRefitStage();
+  }
+
+  function renderRotaryKnob(id, label, value, min, max, step, defVal, suffix = '%') {
+    const norm = Math.max(0, Math.min(1, (value - min) / Math.max(1e-6, max - min)));
+    const r = 17;
+    const circ = 2 * Math.PI * r;
+    const arcLen = circ * 0.75; // 270 deg sweep
+    const dashFill = arcLen * norm;
+    const angleRad = ((-225 + norm * 270) * Math.PI) / 180;
+    const dotX = (22 + Math.cos(angleRad) * 12).toFixed(2);
+    const dotY = (22 + Math.sin(angleRad) * 12).toFixed(2);
+    return `
+      <div class="osf-knob" data-knob-id="${id}" data-min="${min}" data-max="${max}" data-step="${step}" data-def="${defVal}" data-val="${value}" data-suffix="${esc(suffix)}" tabindex="0" role="slider" aria-label="${esc(label)}" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${value}" title="${esc(label)}：上下拖动或滚轮微调，双击复位">
+        <svg class="osf-knob-svg" viewBox="0 0 44 44" aria-hidden="true">
+          <circle class="osf-knob-track" cx="22" cy="22" r="${r}" stroke-dasharray="${arcLen.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(135 22 22)"/>
+          <circle class="osf-knob-fill" cx="22" cy="22" r="${r}" stroke-dasharray="${dashFill.toFixed(2)} ${circ.toFixed(2)}" transform="rotate(135 22 22)"/>
+          <circle class="osf-knob-cap" cx="22" cy="22" r="11.5"/>
+          <circle class="osf-knob-dot" cx="${dotX}" cy="${dotY}" r="2.2"/>
+        </svg>
+        <b class="osf-knob-val">${Math.round(value)}${esc(suffix)}</b>
+        <span class="osf-knob-lbl">${esc(label)}</span>
+      </div>
+    `;
+  }
+
+  function updateKnobVisual(el, val) {
+    const min = Number(el.dataset.min);
+    const max = Number(el.dataset.max);
+    const suffix = el.dataset.suffix || '';
+    const norm = Math.max(0, Math.min(1, (val - min) / Math.max(1e-6, max - min)));
+    const r = 17;
+    const circ = 2 * Math.PI * r;
+    const arcLen = circ * 0.75;
+    const fill = el.querySelector('.osf-knob-fill');
+    if (fill) fill.setAttribute('stroke-dasharray', `${(arcLen * norm).toFixed(2)} ${circ.toFixed(2)}`);
+    const angleRad = ((-225 + norm * 270) * Math.PI) / 180;
+    const dot = el.querySelector('.osf-knob-dot');
+    if (dot) {
+      dot.setAttribute('cx', (22 + Math.cos(angleRad) * 12).toFixed(2));
+      dot.setAttribute('cy', (22 + Math.sin(angleRad) * 12).toFixed(2));
+    }
+    const txt = el.querySelector('.osf-knob-val');
+    if (txt) txt.textContent = `${Math.round(val)}${suffix}`;
+    el.dataset.val = String(val);
+    el.setAttribute('aria-valuenow', String(val));
+  }
+
+  function bindRotaryKnob(root, id, onValue, onCommit) {
+    const el = root.querySelector(`[data-knob-id="${id}"]`);
+    if (!el) return;
+    const min = Number(el.dataset.min);
+    const max = Number(el.dataset.max);
+    const step = Number(el.dataset.step) || 1;
+    const defVal = Number(el.dataset.def);
+    const clampStep = (v) => {
+      const q = Math.round(v / step) * step;
+      return Math.max(min, Math.min(max, Number(q.toFixed(4))));
+    };
+    const apply = (v, commit = false) => {
+      const nv = clampStep(v);
+      if (nv !== Number(el.dataset.val)) {
+        updateKnobVisual(el, nv);
+        onValue(nv);
+      }
+      if (commit && onCommit) onCommit(nv);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.focus();
+      el.setPointerCapture?.(e.pointerId);
+      el.classList.add('is-dragging');
+      const startY = e.clientY;
+      const startX = e.clientX;
+      const startV = Number(el.dataset.val);
+      const span = max - min;
+      const onMove = (ev) => {
+        const dy = startY - ev.clientY;
+        const dx = (ev.clientX - startX) * 0.45;
+        const sens = ev.shiftKey ? 260 : 125;
+        apply(startV + ((dy + dx) / sens) * span, false);
+      };
+      const onUp = (ev) => {
+        el.classList.remove('is-dragging');
+        el.releasePointerCapture?.(ev.pointerId);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        if (onCommit) onCommit(Number(el.dataset.val));
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      apply(Number(el.dataset.val) + dir * step * (e.shiftKey ? 1 : 2), true);
+    }, { passive: false });
+    el.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      apply(defVal, true);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); apply(Number(el.dataset.val) + step, true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); apply(Number(el.dataset.val) - step, true); }
+      else if (e.key === 'Home') { e.preventDefault(); apply(defVal, true); }
+    });
+  }
+
+  function syncStageCropOverlay(score, isStageStep) {
+    const frame = typeof document !== 'undefined' ? document.getElementById('canvasFrame') : null;
+    const active = Boolean(score && isStageStep && activePopover === 'crop' && frame && typeof ensureStageCrop === 'function');
+    if (typeof state !== 'undefined') state._stageCropEditing = active;
+    if (!active) {
+      if (cropOverlayEl) cropOverlayEl.hidden = true;
+      return;
+    }
+    if (!cropOverlayEl || cropOverlayEl.parentElement !== frame) {
+      cropOverlayEl = document.createElement('div');
+      cropOverlayEl.id = 'osfStageCropOverlay';
+      cropOverlayEl.className = 'osf-crop-stage-overlay';
+      cropOverlayEl.innerHTML = `
+        <div class="osf-crop-veil is-t"></div>
+        <div class="osf-crop-veil is-b"></div>
+        <div class="osf-crop-veil is-l"></div>
+        <div class="osf-crop-veil is-r"></div>
+        <div class="osf-crop-frame">
+          <span class="osf-crop-dim-pill"></span>
+          <i class="osf-crop-edge is-n" data-ch="n"></i>
+          <i class="osf-crop-edge is-s" data-ch="s"></i>
+          <i class="osf-crop-edge is-w" data-ch="w"></i>
+          <i class="osf-crop-edge is-e" data-ch="e"></i>
+          <i class="osf-crop-corner is-nw" data-ch="nw"></i>
+          <i class="osf-crop-corner is-ne" data-ch="ne"></i>
+          <i class="osf-crop-corner is-sw" data-ch="sw"></i>
+          <i class="osf-crop-corner is-se" data-ch="se"></i>
+        </div>
+      `;
+      frame.append(cropOverlayEl);
+      cropOverlayEl.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest('[data-ch]');
+        if (!handle) return;
+        const sc = getScore();
+        if (!sc) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ch = handle.dataset.ch;
+        const rect = frame.getBoundingClientRect();
+        const cr = ensureStageCrop(sc);
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const base = { top: cr.top, bottom: cr.bottom, left: cr.left, right: cr.right };
+        const onMove = (ev) => {
+          const dxPct = ((ev.clientX - startX) / Math.max(40, rect.width)) * 100;
+          const dyPct = ((ev.clientY - startY) / Math.max(40, rect.height)) * 100;
+          if (ch.includes('n')) cr.top = Math.max(0, Math.min(42, 72 - base.bottom, Math.round(base.top + dyPct)));
+          if (ch.includes('s')) cr.bottom = Math.max(0, Math.min(42, 72 - base.top, Math.round(base.bottom - dyPct)));
+          if (ch.includes('w')) cr.left = Math.max(0, Math.min(42, 72 - base.right, Math.round(base.left + dxPct)));
+          if (ch.includes('e')) cr.right = Math.max(0, Math.min(42, 72 - base.left, Math.round(base.right - dxPct)));
+          updateCropOverlayRect(sc);
+          syncCropPopoverInputs(sc);
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          if (typeof persistScoreToBrowserCache === 'function' && !sc.isPublicDemo) persistScoreToBrowserCache(sc);
+          updateCropPillLabel(sc);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+    }
+    cropOverlayEl.hidden = false;
+    updateCropOverlayRect(score);
+  }
+
+  function updateCropOverlayRect(score) {
+    if (!cropOverlayEl || cropOverlayEl.hidden || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    const t = cr.top, b = cr.bottom, l = cr.left, r = cr.right;
+    const vt = cropOverlayEl.querySelector('.is-t');
+    const vb = cropOverlayEl.querySelector('.is-b');
+    const vl = cropOverlayEl.querySelector('.is-l');
+    const vr = cropOverlayEl.querySelector('.is-r');
+    const box = cropOverlayEl.querySelector('.osf-crop-frame');
+    const pill = cropOverlayEl.querySelector('.osf-crop-dim-pill');
+    if (vt) vt.style.cssText = `top:0;left:0;right:0;height:${t}%;`;
+    if (vb) vb.style.cssText = `bottom:0;left:0;right:0;height:${b}%;`;
+    if (vl) vl.style.cssText = `top:${t}%;bottom:${b}%;left:0;width:${l}%;`;
+    if (vr) vr.style.cssText = `top:${t}%;bottom:${b}%;right:0;width:${r}%;`;
+    if (box) box.style.cssText = `top:${t}%;bottom:${b}%;left:${l}%;right:${r}%;`;
+    if (pill) pill.textContent = `保留 ${100 - l - r}% × ${100 - t - b}% · 拖黄边微调`;
+  }
+
+  function syncCropPopoverInputs(score) {
+    if (!knobDockEl || knobDockEl.hidden || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    for (const [k, id] of [['top', 'osfDlCropT'], ['bottom', 'osfDlCropB'], ['left', 'osfDlCropL'], ['right', 'osfDlCropR']]) {
+      const inp = knobDockEl.querySelector(`#${id}`);
+      if (inp) {
+        inp.value = String(cr[k]);
+        const b = inp.parentElement?.querySelector('b');
+        if (b) b.textContent = `${cr[k]}%`;
+      }
+    }
+    const badge = knobDockEl.querySelector('#osfDlCropSummary');
+    if (badge) badge.textContent = `保留 ${100 - cr.left - cr.right}% × ${100 - cr.top - cr.bottom}%`;
+  }
+
+  function updateCropPillLabel(score) {
+    const btn = directLayerEl?.querySelector('[data-dl-open="crop"]');
+    if (!btn || typeof ensureStageCrop !== 'function') return;
+    const cr = ensureStageCrop(score);
+    const on = hasActiveStageCrop(score);
+    btn.classList.toggle('is-active-crop', on);
+    const txt = btn.querySelector('.osf-crop-btn-txt');
+    if (txt) txt.textContent = on ? `裁剪 ${100 - cr.left - cr.right}×${100 - cr.top - cr.bottom}%` : '裁剪';
   }
 
   function renderDirectOverlay() {
@@ -298,8 +588,15 @@
         if (!activePopover) return;
         if (knobDockEl && knobDockEl.contains(e.target)) return;
         if (directLayerEl && directLayerEl.contains(e.target)) return;
+        if (cropOverlayEl && cropOverlayEl.contains(e.target)) return;
+        const wasCrop = activePopover === 'crop';
         activePopover = null;
+        if (typeof state !== 'undefined') state._stageCropEditing = false;
         renderDirectOverlay();
+        if (wasCrop) {
+          const sc = getScore();
+          if (sc) redrawStageNow(sc);
+        }
         requestRefitStage();
       });
     }
@@ -307,11 +604,20 @@
       directLayerEl.hidden = true;
       knobDockEl.hidden = true;
       knobDockEl.innerHTML = '';
+      syncStageCropOverlay(null, false);
       if (measureBarEl) measureBarEl.hidden = true;
       return;
     }
     directLayerEl.hidden = false;
     ensureStageElements(score);
+    const cropCfg = typeof ensureStageCrop === 'function' ? ensureStageCrop(score) : { top: 0, bottom: 0, left: 0, right: 0, fit: true };
+    const isCropped = typeof hasActiveStageCrop === 'function' && hasActiveStageCrop(score);
+    const splitInfo = (!score.matteOnly && typeof getScoreSplitSources === 'function') ? getScoreSplitSources(score) : null;
+    const vsCfg = (!score.matteOnly && typeof ensureVoiceSplitConfig === 'function') ? ensureVoiceSplitConfig(score) : null;
+    const isSplitOn = Boolean(!score.matteOnly && typeof isParallelSplitActive === 'function' && isParallelSplitActive(score));
+    const voiceModeNow = state?.voiceDisplayMode || (isSplitOn ? (vsCfg?.layout || 'dual_row') : 'merged');
+    const canSplitVoices = Boolean(!score.matteOnly && !(score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit'));
+    const staffModeNow = state?.staffMode || 'both';
 
     const se = score.stageElements;
     const mv = (typeof MotionFxEngine !== 'undefined' && MotionFxEngine.ensureScoreMetronomeVisual)
@@ -456,8 +762,129 @@
           ${stageAppearanceControls(score)}
         </div>
       `;
+    } else if (activePopover === 'voices' && vsCfg && splitInfo) {
+      const staffModes = window.ScoreSplitHelper?.SPLIT_STAFF_MODES || [
+        { id: 'follow', label: '跟随全局' }, { id: 'both', label: '五线+六线' }, { id: 'tab', label: '仅六线谱' },
+        { id: 'standard', label: '仅五线谱' }, { id: 'jianpu', label: '仅简谱' }, { id: 'tab_jianpu', label: '六线+简谱' },
+        { id: 'std_jianpu', label: '五线+简谱' }, { id: 'all3', label: '三谱同显' }
+      ];
+      const globalNotationChips = [
+        { id: 'both', label: '五+六' }, { id: 'tab', label: '仅六线' }, { id: 'standard', label: '仅五线' },
+        { id: 'jianpu', label: '简谱' }, { id: 'tab_jianpu', label: '六+简' }, { id: 'std_jianpu', label: '五+简' },
+        { id: 'all3', label: '三谱' }
+      ];
+      const badgeText = splitInfo.trackCount >= 2
+        ? `检出 ${splitInfo.trackCount} 轨${splitInfo.voiceCount >= 2 ? ` · ${splitInfo.voiceCount} 声部` : ''}`
+        : (splitInfo.voiceCount >= 2 ? `检出 ${splitInfo.voiceCount} 个独立声部 (Voice)` : '单声部 · 支持高低音拆分');
+      const isSide = vsCfg.layout === 'side_by_side';
+      popHtml = `
+        <div class="osf-dl-dock-card is-voice-card" data-pop="voices">
+          <div class="osf-dl-pop-head">
+            <div class="osf-dl-pop-title-group">
+              <strong>声部分离与多轨并行</strong>
+              <span class="osf-dl-meta-tag">${esc(badgeText)}</span>
+            </div>
+            <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+          </div>
+          <div class="osf-dl-chip-row">
+            <span class="osf-dl-row-cap">排版</span>
+            ${[
+              { id: 'merged', label: '合并单行' },
+              { id: 'dual_row', label: '上下双行并行' },
+              { id: 'side_by_side', label: '左右对照' },
+              { id: 'v1_only', label: '仅看上行' },
+              { id: 'v2_only', label: '仅看下行' }
+            ].map((it) => `<button type="button" data-dl-vmode="${it.id}" aria-pressed="${voiceModeNow === it.id}">${it.label}</button>`).join('')}
+          </div>
+          <div class="osf-dl-chip-row">
+            <span class="osf-dl-row-cap">全局谱型</span>
+            ${globalNotationChips.map((it) => `<button type="button" data-dl-gstaff="${it.id}" aria-pressed="${staffModeNow === it.id}">${it.label}</button>`).join('')}
+          </div>
+          <div class="osf-voice-lanes-grid">
+            <div class="osf-voice-lane-box is-lane-a">
+              <div class="osf-voice-lane-head">
+                <span><i class="osf-lane-dot is-a"></i>${isSide ? '左侧 · 声部 A' : '上行 · 声部 A'}</span>
+                <button type="button" class="osf-lane-mute" data-dl-vmute="laneA" aria-pressed="${vsCfg.laneA.muted}">${vsCfg.laneA.muted ? '已静音' : '发声中'}</button>
+              </div>
+              <div class="osf-voice-lane-sels">
+                <label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+              </div>
+            </div>
+            <div class="osf-voice-lane-box is-lane-b">
+              <div class="osf-voice-lane-head">
+                <span><i class="osf-lane-dot is-b"></i>${isSide ? '右侧 · 声部 B' : '下行 · 声部 B'}</span>
+                <button type="button" class="osf-lane-mute" data-dl-vmute="laneB" aria-pressed="${vsCfg.laneB.muted}">${vsCfg.laneB.muted ? '已静音' : '发声中'}</button>
+              </div>
+              <div class="osf-voice-lane-sels">
+                <label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+              </div>
+            </div>
+          </div>
+          <div class="osf-knob-strip">
+            ${renderRotaryKnob('gap', '并行行距', Math.round(vsCfg.gapScale * 100), 55, 180, 5, 100, '%')}
+            ${renderRotaryKnob('balance', isSide ? '左右分屏' : '上下权重', Math.round(isSide ? vsCfg.splitPct : vsCfg.balancePct), 35, 65, 1, 50, '%')}
+            ${renderRotaryKnob('scaleA', '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleB', '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
+            <div class="osf-knob-actions">
+              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">交换上下</button>
+              <button type="button" class="osf-dl-btn-soft" id="osfDlResetVoices">复位旋钮</button>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activePopover === 'crop') {
+      const keepW = 100 - cropCfg.left - cropCfg.right;
+      const keepH = 100 - cropCfg.top - cropCfg.bottom;
+      const curPageMatte = (score.matteOnly && typeof getEffectivePageMatte === 'function')
+        ? getEffectivePageMatte(score, score.measures?.[getCurrentBarIndex(score)]?.origBox?.pageIdx || 0)
+        : null;
+      const curStaffFilter = curPageMatte?.staffFilter || 'all';
+      popHtml = `
+        <div class="osf-dl-dock-card is-crop-card" data-pop="crop">
+          <div class="osf-dl-pop-head">
+            <div class="osf-dl-pop-title-group">
+              <strong>谱面画面裁剪</strong>
+              <span class="osf-dl-meta-tag is-warn" id="osfDlCropSummary">保留 ${keepW}% × ${keepH}%</span>
+            </div>
+            <div class="osf-dl-head-acts">
+              <button type="button" class="osf-dl-btn-warn" id="osfDlCropDone">✓ 完成应用</button>
+              <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+            </div>
+          </div>
+          <div class="osf-dl-chip-row">
+            <button type="button" data-dl-cpreset="reset">还原不裁</button>
+            <button type="button" data-dl-cpreset="notitle">去标题留白</button>
+            <button type="button" data-dl-cpreset="top">裁去顶部</button>
+            <button type="button" data-dl-cpreset="bottom">裁去底部</button>
+            <button type="button" data-dl-cpreset="tight">紧凑居中</button>
+            ${score.matteOnly ? `
+              <span class="osf-dl-row-cap">谱表</span>
+              <button type="button" data-dl-mstaff="all" aria-pressed="${curStaffFilter === 'all'}">全部保留</button>
+              <button type="button" data-dl-mstaff="tab" aria-pressed="${curStaffFilter === 'tab'}">仅六线谱</button>
+              <button type="button" data-dl-mstaff="staff" aria-pressed="${curStaffFilter === 'staff'}">仅五线谱</button>
+            ` : ''}
+            <label class="osf-dl-check-inline"><input type="checkbox" id="osfDlCropFit" ${cropCfg.fit ? 'checked' : ''}><span>裁后自动铺满</span></label>
+          </div>
+          <div class="osf-dl-crop-sliders">
+            <label class="osf-dl-range is-warn"><span>上裁</span><input type="range" id="osfDlCropT" min="0" max="42" step="1" value="${cropCfg.top}"><b>${cropCfg.top}%</b></label>
+            <label class="osf-dl-range is-warn"><span>下裁</span><input type="range" id="osfDlCropB" min="0" max="42" step="1" value="${cropCfg.bottom}"><b>${cropCfg.bottom}%</b></label>
+            <label class="osf-dl-range is-warn"><span>左裁</span><input type="range" id="osfDlCropL" min="0" max="42" step="1" value="${cropCfg.left}"><b>${cropCfg.left}%</b></label>
+            <label class="osf-dl-range is-warn"><span>右裁</span><input type="range" id="osfDlCropR" min="0" max="42" step="1" value="${cropCfg.right}"><b>${cropCfg.right}%</b></label>
+          </div>
+          <p class="osf-dl-subnote">提示：可直接拖拽下方画布上的黄色四边与四角手柄实时框选；关闭面板后立即输出干净裁剪画面，并同步至剪辑与导出。</p>
+        </div>
+      `;
     }
 
+    const voiceBadge = splitInfo && splitInfo.hasNativeMulti
+      ? (splitInfo.trackCount >= 2 ? `${splitInfo.trackCount}轨` : `${splitInfo.voiceCount}声部`)
+      : '';
+    const voiceQuickLabel = isSplitOn
+      ? (vsCfg?.layout === 'side_by_side' ? '✓ 左右分声部' : '✓ 双行分声部')
+      : (voiceModeNow === 'v1_only' ? '✓ 仅上行' : (voiceModeNow === 'v2_only' ? '✓ 仅下行' : `声部分离${voiceBadge ? ` · ${voiceBadge}` : ''}`));
+    const paletteActive = Boolean(score.stageAppearance?.preset && score.stageAppearance.preset !== 'white');
     directLayerEl.innerHTML = `
       <div class="osf-dl-edge-row">
         <button type="button" class="osf-dl-hotspot is-meta ${activePopover === 'meta' ? 'is-open' : ''}" data-dl-open="meta" title="点击原地修改曲名、BPM、拍号与变调夹">
@@ -466,15 +893,22 @@
           <em>改</em>
         </button>
 
+        ${canSplitVoices && !drumStage ? `<div class="osf-dl-element-box is-voice ${isSplitOn || voiceModeNow === 'v1_only' || voiceModeNow === 'v2_only' ? 'is-lit' : (splitInfo?.hasNativeMulti ? 'is-suggest' : 'is-ghost')} ${activePopover === 'voices' ? 'is-open' : ''}" data-el="voices">
+          <button type="button" class="osf-dl-el-check" data-dl-quick="voices" title="一键拆分双声部 / 双轨并行显示">${esc(voiceQuickLabel)}</button>
+          <button type="button" class="osf-dl-el-gear" data-dl-open="voices" title="设置上下轨道、各自谱型（五线/六线/简谱）与旋钮微调">旋钮</button>
+        </div>` : ''}
+
         ${!drumTrack && !drumStage ? `<div class="osf-dl-element-box ${isChordOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'chords' ? 'is-open' : ''}" data-el="chords">
-          <button type="button" class="osf-dl-el-check" data-dl-quick="chords" title="${isChordOn ? '点击展开和弦图属性或熄灭' : '点击点亮和弦图'}">${isChordOn ? '✓ 和弦图' : '✓ 点亮和弦图'}</button>
+          <button type="button" class="osf-dl-el-check" data-dl-quick="chords" title="${isChordOn ? '点击熄灭隐藏和弦图' : '点击点亮和弦图'}">${isChordOn ? '✓ 和弦图' : '和弦图'}</button>
           <button type="button" class="osf-dl-el-gear" data-dl-open="chords" title="调整和弦图位置、缩放与透明度">调</button>
         </div>` : ''}
 
-        <button type="button" class="osf-dl-fx-badge ${activePopover === 'fx' ? 'is-open' : ''}" data-dl-open="fx" aria-expanded="${activePopover === 'fx'}">谱面配色</button>
+        <button type="button" class="osf-dl-fx-badge ${paletteActive ? 'is-lit' : ''} ${activePopover === 'fx' ? 'is-open' : ''}" data-dl-open="fx" aria-expanded="${activePopover === 'fx'}" title="高亮切换透明/亮白/暗夜/黑金/绿幕与自定义谱线配色"><i class="osf-fx-swatch-dot" aria-hidden="true"></i><span>谱面配色</span></button>
+
+        <button type="button" class="osf-dl-crop-btn ${isCropped ? 'is-active-crop' : ''} ${activePopover === 'crop' ? 'is-open' : ''}" data-dl-open="crop" aria-expanded="${activePopover === 'crop'}" title="四边自由裁剪谱面画面（支持画布拖拽黄框与自动铺满）"><svg class="osf-crop-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 1.5v10h10"/><path d="M1.5 4.5h10v10"/></svg><span class="osf-crop-btn-txt">${isCropped ? `裁剪 ${100 - cropCfg.left - cropCfg.right}×${100 - cropCfg.top - cropCfg.bottom}%` : '裁剪'}</span></button>
 
         <div class="osf-dl-element-box ${isMetroOn ? 'is-lit' : 'is-ghost'} is-metro ${activePopover === 'metronome' ? 'is-open' : ''}" data-el="metronome">
-          <button type="button" class="osf-dl-el-check" data-dl-quick="metronome" title="${isMetroOn ? '图形化节拍器与小节线闪烁已点亮' : '点击点亮右上角节拍器与小节线闪烁'}">${isMetroOn ? '✓ 节拍闪烁' : '✓ 点亮节拍器'}</button>
+          <button type="button" class="osf-dl-el-check" data-dl-quick="metronome" title="${isMetroOn ? '图形化节拍器与小节线闪烁已点亮' : '点击点亮右上角节拍器与小节线闪烁'}">${isMetroOn ? '✓ 节拍闪烁' : '节拍器'}</button>
           <button type="button" class="osf-dl-el-gear" data-dl-open="metronome" title="设置节拍器形态、尺寸与透明度">调</button>
         </div>
 
@@ -487,7 +921,7 @@
             </div>
           ` : `
             <div class="osf-dl-element-box is-fret-box ${isFretOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'fretboard' ? 'is-open' : ''}">
-              <button type="button" class="osf-dl-el-check" data-dl-quick="fretboard">${isFretOn ? (isStanding ? '✓ 立式舞台' : '✓ 底部指板') : '✓ 点亮指板'}</button>
+              <button type="button" class="osf-dl-el-check" data-dl-quick="fretboard">${isFretOn ? (isStanding ? '✓ 立式舞台' : '✓ 底部指板') : '指板'}</button>
               ${isFretOn && !isStanding ? '<button type="button" class="osf-dl-el-gear" data-dl-quick="fret-min" title="收起为紧凑文字指板">收起</button>' : ''}
               <button type="button" class="osf-dl-el-gear" data-dl-open="fretboard" title="切换立式双卡/简笔画架子鼓/钢琴瀑布流与缩放透明">形态</button>
             </div>
@@ -507,6 +941,7 @@
       knobDockEl.hidden = true;
     }
 
+    syncStageCropOverlay(score, isStageStep);
     bindDirectOverlayEvents(score);
     renderMeasureBar();
   }
@@ -584,6 +1019,23 @@
           se.fretMinimized = false;
           redrawStageNow(score);
           renderDirectOverlay();
+        } else if (act === 'voices' && typeof ensureVoiceSplitConfig === 'function') {
+          const vs = ensureVoiceSplitConfig(score);
+          const turnOn = !isParallelSplitActive(score);
+          vs.enabled = turnOn;
+          if (turnOn) {
+            state.voiceDisplayMode = vs.layout || 'dual_row';
+            state.multiVoiceGapScale = vs.gapScale;
+            state.multiVoiceSplitPct = vs.splitPct;
+          } else {
+            state.voiceDisplayMode = 'merged';
+          }
+          if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+          if (typeof syncMultiVoiceButtonsUI === 'function') syncMultiVoiceButtonsUI();
+          if (typeof showToast === 'function') showToast(turnOn ? '已开启双行并行分声部（点「旋钮」可分轨与选谱型）' : '已切换为合并单行谱面');
+          redrawStageNow(score);
+          renderDirectOverlay();
+          requestRefitStage();
         }
       };
     });
@@ -592,7 +1044,14 @@
     const popRoot = knobDockEl;
 
     const closeBtn = popRoot.querySelector('.osf-dl-close');
-    if (closeBtn) closeBtn.onclick = () => { activePopover = null; renderDirectOverlay(); requestRefitStage(); };
+    if (closeBtn) closeBtn.onclick = () => {
+      const wasCrop = activePopover === 'crop';
+      activePopover = null;
+      if (typeof state !== 'undefined') state._stageCropEditing = false;
+      renderDirectOverlay();
+      if (wasCrop) redrawStageNow(score);
+      requestRefitStage();
+    };
 
     // Popover: Meta inline editing
     const titleInp = popRoot.querySelector('#osfDlTitleInp');
@@ -743,6 +1202,156 @@
       redrawStageNow(score);
       window.WorkbenchShell?.refreshAppearancePanels();
     });
+
+    // Popover: Voices / Multi-track parallel split + rotary knobs
+    if (activePopover === 'voices' && typeof ensureVoiceSplitConfig === 'function') {
+      const vs = ensureVoiceSplitConfig(score);
+      const commitVoice = (refit = false, rebuildPop = false) => {
+        state.multiVoiceGapScale = vs.gapScale;
+        state.multiVoiceSplitPct = vs.splitPct;
+        if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+        if (typeof syncMultiVoiceButtonsUI === 'function') syncMultiVoiceButtonsUI();
+        redrawStageNow(score);
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        if (rebuildPop) renderDirectOverlay();
+        if (refit) requestRefitStage();
+      };
+      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+        b.onclick = () => {
+          const md = b.dataset.dlVmode;
+          state.voiceDisplayMode = md;
+          if (md === 'dual_row' || md === 'side_by_side') {
+            vs.enabled = true;
+            vs.layout = md;
+          } else {
+            vs.enabled = false;
+          }
+          commitVoice(true, true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-gstaff]').forEach((b) => {
+        b.onclick = () => {
+          state.staffMode = b.dataset.dlGstaff;
+          score.displayMode = state.staffMode;
+          if (typeof syncNotationLayers === 'function') syncNotationLayers();
+          commitVoice(true, true);
+          window.WorkbenchShell?.refreshAppearancePanels?.();
+        };
+      });
+      const selASrc = popRoot.querySelector('#osfDlLaneASrc');
+      const selBSrc = popRoot.querySelector('#osfDlLaneBSrc');
+      const selAMode = popRoot.querySelector('#osfDlLaneAMode');
+      const selBMode = popRoot.querySelector('#osfDlLaneBMode');
+      if (selASrc) selASrc.onchange = () => { vs.laneA.source = selASrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
+      if (selBSrc) selBSrc.onchange = () => { vs.laneB.source = selBSrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
+      if (selAMode) selAMode.onchange = () => { vs.laneA.staffMode = selAMode.value; commitVoice(true, false); };
+      if (selBMode) selBMode.onchange = () => { vs.laneB.staffMode = selBMode.value; commitVoice(true, false); };
+      popRoot.querySelectorAll('[data-dl-vmute]').forEach((b) => {
+        b.onclick = () => {
+          const key = b.dataset.dlVmute;
+          vs[key].muted = !vs[key].muted;
+          b.setAttribute('aria-pressed', String(vs[key].muted));
+          b.textContent = vs[key].muted ? '已静音' : '发声中';
+          redrawStageNow(score);
+        };
+      });
+      bindRotaryKnob(popRoot, 'gap', (v) => { vs.gapScale = +(v / 100).toFixed(2); state.multiVoiceGapScale = vs.gapScale; redrawStageNow(score); }, () => commitVoice(true, false));
+      bindRotaryKnob(popRoot, 'balance', (v) => {
+        if (vs.layout === 'side_by_side') { vs.splitPct = v; state.multiVoiceSplitPct = v; }
+        else vs.balancePct = v;
+        redrawStageNow(score);
+      }, () => commitVoice(false, false));
+      bindRotaryKnob(popRoot, 'scaleA', (v) => { vs.laneA.scale = +(v / 100).toFixed(2); redrawStageNow(score); }, () => commitVoice(true, false));
+      bindRotaryKnob(popRoot, 'scaleB', (v) => { vs.laneB.scale = +(v / 100).toFixed(2); redrawStageNow(score); }, () => commitVoice(true, false));
+      const swapBtn = popRoot.querySelector('#osfDlSwapLanes');
+      if (swapBtn) swapBtn.onclick = () => {
+        const tmp = vs.laneA;
+        vs.laneA = vs.laneB;
+        vs.laneB = tmp;
+        commitVoice(true, true);
+      };
+      const rstVoice = popRoot.querySelector('#osfDlResetVoices');
+      if (rstVoice) rstVoice.onclick = () => {
+        vs.gapScale = 1.0;
+        vs.splitPct = 50;
+        vs.balancePct = 50;
+        vs.laneA.scale = 1.0;
+        vs.laneB.scale = 1.0;
+        vs.laneA.muted = false;
+        vs.laneB.muted = false;
+        vs.laneA.staffMode = 'follow';
+        vs.laneB.staffMode = 'follow';
+        commitVoice(true, true);
+      };
+    }
+
+    // Popover: Yellow Stage Crop
+    if (activePopover === 'crop' && typeof ensureStageCrop === 'function') {
+      const cr = ensureStageCrop(score);
+      const syncCropAll = (persist = false) => {
+        ensureStageCrop(score);
+        updateCropOverlayRect(score);
+        syncCropPopoverInputs(score);
+        updateCropPillLabel(score);
+        if (persist && typeof persistScoreToBrowserCache === 'function' && !score.isPublicDemo) persistScoreToBrowserCache(score);
+      };
+      for (const [k, id] of [['top', 'osfDlCropT'], ['bottom', 'osfDlCropB'], ['left', 'osfDlCropL'], ['right', 'osfDlCropR']]) {
+        const inp = popRoot.querySelector(`#${id}`);
+        if (!inp) continue;
+        inp.oninput = () => {
+          cr[k] = Number(inp.value) || 0;
+          if (k === 'top' && cr.top + cr.bottom > 72) cr.bottom = 72 - cr.top;
+          if (k === 'bottom' && cr.top + cr.bottom > 72) cr.top = 72 - cr.bottom;
+          if (k === 'left' && cr.left + cr.right > 72) cr.right = 72 - cr.left;
+          if (k === 'right' && cr.left + cr.right > 72) cr.left = 72 - cr.right;
+          syncCropAll(false);
+        };
+        inp.onchange = () => syncCropAll(true);
+      }
+      const fitChk = popRoot.querySelector('#osfDlCropFit');
+      if (fitChk) fitChk.onchange = () => { cr.fit = fitChk.checked; syncCropAll(true); };
+      popRoot.querySelectorAll('[data-dl-cpreset]').forEach((b) => {
+        b.onclick = () => {
+          const p = b.dataset.dlCpreset;
+          if (p === 'reset') Object.assign(cr, { top: 0, bottom: 0, left: 0, right: 0 });
+          else if (p === 'notitle') Object.assign(cr, { top: 15, bottom: 2, left: 2, right: 2 });
+          else if (p === 'top') Object.assign(cr, { top: 24, bottom: 0, left: 0, right: 0 });
+          else if (p === 'bottom') Object.assign(cr, { top: 0, bottom: 24, left: 0, right: 0 });
+          else if (p === 'tight') Object.assign(cr, { top: 12, bottom: 12, left: 4, right: 4 });
+          syncCropAll(true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-mstaff]').forEach((b) => {
+        b.onclick = () => {
+          const pIdx = score.measures?.[getCurrentBarIndex(score)]?.origBox?.pageIdx || 0;
+          if (typeof setPageMattePatch === 'function') {
+            setPageMattePatch(score, pIdx, { staffFilter: b.dataset.dlMstaff });
+          } else if (typeof getEffectivePageMatte === 'function') {
+            score.pageMattes ||= {};
+            score.pageMattes[pIdx] = { ...getEffectivePageMatte(score, pIdx), staffFilter: b.dataset.dlMstaff };
+          }
+          if (typeof invalidateAlphaMatteCache === 'function') invalidateAlphaMatteCache(score.id);
+          redrawStageNow(score);
+          renderDirectOverlay();
+        };
+      });
+      const doneBtn = popRoot.querySelector('#osfDlCropDone');
+      if (doneBtn) doneBtn.onclick = () => {
+        activePopover = null;
+        state._stageCropEditing = false;
+        renderDirectOverlay();
+        redrawStageNow(score);
+        requestRefitStage();
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        if (typeof showToast === 'function') {
+          showToast(hasActiveStageCrop(score) ? `已应用谱面裁剪（保留 ${100 - cr.left - cr.right}% × ${100 - cr.top - cr.bottom}%）` : '已还原完整谱面画面');
+        }
+      };
+    }
   }
 
   function renderMeasureBar() {
@@ -859,13 +1468,16 @@
       const focused = [directLayerEl, knobDockEl, measureBarEl].some(el => el?.contains(document.activeElement));
       if (rebuild && !state.isPlaying && activePopover === null && !focused && !overlayPointers.size) {
         renderDirectOverlay();
-      } else if (score && measureBarEl) {
+      } else {
+        if (rebuild) needsOverlayRender = true;
+        if (score && measureBarEl) {
         const bar = getCurrentBarNumber(score);
         const zoom = Math.round((Number(ensureStageElements(score).barZoomMap[bar]) || 1) * 100);
         const fields = [['#osfMeBarNum', bar], ['#osfMeBarTotal', score.measures?.length || 1], ['#osfMeZReset', `${zoom}%`]];
         for (const [sel, value] of fields) {
           const el = measureBarEl.querySelector(sel);
           if (el && el.textContent !== String(value)) el.textContent = String(value);
+        }
         }
       }
     });
@@ -903,34 +1515,63 @@
 
   function openWelcomeModal(forceShow = false) {
     if (typeof document === 'undefined') return;
+    if (forceShow) {
+      noticeClickedThisVisit = true;
+      syncGuideButtonAttention();
+    }
     if (!forceShow) {
       try {
         if (localStorage.getItem(WELCOME_LS_KEY) === '1') return;
       } catch (_) {}
     }
+    const guideSteps = {
+      ios: '在 Safari 点击底部（或顶部）<strong>分享图标</strong> → 向下滑动选择<strong>「添加到主屏幕」</strong> → 点击右上角<strong>「添加」</strong>，即可全屏离线打开。',
+      android: '在 Chrome / Edge / 系统浏览器点击右上角<strong>菜单（⋮）</strong> → 选择<strong>「安装应用」或「添加到主屏幕」</strong>，即可生成桌面图标。',
+      desktop: '在 Chrome / Edge 地址栏最右侧点击<strong>安装图标</strong>（或右上角菜单 → 投放、保存和分享 → <strong>安装流动谱面工作箱</strong>），即可像本地软件一样独立窗口运行。'
+    };
     let modal = document.getElementById('osfWelcomeNoticeModal');
     if (!modal) {
       modal = document.createElement('div');
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="欢迎使用流动谱面工作箱 v29.3.1">
+        <div class="osf-welcome-card" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.4.0">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.3.1 · 动态曲谱、音画对轨与混音工作站</span>
-                <h2>选择工作模式</h2>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v29.4.0 · 公告与桌面安装</span>
+                <h2>添加到桌面 · 三端离线直用</h2>
               </div>
             </div>
             <button type="button" class="osf-welcome-close" id="osfWelClose" aria-label="关闭公告">×</button>
           </div>
-          <p class="osf-welcome-lead">专为动态曲谱与演奏视频创作打造：一步导入透明抠图、画幅三方联动、极简剪辑、库乐队风简易混音与 A4 分页 PDF / 视频直出。</p>
+
+          <section class="osf-wel-install-card">
+            <div class="osf-wel-install-top">
+              <div>
+                <strong>把网页添加到桌面（免商店 · 纯离线全屏）</strong>
+                <span id="osfWelInstallStatus" class="osf-wel-install-badge">按下方步骤即可一键固定到主屏幕 / 桌面</span>
+              </div>
+              <button type="button" class="osf-wel-install-btn" id="osfWelInstallBtn" hidden>立即添加到桌面</button>
+            </div>
+            <div class="osf-wel-os-tabs" role="tablist" aria-label="选择设备系统">
+              <button type="button" data-wel-os="ios" aria-pressed="${installTabKey === 'ios'}">iPhone / iPad</button>
+              <button type="button" data-wel-os="android" aria-pressed="${installTabKey === 'android'}">Android 手机</button>
+              <button type="button" data-wel-os="desktop" aria-pressed="${installTabKey === 'desktop'}">电脑桌面</button>
+            </div>
+            <p class="osf-wel-os-step" id="osfWelOsStep">${guideSteps[installTabKey]}</p>
+            <div class="osf-wel-story-box">
+              <b>关于为什么暂未上架 APP（开发者声明）：</b>
+              不是不想上线独立 APP，而是我们的初衷是先用一套工具打通<strong>手机、平板、电脑三端与所有操作系统</strong>，兼顾手机端算力，同时把运营和维护成本降到最低——免安装包、打开即用、全部处理在本地离线完成。目前整个项目<strong>纯为爱发电、免费开源</strong>；等以后有更多人使用、或者有人愿意为此付费支持时，再正式推进各平台原生 APP 上架。
+            </div>
+          </section>
+
           <div class="osf-welcome-modes">
             <button type="button" class="osf-wel-mode-card is-std" id="osfWelPickStd">
               <span class="osf-wel-tag">推荐日常快速出片</span>
               <strong>标准模式（极速清爽）</strong>
-              <p>直入 6 步流水线：极简导入、单行画幅比例、透明谱面设计、剪辑对轨、简易混音与一站式导出。</p>
+              <p>直入 6 步流水线：极简导入、自由原比例画幅、透明谱面设计、双声部拆分、剪辑混音与一站式导出。</p>
             </button>
             <button type="button" class="osf-wel-mode-card is-adv" id="osfWelPickAdv">
               <strong>实验性功能（Beta）</strong>
@@ -938,16 +1579,36 @@
             </button>
           </div>
           <div class="osf-welcome-tips">
-            <div><b>画布即界面</b> 在预览页直接点改曲名/BPM，点亮虚影和弦图/节拍器/指板，支持复制/剪切/插入/删除小节。</div>
-            <div><b>自由缩放</b> 剪辑页悬停画幅空白处滚轮/双指缩放整个画幅，悬停谱面框直接缩放谱面大小。</div>
+            <div><b>双声部分离</b> 在谱面页顶栏点击「声部分离 / 旋钮」，可将双声部或双轨并行显示，并独立选择五线谱、六线谱或简谱。</div>
+            <div><b>黄色裁剪框</b> 点击谱面页黄色「裁剪」按钮即可四边自由拖拽去留白，并同步到剪辑与导出。</div>
           </div>
           <div class="osf-welcome-foot">
-            <label class="osf-wel-noshow"><input type="checkbox" id="osfWelDontShow"> 下次打开不再自动弹出（可随时点击顶栏公告重看）</label>
-            <button type="button" class="osf-wel-skip" id="osfWelDismiss">先随便看看 →</button>
+            <label class="osf-wel-noshow"><input type="checkbox" id="osfWelDontShow"> 下次打开不再自动弹出（每次进入顶栏黄色「公告」仍会提醒）</label>
+            <button type="button" class="osf-wel-skip" id="osfWelDismiss">知道了，开始使用 →</button>
           </div>
         </div>
       `;
       document.body.append(modal);
+      const osStepEl = modal.querySelector('#osfWelOsStep');
+      modal.querySelectorAll('[data-wel-os]').forEach((b) => {
+        b.onclick = () => {
+          installTabKey = b.dataset.welOs;
+          modal.querySelectorAll('[data-wel-os]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          if (osStepEl) osStepEl.innerHTML = guideSteps[installTabKey] || guideSteps.desktop;
+        };
+      });
+      const instBtn = modal.querySelector('#osfWelInstallBtn');
+      if (instBtn) {
+        instBtn.onclick = async () => {
+          if (!deferredInstallPrompt) return;
+          try {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            if (choice?.outcome === 'accepted') deferredInstallPrompt = null;
+          } catch (_) {}
+          refreshWelcomeInstallState();
+        };
+      }
       const closeFn = () => {
         const chk = modal.querySelector('#osfWelDontShow');
         if (chk && chk.checked) {
@@ -969,6 +1630,7 @@
         modal.hidden = true;
       };
     }
+    refreshWelcomeInstallState();
     modal.hidden = false;
   }
 
@@ -1000,6 +1662,7 @@
 
   function boot() {
     initVisualViewportSync();
+    syncGuideButtonAttention();
     applyAppMode(appMode, { silent: true });
     renderDirectOverlay();
     setTimeout(() => openWelcomeModal(false), 320);

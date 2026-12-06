@@ -301,7 +301,13 @@ async function exportDigitalScoreImage(score, kind, resolution) {
   await loadScoreFonts();
   const canvas = document.createElement('canvas');
   canvas.height = Math.max(1, Number(resolution) || 1080);
-  canvas.width = Math.round(canvas.height * state.ratioW / Math.max(1, state.ratioH));
+  if (state.vidAspectMode === 'score_only' && typeof computeScoreOptimalAspect === 'function') {
+    const expAspect = computeScoreOptimalAspect(score);
+    canvas.width = Math.round((canvas.height * (16 / 9)) / 2) * 2;
+    canvas.height = Math.max(240, Math.round((canvas.width / Math.max(0.65, expAspect)) / 2) * 2);
+  } else {
+    canvas.width = Math.round(canvas.height * state.ratioW / Math.max(1, state.ratioH));
+  }
   const context = canvas.getContext('2d', { alpha: true });
   const vector = kind === 'vector_svg' ? new ScoreSvgContext(canvas, 'score-export') : null;
   const saved = { renderSource: state.renderSource, isExporting: state.isExporting,

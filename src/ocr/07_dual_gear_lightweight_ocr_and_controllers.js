@@ -1038,9 +1038,20 @@
     function applyVoiceDisplayMode(newMode, announce = true) {
      state.voiceDisplayMode = newMode || 'merged';
      const s = getActiveScore();
+     if (s && typeof ensureVoiceSplitConfig === 'function') {
+      const vs = ensureVoiceSplitConfig(s);
+      if (state.voiceDisplayMode === 'dual_row' || state.voiceDisplayMode === 'side_by_side') {
+       vs.enabled = true;
+       vs.layout = state.voiceDisplayMode;
+      } else {
+       vs.enabled = false;
+      }
+     }
      syncScoreActiveVoiceEvents(s);
      syncMultiVoiceButtonsUI();
-     syncTransportUI();
+     if (typeof resizeStage === 'function') resizeStage();
+     else syncTransportUI();
+     if (window.StageDirectEditor?.renderDirectOverlay) window.StageDirectEditor.renderDirectOverlay();
      if (state.videoStudioInitialized) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      if (announce) showToast(`已切换为：${VOICE_MODE_SHORT[state.voiceDisplayMode] || state.voiceDisplayMode}`);
     }
