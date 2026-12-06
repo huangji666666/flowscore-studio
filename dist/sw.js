@@ -1,5 +1,5 @@
 const prefix = 'openscoreflow:'+self.registration.scope+':';
-const name = prefix+'8fd05f774c90a7df93f13728c6fa42a6fc4ad1e7a51738f10527667729371fdf';
+const name = prefix+'e57d9f5cdd3425512fb5da600626e1d2b1a80ad4d53e51380f4d9c454e4d0a56';
 const paths = ['index.html','OpenScoreFlow_Studio.html','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','version.json','repair.html'];
 const urls = paths.map(p=>new URL(p,self.registration.scope).href);
 const versionUrl = urls[paths.indexOf('version.json')];
@@ -19,7 +19,7 @@ self.addEventListener('install', event=>event.waitUntil((async()=>{
     const verJson = await verRes.json();
     const m = idxText.match(/<meta\s+name="osf-build-hash"\s+content="([a-f0-9]+)"/i);
     const pageHash = m ? m[1] : '';
-    const expected = '8fd05f774c90a7df93f13728c6fa42a6fc4ad1e7a51738f10527667729371fdf';
+    const expected = 'e57d9f5cdd3425512fb5da600626e1d2b1a80ad4d53e51380f4d9c454e4d0a56';
     if (!pageHash || pageHash !== expected || (verJson.buildHash || verJson.sha256) !== expected) {
       throw Error('Incomplete deployment');
     }

@@ -150,7 +150,7 @@ class ScoreSvgContext {
   clearRect(x = 0, y = 0, w = this.canvas.width, h = this.canvas.height) {
     const m = this.matrix;
     const isIdentity = m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0 && m.f === 0;
-    if (isIdentity && x <= 0 && y <= 0 && w >= this.canvas.width - 1 && h >= this.canvas.height - 1) {
+    if (isIdentity && !this.paint.clips.length && x <= 0 && y <= 0 && w >= this.canvas.width - 1 && h >= this.canvas.height - 1) {
       this.elements.length = 0;
       this.defs.length = 0;
     }

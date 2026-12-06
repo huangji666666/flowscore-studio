@@ -9,7 +9,7 @@
   <title>流动谱面工作箱 v29.4.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
   <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
   <meta name="theme-color" content="#F3F4F7" />
-  <meta name="osf-build-hash" content="8fd05f774c90a7df93f13728c6fa42a6fc4ad1e7a51738f10527667729371fdf" />
+  <meta name="osf-build-hash" content="e57d9f5cdd3425512fb5da600626e1d2b1a80ad4d53e51380f4d9c454e4d0a56" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="流动谱面工作箱 · 开源离线动态曲谱、音画对轨与混音工作站" />
   <meta property="og:description" content="纯浏览器端零上传离线运行：曲谱透明抠图、视频叠谱对轨、矢量鼓组落点、Pro-Q3 黑洞陷波多轨混音、无版权风险 SIL OFL 字体商用安全导出。" />
@@ -26713,7 +26713,7 @@ class ScoreSvgContext {
   clearRect(x = 0, y = 0, w = this.canvas.width, h = this.canvas.height) {
     const m = this.matrix;
     const isIdentity = m.a === 1 && m.b === 0 && m.c === 0 && m.d === 1 && m.e === 0 && m.f === 0;
-    if (isIdentity && x <= 0 && y <= 0 && w >= this.canvas.width - 1 && h >= this.canvas.height - 1) {
+    if (isIdentity && !this.paint.clips.length && x <= 0 && y <= 0 && w >= this.canvas.width - 1 && h >= this.canvas.height - 1) {
       this.elements.length = 0;
       this.defs.length = 0;
     }
@@ -40355,7 +40355,7 @@ const TUNING_PRESETS = {
      const isTransparentBg = mode === 'alpha-dark' || mode === 'alpha-white' || mode === 'alpha-hex';
      const isWhiteInk = mode === 'alpha-white' || mode === 'screen-black';
      c.save();
-     c.clearRect(0, 0, cw, ch);
+     if (!state._activeCropTransform) c.clearRect(0, 0, cw, ch);
      if (matteOpts?.paper) {
       c.fillStyle = matteOpts.paper;
       c.fillRect(0, 0, cw, ch);
@@ -43613,6 +43613,14 @@ const TUNING_PRESETS = {
       const cw = Math.max(4, rw * ((100 - cr.left - cr.right) / 100));
       const ch = Math.max(4, rh * ((100 - cr.top - cr.bottom) / 100));
       if (!vector) c.clearRect(0, 0, rw, rh);
+      const isMatteRender = (score.matteOnly || state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && images.length > 0;
+      const cropBg = isMatteRender
+       ? (state.theme === 'screen-black' ? '#000000' : (score.stageAppearance && canvas === mainCanvas ? getPalette()?.bg : (state.renderSource === 'rawslice' ? '#FFFFFF' : null)))
+       : getPalette()?.bg;
+      if (cropBg) {
+       c.fillStyle = cropBg;
+       c.fillRect(0, 0, rw, rh);
+      }
       c.save();
       if (cr.fit) {
        const fitSc = Math.min(rw / cw, rh / ch);
@@ -44054,6 +44062,9 @@ const TUNING_PRESETS = {
           state.staffMode = savedMode;
          }
          const botMax = Math.max(gL.sysBot, gR.sysBot);
+         if (stageHits) {
+          stageHits.bars.push({ bar: m.bar, rowIdx: rIdx, x: curX * vScale, y: (ry - 14 * uScale) * vScale, w: mw * vScale, h: (botMax - ry + 24 * uScale) * vScale });
+         }
          if (isCur) {
           gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: botMax * vScale };
           if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
@@ -45252,6 +45263,8 @@ const TUNING_PRESETS = {
       if ((mode === 'v1_only' || mode === 'v2_only') && score.voiceSplit && typeof resolveSplitLaneEvents === 'function') {
        const laneSrc = mode === 'v1_only' ? score.voiceSplit.laneA?.source : score.voiceSplit.laneB?.source;
        m.events = resolveSplitLaneEvents(score, m, laneSrc || (mode === 'v1_only' ? 'v:0' : 'v:1'));
+      } else if ((mode === 'dual_row' || mode === 'side_by_side') && typeof isParallelSplitActive === 'function' && isParallelSplitActive(score)) {
+       m.events = m.mergedEvents || fusePolyphonicVoiceStreams(m.voiceStreams, bpb);
       } else if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
        const wanted = mode === 'v1_only' ? 0 : mode === 'v2_only' ? 1 : null;
        const selected=m.voiceStreams.filter((stream,i)=>{
@@ -57197,10 +57210,10 @@ installProjectWorkspaces();
           <div class="osf-knob-strip">
             ${renderRotaryKnob('gap', '并行行距', Math.round(vsCfg.gapScale * 100), 55, 180, 5, 100, '%')}
             ${renderRotaryKnob('balance', isSide ? '左右分屏' : '上下权重', Math.round(isSide ? vsCfg.splitPct : vsCfg.balancePct), 35, 65, 1, 50, '%')}
-            ${renderRotaryKnob('scaleA', '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
-            ${renderRotaryKnob('scaleB', '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleA', isSide ? '左侧缩放' : '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleB', isSide ? '右侧缩放' : '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
             <div class="osf-knob-actions">
-              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">交换上下</button>
+              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">${isSide ? '交换左右' : '交换上下'}</button>
               <button type="button" class="osf-dl-btn-soft" id="osfDlResetVoices">复位旋钮</button>
             </div>
           </div>
@@ -59543,11 +59556,12 @@ installProjectWorkspaces();
         if (!canSplit || !vsCfg) return;
         const wantSplit = b.dataset.fsplit === 'dual_row';
         vsCfg.enabled = wantSplit;
-        vsCfg.layout = wantSplit ? (vsCfg.layout === 'side_by_side' ? 'side_by_side' : 'dual_row') : 'merged';
+        if (wantSplit && vsCfg.layout !== 'side_by_side') vsCfg.layout = 'dual_row';
+        const nextVoiceMode = wantSplit ? vsCfg.layout : 'merged';
         if (typeof applyVoiceDisplayMode === 'function') {
-          applyVoiceDisplayMode(vsCfg.layout, false);
+          applyVoiceDisplayMode(nextVoiceMode, false);
         } else if (typeof state !== 'undefined') {
-          state.voiceDisplayMode = vsCfg.layout;
+          state.voiceDisplayMode = nextVoiceMode;
         }
         syncSplitChangeFromStep2(true);
       };

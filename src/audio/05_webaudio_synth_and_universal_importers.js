@@ -1021,6 +1021,8 @@
       if ((mode === 'v1_only' || mode === 'v2_only') && score.voiceSplit && typeof resolveSplitLaneEvents === 'function') {
        const laneSrc = mode === 'v1_only' ? score.voiceSplit.laneA?.source : score.voiceSplit.laneB?.source;
        m.events = resolveSplitLaneEvents(score, m, laneSrc || (mode === 'v1_only' ? 'v:0' : 'v:1'));
+      } else if ((mode === 'dual_row' || mode === 'side_by_side') && typeof isParallelSplitActive === 'function' && isParallelSplitActive(score)) {
+       m.events = m.mergedEvents || fusePolyphonicVoiceStreams(m.voiceStreams, bpb);
       } else if (mode === 'v1_only' || mode === 'v2_only' || score.activeTrackId != null) {
        const wanted = mode === 'v1_only' ? 0 : mode === 'v2_only' ? 1 : null;
        const selected=m.voiceStreams.filter((stream,i)=>{

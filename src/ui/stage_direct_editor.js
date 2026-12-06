@@ -825,10 +825,10 @@
           <div class="osf-knob-strip">
             ${renderRotaryKnob('gap', '并行行距', Math.round(vsCfg.gapScale * 100), 55, 180, 5, 100, '%')}
             ${renderRotaryKnob('balance', isSide ? '左右分屏' : '上下权重', Math.round(isSide ? vsCfg.splitPct : vsCfg.balancePct), 35, 65, 1, 50, '%')}
-            ${renderRotaryKnob('scaleA', '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
-            ${renderRotaryKnob('scaleB', '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleA', isSide ? '左侧缩放' : '上行缩放', Math.round(vsCfg.laneA.scale * 100), 70, 130, 2, 100, '%')}
+            ${renderRotaryKnob('scaleB', isSide ? '右侧缩放' : '下行缩放', Math.round(vsCfg.laneB.scale * 100), 70, 130, 2, 100, '%')}
             <div class="osf-knob-actions">
-              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">交换上下</button>
+              <button type="button" class="osf-dl-btn-soft" id="osfDlSwapLanes">${isSide ? '交换左右' : '交换上下'}</button>
               <button type="button" class="osf-dl-btn-soft" id="osfDlResetVoices">复位旋钮</button>
             </div>
           </div>

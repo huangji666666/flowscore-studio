@@ -1486,11 +1486,12 @@
         if (!canSplit || !vsCfg) return;
         const wantSplit = b.dataset.fsplit === 'dual_row';
         vsCfg.enabled = wantSplit;
-        vsCfg.layout = wantSplit ? (vsCfg.layout === 'side_by_side' ? 'side_by_side' : 'dual_row') : 'merged';
+        if (wantSplit && vsCfg.layout !== 'side_by_side') vsCfg.layout = 'dual_row';
+        const nextVoiceMode = wantSplit ? vsCfg.layout : 'merged';
         if (typeof applyVoiceDisplayMode === 'function') {
-          applyVoiceDisplayMode(vsCfg.layout, false);
+          applyVoiceDisplayMode(nextVoiceMode, false);
         } else if (typeof state !== 'undefined') {
-          state.voiceDisplayMode = vsCfg.layout;
+          state.voiceDisplayMode = nextVoiceMode;
         }
         syncSplitChangeFromStep2(true);
       };

@@ -120,7 +120,7 @@
      const isTransparentBg = mode === 'alpha-dark' || mode === 'alpha-white' || mode === 'alpha-hex';
      const isWhiteInk = mode === 'alpha-white' || mode === 'screen-black';
      c.save();
-     c.clearRect(0, 0, cw, ch);
+     if (!state._activeCropTransform) c.clearRect(0, 0, cw, ch);
      if (matteOpts?.paper) {
       c.fillStyle = matteOpts.paper;
       c.fillRect(0, 0, cw, ch);
@@ -3378,6 +3378,14 @@
       const cw = Math.max(4, rw * ((100 - cr.left - cr.right) / 100));
       const ch = Math.max(4, rh * ((100 - cr.top - cr.bottom) / 100));
       if (!vector) c.clearRect(0, 0, rw, rh);
+      const isMatteRender = (score.matteOnly || state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && images.length > 0;
+      const cropBg = isMatteRender
+       ? (state.theme === 'screen-black' ? '#000000' : (score.stageAppearance && canvas === mainCanvas ? getPalette()?.bg : (state.renderSource === 'rawslice' ? '#FFFFFF' : null)))
+       : getPalette()?.bg;
+      if (cropBg) {
+       c.fillStyle = cropBg;
+       c.fillRect(0, 0, rw, rh);
+      }
       c.save();
       if (cr.fit) {
        const fitSc = Math.min(rw / cw, rh / ch);
@@ -3819,6 +3827,9 @@
           state.staffMode = savedMode;
          }
          const botMax = Math.max(gL.sysBot, gR.sysBot);
+         if (stageHits) {
+          stageHits.bars.push({ bar: m.bar, rowIdx: rIdx, x: curX * vScale, y: (ry - 14 * uScale) * vScale, w: mw * vScale, h: (botMax - ry + 24 * uScale) * vScale });
+         }
          if (isCur) {
           gpActiveBarGeom = { barLeft: curX * vScale, barRight: (curX + mw) * vScale, my0: ry * vScale, my1: botMax * vScale };
           if (!isCountIn && phStyleGp !== 'hidden' && (!state._activeOverlayFlags || state._activeOverlayFlags.playhead)) {
