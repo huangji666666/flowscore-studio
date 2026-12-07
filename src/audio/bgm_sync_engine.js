@@ -252,6 +252,234 @@ function estimateOnsetsAndBpm(channelData, sampleRate) {
   return { bpm: bestScore > 2 ? bestBpm : null, confidence, onsetsSec };
 }
 
+function extractMonoChannel(audioBuffer) {
+  if (!audioBuffer || !audioBuffer.length) return new Float32Array(0);
+  const chCount = Math.max(1, Number(audioBuffer.numberOfChannels) || 1);
+  const ch0 = audioBuffer.getChannelData(0);
+  if (chCount === 1) return ch0;
+  const ch1 = audioBuffer.getChannelData(1);
+  const len = Math.min(ch0.length, ch1.length);
+  const out = new Float32Array(len);
+  for (let i = 0; i < len; i++) out[i] = (ch0[i] + ch1[i]) * 0.5;
+  return out;
+}
+
+function roundBpmReadout(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const oneDec = Math.round(n * 10) / 10;
+  return Math.abs(oneDec - Math.round(oneDec)) <= 0.15 ? Math.round(oneDec) : oneDec;
+}
+
+function estimateAccurateAudioBpm(channelData, sampleRate, beatsPerBar = 4) {
+  if (!channelData || !channelData.length || !sampleRate) {
+    return { bpm: null, rawBpm: null, confidence: 0, onsetsSec: [], method: 'none' };
+  }
+  const onsetRes = estimateOnsetsAndBpm(channelData, sampleRate);
+  const maxWinSec = 48;
+  const maxWinSamples = Math.min(channelData.length, Math.floor(sampleRate * maxWinSec));
+  let startIdx = 0;
+  if (channelData.length > maxWinSamples) {
+    // Pick the most energetic active window so silent intros/talking don't skew BPM
+    const chunk = Math.max(1024, Math.floor(sampleRate * 2));
+    const numChunks = Math.floor(channelData.length / chunk);
+    const winChunks = Math.max(1, Math.floor(maxWinSamples / chunk));
+    const chunkRms = new Float32Array(numChunks);
+    for (let c = 0; c < numChunks; c++) {
+      const off = c * chunk;
+      let s = 0;
+      const stride = 16;
+      let cnt = 0;
+      for (let i = 0; i < chunk; i += stride) {
+        const v = channelData[off + i];
+        s += v * v;
+        cnt++;
+      }
+      chunkRms[c] = Math.sqrt(s / Math.max(1, cnt));
+    }
+    let curSum = 0;
+    for (let c = 0; c < winChunks; c++) curSum += chunkRms[c];
+    let bestSum = curSum;
+    let bestC = 0;
+    for (let c = winChunks; c < numChunks; c++) {
+      curSum += chunkRms[c] - chunkRms[c - winChunks];
+      if (curSum > bestSum) {
+        bestSum = curSum;
+        bestC = c - winChunks + 1;
+      }
+    }
+    startIdx = bestC * chunk;
+  }
+
+  const decimate = sampleRate >= 40000 ? 2 : 1;
+  const dsRate = sampleRate / decimate;
+  const dsLen = Math.floor(maxWinSamples / decimate);
+  let slice;
+  if (decimate === 1) {
+    slice = channelData.subarray(startIdx, startIdx + dsLen);
+  } else {
+    slice = new Float32Array(dsLen);
+    for (let i = 0; i < dsLen; i++) {
+      const p = startIdx + i * decimate;
+      slice[i] = (channelData[p] + channelData[p + 1]) * 0.5;
+    }
+  }
+
+  let fftRes = { bpm: null, confidence: 0, onsetsSec: [] };
+  try {
+    fftRes = analyzeMusicBeatsEditroom(slice, dsRate, beatsPerBar || 4);
+  } catch (_) {}
+
+  let chosenBpm = null;
+  let chosenConf = 0;
+  let method = 'none';
+  if (fftRes.bpm && fftRes.confidence >= 0.24) {
+    chosenBpm = roundBpmReadout(fftRes.bpm);
+    chosenConf = fftRes.confidence;
+    method = 'fft_flux';
+    if (onsetRes.bpm && onsetRes.confidence >= 0.35) {
+      const rel = Math.min(
+        Math.abs(onsetRes.bpm - fftRes.bpm),
+        Math.abs(onsetRes.bpm * 2 - fftRes.bpm),
+        Math.abs(onsetRes.bpm * 0.5 - fftRes.bpm)
+      );
+      if (rel <= 2.2) {
+        chosenConf = +Math.min(1, chosenConf + 0.16).toFixed(2);
+      }
+    }
+  } else if (onsetRes.bpm && onsetRes.confidence >= 0.18) {
+    chosenBpm = roundBpmReadout(onsetRes.bpm);
+    chosenConf = onsetRes.confidence;
+    method = 'onset_hist';
+  } else if (fftRes.bpm) {
+    chosenBpm = roundBpmReadout(fftRes.bpm);
+    chosenConf = fftRes.confidence;
+    method = 'fft_flux_low';
+  } else if (onsetRes.bpm) {
+    chosenBpm = roundBpmReadout(onsetRes.bpm);
+    chosenConf = onsetRes.confidence;
+    method = 'onset_hist_low';
+  }
+
+  return {
+    bpm: chosenBpm,
+    rawBpm: chosenBpm,
+    confidence: +Math.max(0, Math.min(1, Number(chosenConf) || 0)).toFixed(2),
+    onsetsSec: onsetRes.onsetsSec || [],
+    fftBpm: roundBpmReadout(fftRes.bpm),
+    fftConfidence: fftRes.confidence || 0,
+    onsetBpm: roundBpmReadout(onsetRes.bpm),
+    onsetConfidence: onsetRes.confidence || 0,
+    method
+  };
+}
+
+function compareAudioBpmWithScore(rawAudioBpm, scoreBpm, confidence = 0.7, opts = {}) {
+  const raw = Number(rawAudioBpm);
+  const target = Math.max(20, Math.min(320, Number(scoreBpm) || 96));
+  const conf = Math.max(0, Math.min(1, Number(confidence) || 0));
+  const minConf = Number(opts.minConfidence ?? 0.18);
+  if (!Number.isFinite(raw) || raw < 20 || raw > 360 || conf < minConf) {
+    return {
+      status: 'unknown',
+      rawBpm: Number.isFinite(raw) && raw > 0 ? roundBpmReadout(raw) : null,
+      normalizedBpm: null,
+      scoreBpm: roundBpmReadout(target),
+      confidence: +conf.toFixed(2),
+      diffBpm: 0,
+      absDiff: 0,
+      pctDiff: 0,
+      speedRatio: 1,
+      factor: 1,
+      harmonicKind: 'none',
+      harmonicLabel: '暂未检出稳定节拍',
+      toleranceBpm: 1.5,
+      candidates: []
+    };
+  }
+  // Fold octave harmonics (1x, 0.5x = detected double-time e.g. 180 vs 90, 2x = detected half-time e.g. 45 vs 90)
+  const factors = [1, 0.5, 2, 0.25, 4];
+  let bestFactor = 1;
+  let bestFolded = raw;
+  let bestDist = Infinity;
+  for (const f of factors) {
+    const cand = raw * f;
+    if (cand < 30 || cand > 260) continue;
+    const dist = Math.abs(Math.log2(cand / target));
+    const penalty = f === 1 ? 0 : (f === 0.5 || f === 2 ? 0.002 : 0.015);
+    if (dist + penalty < bestDist) {
+      bestDist = dist + penalty;
+      bestFactor = f;
+      bestFolded = cand;
+    }
+  }
+  const normalizedBpm = roundBpmReadout(bestFolded);
+  const rawRounded = roundBpmReadout(raw);
+  const targetRounded = roundBpmReadout(target);
+  const diffBpm = +((normalizedBpm - targetRounded)).toFixed(1);
+  const absDiff = Math.abs(diffBpm);
+  const pctDiff = +(((normalizedBpm - targetRounded) / Math.max(1, targetRounded)) * 100).toFixed(1);
+  const speedRatio = +(normalizedBpm / Math.max(1, targetRounded)).toFixed(4);
+  const toleranceBpm = Math.max(1.5, +(targetRounded * 0.018).toFixed(1));
+
+  let harmonicKind = '1x';
+  if (bestFactor === 0.5) harmonicKind = 'double';
+  else if (bestFactor === 2) harmonicKind = 'half';
+  else if (bestFactor === 0.25) harmonicKind = 'quad';
+  else if (bestFactor === 4) harmonicKind = 'quarter';
+
+  let status = 'mismatch';
+  let harmonicLabel = '';
+  const signStr = diffBpm > 0 ? `+${diffBpm}` : `${diffBpm}`;
+  if (absDiff <= toleranceBpm) {
+    if (bestFactor === 1) {
+      status = 'matched';
+      harmonicLabel = '速度一致';
+    } else {
+      status = 'harmonic_match';
+      const ratioTxt = bestFactor === 0.5 ? '2× 倍频' : (bestFactor === 2 ? '½ 半频' : (bestFactor === 0.25 ? '4× 倍频' : '¼ 分频'));
+      harmonicLabel = `${ratioTxt}一致（原测 ${rawRounded} ≈ ${normalizedBpm}）`;
+    }
+  } else {
+    status = 'mismatch';
+    if (bestFactor === 1) {
+      harmonicLabel = `偏差 ${signStr} BPM（${speedRatio.toFixed(2)}×）`;
+    } else {
+      const foldTxt = bestFactor === 0.5 ? '2× 归算' : (bestFactor === 2 ? '½ 归算' : '倍频归算');
+      harmonicLabel = `原测 ${rawRounded}（${foldTxt} ${normalizedBpm}）· 偏差 ${signStr} BPM`;
+    }
+  }
+
+  const candSet = new Map();
+  const pushCand = (val, tag) => {
+    const r = roundBpmReadout(val);
+    if (!r || r < 30 || r > 240) return;
+    const key = r.toFixed(1);
+    if (!candSet.has(key)) candSet.set(key, { bpm: r, tag });
+  };
+  pushCand(normalizedBpm, bestFactor === 1 ? '实测' : '归算推荐');
+  if (Math.abs(rawRounded - normalizedBpm) >= 0.5) pushCand(rawRounded, '原始检出');
+  pushCand(normalizedBpm * 0.5, '半速 ÷2');
+  pushCand(normalizedBpm * 2, '倍速 ×2');
+
+  return {
+    status,
+    rawBpm: rawRounded,
+    normalizedBpm,
+    scoreBpm: targetRounded,
+    confidence: +conf.toFixed(2),
+    diffBpm,
+    absDiff,
+    pctDiff,
+    speedRatio,
+    factor: bestFactor,
+    harmonicKind,
+    harmonicLabel,
+    toleranceBpm,
+    candidates: [...candSet.values()]
+  };
+}
+
 function snapTimeToNearestOnset(timeSec, onsetsSec, maxSnapSec = 0.085) {
   if (!onsetsSec || !onsetsSec.length) return { timeSec, snapped: false };
   let best = timeSec;
@@ -609,11 +837,15 @@ function analyzeMusicBeatsEditroom(samples, sampleRate, beatsPerBar = 4) {
 async function autoTrackVariableTempoAnchors(score) {
   if (!score) return { ok: false, reason: 'no_score' };
   const bgmEntry = BgmRuntime.buffers.get(score.id);
+  const vidEntry = BgmRuntime.videoTrackBuffers.get(score.id) || (typeof state !== 'undefined' && state?.vidElement && !state?.vidUsingSynthetic4K ? BgmRuntime.lastVideoAudio : null);
   let samples = null;
   let sampleRate = 48000;
   if (bgmEntry && bgmEntry.buffer) {
-    samples = bgmEntry.buffer.getChannelData(0);
+    samples = extractMonoChannel(bgmEntry.buffer);
     sampleRate = bgmEntry.buffer.sampleRate;
+  } else if (vidEntry && vidEntry.buffer) {
+    samples = extractMonoChannel(vidEntry.buffer);
+    sampleRate = vidEntry.buffer.sampleRate;
   }
   if (!samples) {
     const wave = BgmRuntime.getActiveWaveData(score);
@@ -666,6 +898,7 @@ const BgmRuntime = {
   dbName: 'OpenScoreFlow_BGM_Assets_v25',
   buffers: new Map(), // scoreId -> { buffer, peaks, onsetsSec, estimatedBpm, confidence, objectUrl }
   videoTrackBuffers: new Map(), // scoreId -> { peaks, onsetsSec, estimatedBpm, confidence, durationSec }
+  lastVideoAudio: null, // cached latest loaded video audio entry so importing/switching score after video preserves BPM check
   sourceNode: null,
   gainNode: null,
   startedAtCtx: 0,
@@ -763,9 +996,9 @@ const BgmRuntime = {
     ensureAudio();
     const arr = await blobOrFile.arrayBuffer();
     const audioBuffer = await audioCtx.decodeAudioData(arr.slice(0));
-    const mono = audioBuffer.getChannelData(0);
+    const mono = extractMonoChannel(audioBuffer);
     const peaks = computeWaveformPeaks(mono, 960);
-    const est = estimateOnsetsAndBpm(mono, audioBuffer.sampleRate);
+    const est = estimateAccurateAudioBpm(mono, audioBuffer.sampleRate, score.beatsPerBar || 4);
     const firstOnsetSec = detectFirstEffectiveAudioOnset(mono, audioBuffer.sampleRate, est.onsetsSec);
     const prev = this.buffers.get(score.id);
     if (prev?.objectUrl) URL.revokeObjectURL(prev.objectUrl);
@@ -775,9 +1008,13 @@ const BgmRuntime = {
       onsetsSec: est.onsetsSec,
       firstOnsetSec,
       estimatedBpm: est.bpm,
+      rawBpm: est.rawBpm,
       confidence: est.confidence,
+      method: est.method,
       durationSec: audioBuffer.duration,
-      objectUrl: URL.createObjectURL(blobOrFile)
+      name: name || blobOrFile.name || 'BGM 伴奏',
+      objectUrl: URL.createObjectURL(blobOrFile),
+      analyzedAt: Date.now()
     };
     this.buffers.set(score.id, entry);
     const sync = ensureScoreAudioSync(score);
@@ -788,31 +1025,107 @@ const BgmRuntime = {
       await this.saveBlob(score.id, blobOrFile, sync.bgmName);
       if (typeof persistScoreToBrowserCache === 'function') await persistScoreToBrowserCache(score);
     }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('osf:audio-tempo-analyzed', {
+          detail: { source: 'bgm', scoreId: score.id, name: entry.name, entry }
+        }));
+      } catch (_) {}
+    }
     return entry;
   },
 
-  registerVideoAudioBuffer(score, audioBuffer) {
-    if (!score || !audioBuffer) return null;
-    const mono = audioBuffer.getChannelData(0);
+  registerVideoAudioBuffer(score, audioBuffer, mediaName = '') {
+    if (!audioBuffer) return null;
+    const mono = extractMonoChannel(audioBuffer);
     const peaks = computeWaveformPeaks(mono, 960);
-    const est = estimateOnsetsAndBpm(mono, audioBuffer.sampleRate);
+    const est = estimateAccurateAudioBpm(mono, audioBuffer.sampleRate, score?.beatsPerBar || 4);
     const firstOnsetSec = detectFirstEffectiveAudioOnset(mono, audioBuffer.sampleRate, est.onsetsSec);
+    const resolvedName = mediaName || (typeof state !== 'undefined' ? state.loadedVideoName : '') || '实拍视频音轨';
     const entry = {
+      buffer: audioBuffer,
       peaks,
       onsetsSec: est.onsetsSec,
       firstOnsetSec,
       estimatedBpm: est.bpm,
+      rawBpm: est.rawBpm,
       confidence: est.confidence,
-      durationSec: audioBuffer.duration
+      method: est.method,
+      durationSec: audioBuffer.duration,
+      name: resolvedName,
+      analyzedAt: Date.now()
     };
-    this.videoTrackBuffers.set(score.id, entry);
+    this.lastVideoAudio = entry;
+    if (score && score.id != null) {
+      this.videoTrackBuffers.set(score.id, entry);
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(new CustomEvent('osf:audio-tempo-analyzed', {
+          detail: { source: 'video', scoreId: score?.id, name: resolvedName, entry }
+        }));
+      } catch (_) {}
+    }
     return entry;
+  },
+
+  reanalyzeScoreAudio(score) {
+    if (!score) return null;
+    const bgm = this.buffers.get(score.id);
+    if (bgm && bgm.buffer) {
+      const mono = extractMonoChannel(bgm.buffer);
+      const est = estimateAccurateAudioBpm(mono, bgm.buffer.sampleRate, score.beatsPerBar || 4);
+      bgm.estimatedBpm = est.bpm;
+      bgm.rawBpm = est.rawBpm;
+      bgm.confidence = est.confidence;
+      bgm.method = est.method;
+      bgm.onsetsSec = est.onsetsSec;
+      bgm.firstOnsetSec = detectFirstEffectiveAudioOnset(mono, bgm.buffer.sampleRate, est.onsetsSec);
+      bgm.analyzedAt = Date.now();
+      if (typeof window !== 'undefined') {
+        try { window.dispatchEvent(new CustomEvent('osf:audio-tempo-analyzed', { detail: { source: 'bgm', scoreId: score.id, name: bgm.name, entry: bgm, manual: true } })); } catch (_) {}
+      }
+      return { source: 'bgm', ...bgm };
+    }
+    const vid = this.videoTrackBuffers.get(score.id) || this.lastVideoAudio;
+    if (vid && vid.buffer) {
+      const updated = this.registerVideoAudioBuffer(score, vid.buffer, vid.name);
+      return updated ? { source: 'video', ...updated } : null;
+    }
+    return null;
+  },
+
+  getTempoComparison(score) {
+    if (!score) return null;
+    const wave = this.getActiveWaveData(score);
+    if (!wave) return null;
+    const baseBpm = Number(score.bpm) || 96;
+    const editBpm = Number(score.editBpm) || baseBpm;
+    const comparison = compareAudioBpmWithScore(wave.rawBpm ?? wave.estimatedBpm, baseBpm, wave.confidence ?? 0.6);
+    const editComparison = Math.abs(editBpm - baseBpm) > 0.05
+      ? compareAudioBpmWithScore(wave.rawBpm ?? wave.estimatedBpm, editBpm, wave.confidence ?? 0.6)
+      : comparison;
+    return {
+      source: wave.source,
+      sourceName: wave.name || (wave.source === 'video' ? (typeof state !== 'undefined' ? state.loadedVideoName : '') || '实拍视频音轨' : (score.audioSync?.bgmName || 'BGM 伴奏')),
+      durationSec: wave.durationSec || 0,
+      firstOnsetSec: wave.firstOnsetSec || 0,
+      wave,
+      comparison,
+      editComparison,
+      editBpm: roundBpmReadout(editBpm),
+      hasSeparateEditBpm: Math.abs(editBpm - baseBpm) > 0.05
+    };
   },
 
   getActiveWaveData(score) {
     if (!score) return null;
     if (this.buffers.has(score.id)) return { source: 'bgm', ...this.buffers.get(score.id) };
     if (this.videoTrackBuffers.has(score.id)) return { source: 'video', ...this.videoTrackBuffers.get(score.id) };
+    if (this.lastVideoAudio && typeof state !== 'undefined' && state.vidElement && !state.vidUsingSynthetic4K) {
+      this.videoTrackBuffers.set(score.id, this.lastVideoAudio);
+      return { source: 'video', ...this.lastVideoAudio };
+    }
     return null;
   },
 
@@ -920,7 +1233,11 @@ if (typeof window !== 'undefined') {
     scoreTimeToMediaTime,
     getSegmentBpms,
     computeWaveformPeaks,
+    extractMonoChannel,
+    roundBpmReadout,
     estimateOnsetsAndBpm,
+    estimateAccurateAudioBpm,
+    compareAudioBpmWithScore,
     snapTimeToNearestOnset,
     findFirstEffectiveNoteBeat,
     detectFirstEffectiveAudioOnset,

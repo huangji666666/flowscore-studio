@@ -593,8 +593,35 @@
      const chosenAcc = appearance?.accent || box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
      state.theme = (chosenInk.toUpperCase() === '#FFFFFF' || wantWhiteDefault) ? 'alpha-light' : 'alpha-ink';
      state.showFretboard = false;
-     state.showChordDiagrams = Boolean(state.overlayShowFlags.chordName);
-     state._activeOverlayFlags = state.overlayShowFlags;
+     const elVisOv = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score) : null;
+     const seOv = score?.stageElements || {};
+     const lcMods = score?.layoutConfig?.modules || {};
+     const effChordDiag = Boolean(
+      prevShowChordDiag !== false
+      && !seOv.hideHeaderChords
+      && (elVisOv ? elVisOv.showChordDiagrams !== false : true)
+      && (lcMods.chordHud ? lcMods.chordHud.visible !== false : true)
+      && state.overlayShowFlags.chordDiagrams !== false
+     );
+     const effTempoVis = (elVisOv ? elVisOv.showTempoTime !== false : true)
+      && (lcMods.tempoTime ? lcMods.tempoTime.visible !== false : true)
+      && state.overlayShowFlags.tempoTime !== false;
+     const effTitleVis = Boolean(
+      score?.title && (
+       (lcMods.titleCaption && lcMods.titleCaption.explicit === true)
+        ? lcMods.titleCaption.visible === true
+        : (typeof seOv.visibility?.showTitle === 'boolean' ? seOv.visibility.showTitle : Boolean(state.overlayShowFlags.songTitle))
+      )
+     );
+     const effFlags = {
+      ...state.overlayShowFlags,
+      songTitle: effTitleVis,
+      tempoTime: effTempoVis,
+      chordName: (elVisOv ? elVisOv.showChordName !== false : true) && state.overlayShowFlags.chordName !== false,
+      chordDiagrams: effChordDiag
+     };
+     state.showChordDiagrams = effChordDiag;
+     state._activeOverlayFlags = effFlags;
      state._customPaletteOverride = {
       bg: null,
       ink: chosenInk,
@@ -689,9 +716,10 @@
      if (vector) vector.globalAlpha = fade;
      ctx.restore();
      }
+     let clipMetroDrawInfo = null;
      if (typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
       const metroPos = locateMeasureAtTotalBeats(score, Math.max(0, scoreTimeSec) / getSecPerBeat(score));
-      MotionFxEngine.drawGraphicalMetronomeOverlay(foreground, cw, ch, score, metroPos.barIdx, metroPos.beatInBar, false, {
+      clipMetroDrawInfo = MotionFxEngine.drawGraphicalMetronomeOverlay(foreground, cw, ch, score, metroPos.barIdx, metroPos.beatInBar, false, {
        accentHex: chosenAcc,
        isDarkBg: bg === 'video' || bg === 'black' || wantWhiteDefault,
        skipBarlinePulse: true
@@ -705,16 +733,28 @@
        vector.lineWidth = 1.6;
        vector.strokeRect(ovX + 1, ovY + 1, ovW - 2, ovH - 2);
        vector.setLineDash([]);
-       vector.fillStyle = '#0071E3';
-       vector.fillRect(ovX + ovW - 5, ovY + ovH * 0.5 - 12, 6, 24);
-       vector.fillRect(ovX + ovW * 0.5 - 12, ovY + ovH - 5, 24, 6);
-       vector.fillRect(ovX + ovW - 8, ovY + ovH - 8, 9, 9);
+       const hPts = [
+        [ovX, ovY], [ovX + ovW * 0.5, ovY], [ovX + ovW, ovY],
+        [ovX, ovY + ovH * 0.5], [ovX + ovW, ovY + ovH * 0.5],
+        [ovX, ovY + ovH], [ovX + ovW * 0.5, ovY + ovH], [ovX + ovW, ovY + ovH]
+       ];
+       const hr = Math.max(4, Math.min(6, cw * 0.0045));
+       for (const [hx, hy] of hPts) {
+        vector.beginPath();
+        vector.arc(hx, hy, hr, 0, Math.PI * 2);
+        vector.fillStyle = '#FFFFFF';
+        vector.fill();
+        vector.strokeStyle = '#0071E3';
+        vector.lineWidth = 1.8;
+        vector.stroke();
+       }
       }
       if (window.WindowController && typeof window.WindowController.drawStageGuides === 'function') {
        window.WindowController.drawStageGuides(vector, cw, ch, state.vidOvBox);
       }
       showScoreSvg(compCanvas, vector);
       compCanvas._lastOverlayRect = { ovX, ovY, ovW, ovH, cw, ch };
+      compCanvas._lastMetroRect = clipMetroDrawInfo?.cornerRect ? { ...clipMetroDrawInfo.cornerRect, cw, ch } : null;
      }
      state.theme = prevTheme;
      state.cameraMode = prevCam;
@@ -847,7 +887,7 @@
      const wave = document.getElementById('vidWave');
      const generation = (wave ? (wave.generation || 0) : 0) + 1;
      if (wave) { wave.generation = generation; wave.hidden = true; }
-     if (f.size <= 96 * 1024 * 1024) {
+     if (f.size <= 220 * 1024 * 1024) {
       ensureAudio();
       f.arrayBuffer().then(bytes => audioCtx.decodeAudioData(bytes)).then(audio => {
        if (wave && generation !== wave.generation) return;
@@ -872,18 +912,22 @@
        }
        if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.registerVideoAudioBuffer === 'function') {
         const activeScore = getActiveScore();
-        const reg = BgmRuntime.registerVideoAudioBuffer(activeScore, audio);
+        const reg = BgmRuntime.registerVideoAudioBuffer(activeScore, audio, f.name || '实拍视频音轨');
         const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(activeScore) : null;
         if (reg && sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && reg.firstOnsetSec > 0.02) {
          if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
           window.TimelineDock.autoAlignFirstNote(activeScore, true);
-          showToast(`已自动将曲谱首音对齐至视频第 ${reg.firstOnsetSec.toFixed(2)}s 起声`);
          }
         }
         if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
         if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
+        if (window.WindowController && typeof window.WindowController.refresh === 'function') window.WindowController.refresh();
        }
-      }).catch(() => {});
+      }).catch(() => {
+       if (typeof showToast === 'function') showToast('视频已载入（未检出可解码音轨，可点击 BPM 手动/Tap 测速）');
+      });
+     } else if (typeof showToast === 'function') {
+      showToast('视频体积超过 220MB，已跳过自动测速；可点击 BPM 按钮手动或 Tap 测速');
      }
      v.src = url;
      v._blobUrl = url;
@@ -1283,6 +1327,17 @@
      persistScoreToBrowserCache(s);
      syncVideoStudioDurationToActiveScore(false);
      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     if (window.OsfTempoSync && typeof window.OsfTempoSync.refreshBanner === 'function') window.OsfTempoSync.refreshBanner();
+    }
+    const vbElClick = document.getElementById('vidBpmReadout');
+    if (vbElClick) {
+     vbElClick.style.cursor = 'pointer';
+     vbElClick.title = '点击打开速度 BPM 与视频自动测速对齐面板';
+     vbElClick.addEventListener('click', () => {
+      if (window.OsfTempoSync && typeof window.OsfTempoSync.openPopover === 'function') {
+       window.OsfTempoSync.openPopover(vbElClick);
+      }
+     });
     }
     document.getElementById('btnVidBpmMinus1').addEventListener('click', () => adjustVideoScoreBpm(-1));
     document.getElementById('btnVidBpmMinusHalf').addEventListener('click', () => adjustVideoScoreBpm(-0.5));
@@ -1344,9 +1399,45 @@
     };
     (() => {
      const vc = document.getElementById('videoCompositeCanvas');
-     let dragMode = null; // 'move' | 'resize-w' | 'resize-h' | 'resize-wh'
-     let downClientX = 0, downClientY = 0, maxMovePx = 0, startedInsideOv = false;
+     let dragMode = null; // 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e' | 'metro'
+     let downClientX = 0, downClientY = 0, maxMovePx = 0, startedInsideOv = false, startedOnMetro = false;
      let startPt = null, startBox = null;
+     let startMetroOff = null;
+     const hitTestCompositeMode = (pt) => {
+      const mr = vc._lastMetroRect;
+      if (mr && mr.active && mr.cw > 0 && mr.ch > 0) {
+       const mpx = pt.nx * mr.cw, mpy = pt.ny * mr.ch;
+       if (mpx >= mr.x - 6 && mpx <= mr.x + mr.w + 6 && mpy >= mr.y - 6 && mpy <= mr.y + mr.h + 6) {
+        return { mode: 'metro', insideOv: false, onMetro: true };
+       }
+      }
+      const lr = vc._lastOverlayRect;
+      if (!lr || !(lr.cw > 0 && lr.ch > 0)) return { mode: 'move', insideOv: true, onMetro: false };
+      const px = pt.nx * lr.cw, py = pt.ny * lr.ch;
+      const insideOv = px >= lr.ovX - 6 && px <= lr.ovX + lr.ovW + 6 && py >= lr.ovY - 6 && py <= lr.ovY + lr.ovH + 6;
+      const tolX = Math.max(16, lr.cw * 0.028);
+      const tolY = Math.max(16, lr.ch * 0.032);
+      const nearL = Math.abs(px - lr.ovX) <= tolX && py >= lr.ovY - tolY && py <= lr.ovY + lr.ovH + tolY;
+      const nearR = Math.abs(px - (lr.ovX + lr.ovW)) <= tolX && py >= lr.ovY - tolY && py <= lr.ovY + lr.ovH + tolY;
+      const nearT = Math.abs(py - lr.ovY) <= tolY && px >= lr.ovX - tolX && px <= lr.ovX + lr.ovW + tolX;
+      const nearB = Math.abs(py - (lr.ovY + lr.ovH)) <= tolY && px >= lr.ovX - tolX && px <= lr.ovX + lr.ovW + tolX;
+      if (nearT && nearL) return { mode: 'nw', insideOv: true, onMetro: false };
+      if (nearT && nearR) return { mode: 'ne', insideOv: true, onMetro: false };
+      if (nearB && nearL) return { mode: 'sw', insideOv: true, onMetro: false };
+      if (nearB && nearR) return { mode: 'se', insideOv: true, onMetro: false };
+      if (nearL) return { mode: 'w', insideOv: true, onMetro: false };
+      if (nearR) return { mode: 'e', insideOv: true, onMetro: false };
+      if (nearT) return { mode: 'n', insideOv: true, onMetro: false };
+      if (nearB) return { mode: 's', insideOv: true, onMetro: false };
+      return { mode: 'move', insideOv, onMetro: false };
+     };
+     const cursorForMode = (md) => {
+      if (md === 'nw' || md === 'se') return 'nwse-resize';
+      if (md === 'ne' || md === 'sw') return 'nesw-resize';
+      if (md === 'w' || md === 'e') return 'ew-resize';
+      if (md === 'n' || md === 's') return 'ns-resize';
+      return 'grab';
+     };
      const getPt = (e) => {
       const touch = e.touches && e.touches[0];
       const clientX = touch ? touch.clientX : e.clientX;
@@ -1371,23 +1462,23 @@
       const pt = getPt(e);
       startPt = pt;
       startBox = { ...state.vidOvBox };
-      const lr = vc._lastOverlayRect;
-      if (lr && lr.cw > 0 && lr.ch > 0) {
-       const px = pt.nx * lr.cw, py = pt.ny * lr.ch;
-       startedInsideOv = px >= lr.ovX - 6 && px <= lr.ovX + lr.ovW + 6 && py >= lr.ovY - 6 && py <= lr.ovY + lr.ovH + 6;
-       const nearRight = Math.abs(px - (lr.ovX + lr.ovW)) <= Math.max(18, lr.cw * 0.035) && py >= lr.ovY - 12 && py <= lr.ovY + lr.ovH + 12;
-       const nearBottom = Math.abs(py - (lr.ovY + lr.ovH)) <= Math.max(18, lr.ch * 0.035) && px >= lr.ovX - 12 && px <= lr.ovX + lr.ovW + 12;
-       if (nearRight && nearBottom) dragMode = 'resize-wh';
-       else if (nearRight) dragMode = 'resize-w';
-       else if (nearBottom) dragMode = 'resize-h';
-       else dragMode = 'move';
-      } else {
-       startedInsideOv = true;
-       dragMode = 'move';
+      const hit = hitTestCompositeMode(pt);
+      dragMode = hit.mode;
+      startedInsideOv = hit.insideOv;
+      startedOnMetro = hit.onMetro;
+      if (dragMode === 'metro' && typeof MotionFxEngine !== 'undefined' && curScore) {
+       const mv = MotionFxEngine.ensureScoreMetronomeVisual(curScore);
+       startMetroOff = { x: Number(mv.offsetX) || 0, y: Number(mv.offsetY) || 0 };
       }
      };
      const onMove = (e) => {
-      if (!dragMode || !startPt || !startBox) return;
+      if (!dragMode || !startPt || !startBox) {
+       if (e.target === vc) {
+        const h = hitTestCompositeMode(getPt(e));
+        vc.style.cursor = h.onMetro ? 'grab' : (h.insideOv ? cursorForMode(h.mode) : 'default');
+       }
+       return;
+      }
       const srcEv = e.touches && e.touches[0] ? e.touches[0] : e;
       const mvDist = Math.hypot((srcEv.clientX || 0) - downClientX, (srcEv.clientY || 0) - downClientY);
       if (mvDist > maxMovePx) maxMovePx = mvDist;
@@ -1396,6 +1487,18 @@
       const pt = getPt(e);
       const dx = pt.nx - startPt.nx;
       const dy = pt.ny - startPt.ny;
+      if (dragMode === 'metro' && startMetroOff && typeof MotionFxEngine !== 'undefined') {
+       const scM = getActiveScore();
+       if (scM) {
+        const mv = MotionFxEngine.ensureScoreMetronomeVisual(scM);
+        const mr = vc._lastMetroRect || { cw: 1280, ch: 720 };
+        const mSc = Math.max(0.48, Math.min(1.45, Math.min(mr.cw, mr.ch) / 560)) * Math.max(0.65, Math.min(1.7, Number(mv.scale) || 1));
+        mv.offsetX = Math.max(-280, Math.min(280, Math.round(startMetroOff.x + (dx * mr.cw) / mSc)));
+        mv.offsetY = Math.max(-220, Math.min(220, Math.round(startMetroOff.y + (dy * mr.ch) / mSc)));
+        renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+       }
+       return;
+      }
       if (dragMode === 'move') {
        const rawCx = Math.max(0.05, Math.min(0.95, startBox.cx + dx));
        const rawCy = Math.max(0.06, Math.min(0.94, startBox.cy + dy));
@@ -1408,19 +1511,40 @@
         state.vidOvBox.cy = rawCy;
        }
       } else {
-       if (dragMode === 'resize-w' || dragMode === 'resize-wh') {
-        state.vidOvBox.widthPct = Math.max(25, Math.min(100, Math.round(startBox.widthPct + dx * 200)));
+       let wP = startBox.widthPct;
+       let hP = startBox.heightPct;
+       let ncx = startBox.cx;
+       let ncy = startBox.cy;
+       if (dragMode.includes('e')) {
+        wP = Math.max(25, Math.min(100, startBox.widthPct + dx * 100));
+        ncx = startBox.cx + (wP - startBox.widthPct) / 200;
+       } else if (dragMode.includes('w')) {
+        wP = Math.max(25, Math.min(100, startBox.widthPct - dx * 100));
+        ncx = startBox.cx - (wP - startBox.widthPct) / 200;
        }
-       if (dragMode === 'resize-h' || dragMode === 'resize-wh') {
-        state.vidOvBox.heightPct = Math.max(10, Math.min(85, Math.round(startBox.heightPct + dy * 200)));
+       if (dragMode.includes('s')) {
+        hP = Math.max(10, Math.min(85, startBox.heightPct + dy * 100));
+        ncy = startBox.cy + (hP - startBox.heightPct) / 200;
+       } else if (dragMode.includes('n')) {
+        hP = Math.max(10, Math.min(85, startBox.heightPct - dy * 100));
+        ncy = startBox.cy - (hP - startBox.heightPct) / 200;
        }
+       state.vidOvBox.widthPct = Math.round(wP);
+       state.vidOvBox.heightPct = Math.round(hP);
+       state.vidOvBox.cx = +Math.max(0.05, Math.min(0.95, ncx)).toFixed(3);
+       state.vidOvBox.cy = +Math.max(0.06, Math.min(0.94, ncy)).toFixed(3);
       }
       syncVideoOverlayControlsUI();
       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      };
      const onUp = () => {
-      const wasShortClick = Boolean(dragMode && maxMovePx < 5 && startedInsideOv);
-      if (dragMode && startBox) {
+      const wasShortClick = Boolean(dragMode && maxMovePx < 5 && (startedInsideOv || startedOnMetro));
+      const wasMetroClick = Boolean(startedOnMetro && maxMovePx < 5);
+      const wasMetroDrag = Boolean(dragMode === 'metro' && maxMovePx >= 5);
+      if (wasMetroDrag) {
+       const scM = getActiveScore();
+       if (scM) persistScoreToBrowserCache(scM);
+      } else if (dragMode && startBox) {
        const prevBox = { ...startBox };
        const nextBox = { ...state.vidOvBox };
        if (!wasShortClick) saveClipPlacement();
@@ -1438,8 +1562,10 @@
        if (!wasShortClick) window.WindowController?.refresh?.();
       }
       dragMode = null;
+      startMetroOff = null;
+      startedOnMetro = false;
       if (wasShortClick && window.WorkbenchShell?.toggleSyncOverlayQuickBar) {
-       window.WorkbenchShell.toggleSyncOverlayQuickBar(vc._lastOverlayRect || null);
+       window.WorkbenchShell.toggleSyncOverlayQuickBar(vc._lastOverlayRect || null, wasMetroClick ? 'metronome' : '');
       }
      };
      vc.addEventListener('mousedown', onDown);

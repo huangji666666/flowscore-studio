@@ -66,7 +66,9 @@
     { key: 'scoreOverlay', label: '谱面主窗' },
     { key: 'standingCard', label: '立式舞台' },
     { key: 'fretboard', label: '底部指板' },
-    { key: 'chordHud', label: '和弦胶囊' },
+    { key: 'chordHud', label: '和弦图/胶囊' },
+    { key: 'tempoTime', label: '速度 / 拍号' },
+    { key: 'metronome', label: '图形节拍器' },
     { key: 'titleCaption', label: '曲名题字' }
   ];
 
@@ -83,6 +85,8 @@
           standingCard: { visible: true, locked: false },
           fretboard: { visible: false, locked: false },
           chordHud: { visible: true, locked: false },
+          tempoTime: { visible: true, locked: false },
+          metronome: { visible: false, locked: false },
           titleCaption: { visible: false, locked: false, explicit: false }
         },
         safeZone: 'none',
@@ -95,7 +99,7 @@
     for (const def of MODULE_DEFS) {
       if (!score.layoutConfig.modules[def.key]) {
         score.layoutConfig.modules[def.key] = {
-          visible: def.key !== 'fretboard' && def.key !== 'titleCaption',
+          visible: def.key !== 'fretboard' && def.key !== 'titleCaption' && def.key !== 'metronome',
           locked: false,
           ...(def.key === 'titleCaption' ? { explicit: false } : {})
         };
@@ -130,9 +134,21 @@
     const fretVis = cfg.modules.fretboard.visible === true;
     state.showFretboard = fretVis;
     if (state.vidOvBox) state.vidOvBox.neck = fretVis;
-    state.showChordDiagrams = cfg.modules.chordHud.visible !== false;
+    const chordVis = cfg.modules.chordHud.visible !== false;
+    state.showChordDiagrams = chordVis;
+    if (!score.stageElements || typeof score.stageElements !== 'object') score.stageElements = {};
+    if (!score.stageElements.visibility || typeof score.stageElements.visibility !== 'object') score.stageElements.visibility = {};
+    score.stageElements.hideHeaderChords = !chordVis;
+    score.stageElements.visibility.showChordDiagrams = chordVis;
+    const tempoVis = cfg.modules.tempoTime ? cfg.modules.tempoTime.visible !== false : true;
+    score.stageElements.visibility.showTempoTime = tempoVis;
+    if (cfg.modules.titleCaption?.explicit === true) {
+      score.stageElements.visibility.showTitle = cfg.modules.titleCaption.visible === true;
+    }
     if (state.overlayShowFlags) {
       state.overlayShowFlags.songTitle = cfg.modules.titleCaption.visible === true && cfg.modules.titleCaption.explicit === true;
+      state.overlayShowFlags.tempoTime = tempoVis;
+      state.overlayShowFlags.chordDiagrams = chordVis;
     }
   }
 
@@ -267,6 +283,44 @@
     container.replaceChildren();
     const root = document.createElement('div');
     root.className = 'osf-win-root';
+
+    // 0. Compact Video/Audio Auto-BPM Sync Card
+    const tempoInfo = (typeof BgmRuntime !== 'undefined' && typeof BgmRuntime.getTempoComparison === 'function')
+      ? BgmRuntime.getTempoComparison(score)
+      : null;
+    const tempoCmp = tempoInfo ? (tempoInfo.hasSeparateEditBpm ? tempoInfo.editComparison : tempoInfo.comparison) : null;
+    const tempoCard = document.createElement('section');
+    tempoCard.className = `studio-subcard osf-clip-tempo-card ${tempoCmp?.status === 'mismatch' ? 'is-warn' : ((tempoCmp?.status === 'matched' || tempoCmp?.status === 'harmonic_match') ? 'is-ok' : '')}`;
+    const curBaseBpm = typeof formatBpmDisplay === 'function' ? formatBpmDisplay(score.bpm || 96) : Math.round(score.bpm || 96);
+    const curEditBpm = typeof formatBpmDisplay === 'function' ? formatBpmDisplay(score.editBpm || curBaseBpm) : curBaseBpm;
+    tempoCard.innerHTML = `
+      <div class="osf-card-head">
+        <span>速度对拍 · 音视频测速</span>
+        <button type="button" class="osf-mini-reset" id="osfClipOpenTempoPop" data-open-tempo="1">调速面板</button>
+      </div>
+      <div class="osf-clip-tempo-line">
+        <span>谱面 <b>${curBaseBpm} BPM</b>${Math.abs(curEditBpm - curBaseBpm) > 0.05 ? ` · 对轨 <b>${curEditBpm}</b>` : ''}</span>
+        ${tempoCmp && tempoCmp.normalizedBpm
+          ? `<span class="osf-tempo-status-pill ${tempoCmp.status === 'mismatch' ? 'is-warn' : 'is-ok'}">${tempoCmp.status === 'mismatch' ? `实测 ${tempoCmp.normalizedBpm} (${tempoCmp.diffBpm > 0 ? '+' : ''}${tempoCmp.diffBpm})` : (tempoCmp.status === 'harmonic_match' ? `实测 ${tempoCmp.rawBpm} · 倍频一致` : `实测 ${tempoCmp.normalizedBpm} · 一致`)}</span>`
+          : `<span class="osf-tempo-status-pill">${hasRealVid ? '未检出稳定拍' : '待传视频/伴奏'}</span>`}
+      </div>
+      ${tempoCmp?.status === 'mismatch' && tempoCmp.normalizedBpm ? `
+        <div class="osf-seg-row" style="margin-top:6px;">
+          <button type="button" id="osfClipSyncBpmScore" aria-pressed="true">同步谱面 ${tempoCmp.normalizedBpm}</button>
+          <button type="button" id="osfClipSyncBpmEdit">仅对轨 ${tempoCmp.speedRatio.toFixed(2)}×</button>
+        </div>
+      ` : ''}
+    `;
+    tempoCard.querySelector('#osfClipOpenTempoPop').onclick = (e) => window.OsfTempoSync?.openPopover?.(e.currentTarget);
+    tempoCard.querySelector('#osfClipSyncBpmScore')?.addEventListener('click', () => {
+      if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(tempoCmp.normalizedBpm, `已同步谱面速度至 ${tempoCmp.normalizedBpm} BPM`);
+      refresh();
+    });
+    tempoCard.querySelector('#osfClipSyncBpmEdit')?.addEventListener('click', () => {
+      if (typeof applyVideoSyncEditBpm === 'function') applyVideoSyncEditBpm(tempoCmp.normalizedBpm, `已启用对轨变速 ${tempoCmp.normalizedBpm} BPM`);
+      refresh();
+    });
+    root.append(tempoCard);
 
     // 1. Minimalist PiP Score Layer Card
     const pipCard = document.createElement('section');
@@ -644,21 +698,42 @@
     const modMatrix = modCard.querySelector('.osf-mod-matrix');
     for (const def of MODULE_DEFS) {
       const st = cfg.modules[def.key] || { visible: true, locked: false };
+      const mvCur = (def.key === 'metronome' && typeof MotionFxEngine !== 'undefined') ? MotionFxEngine.ensureScoreMetronomeVisual(score) : null;
+      const mvOn = mvCur && typeof MotionFxEngine.resolveMetronomeLayers === 'function'
+        ? Object.values(MotionFxEngine.resolveMetronomeLayers(mvCur)).some(Boolean)
+        : Boolean(mvCur && mvCur.mode && mvCur.mode !== 'off');
+      const isShown = def.key === 'metronome' ? mvOn : (def.key === 'titleCaption' ? st.visible === true : st.visible !== false);
       const row = document.createElement('div');
       row.className = 'osf-mod-row';
       row.innerHTML = `
         <span class="osf-mod-label">${def.label}</span>
         <div class="osf-mod-actions">
-          <button type="button" class="osf-mod-vis" aria-pressed="${st.visible !== false}">${st.visible !== false ? '显示' : '隐藏'}</button>
+          <button type="button" class="osf-mod-vis" aria-pressed="${isShown}">${isShown ? '显示' : '隐藏'}</button>
           <button type="button" class="osf-mod-lock" aria-pressed="${Boolean(st.locked)}">${st.locked ? '已锁定' : '可拖拽'}</button>
         </div>
       `;
       row.querySelector('.osf-mod-vis').onclick = () => {
+        if (def.key === 'metronome' && typeof MotionFxEngine !== 'undefined') {
+          if (MotionFxEngine.setMetronomePresetMode) {
+            MotionFxEngine.setMetronomePresetMode(score, isShown ? 'off' : 'both');
+          } else if (mvCur) {
+            mvCur.mode = isShown ? 'off' : 'both';
+          }
+          cfg.modules.metronome.visible = !isShown;
+          persistScoreToBrowserCache?.(score);
+          if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+            renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+          }
+          window.StageDirectEditor?.renderDirectOverlay?.();
+          refresh();
+          return;
+        }
         applyBoxMutation(`切换 ${def.label} 显示`, (_, lc) => {
           const curVis = def.key === 'titleCaption' ? (lc.modules[def.key].visible === true) : (lc.modules[def.key].visible !== false);
           lc.modules[def.key].visible = !curVis;
           if (def.key === 'titleCaption') lc.modules[def.key].explicit = true;
         });
+        window.StageDirectEditor?.renderDirectOverlay?.();
         if (def.key === 'standingCard') {
           state.cameraMode = cfg.modules.standingCard.visible ? 'standing' : 'page';
           syncTransportUI();
@@ -818,6 +893,7 @@
   }
 
   globalScope.WindowController = {
+    ensureLayoutConfig,
     renderInto,
     refresh,
     syncFromScore,

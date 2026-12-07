@@ -829,11 +829,22 @@
       dot.className = on ? 'w-2 h-2 rounded-full bg-[#0071E3]' : 'w-2 h-2 rounded-full bg-[#86868B]';
      }
     }
-    function applyUnifiedScoreBpm(newBpm, toastMsg = '') {
+    function formatBpmDisplay(bpmVal) {
+     const n = Math.max(30, Math.min(260, Number(bpmVal) || 96));
+     const one = Math.round(n * 10) / 10;
+     return Math.abs(one - Math.round(one)) < 0.05 ? Math.round(one) : one;
+    }
+    function applyUnifiedScoreBpm(newBpm, toastMsg = '', opts = {}) {
      const s = getActiveScore();
      if (!s) return;
-     const clamped = Math.max(30, Math.min(240, Math.round(Number(newBpm) || 80)));
+     const clamped = Math.max(30, Math.min(240, formatBpmDisplay(newBpm || 80)));
      s.bpm = clamped;
+     if (!opts.keepEditBpm) {
+      s.editBpm = clamped;
+     }
+     if (s.audioSync && typeof s.audioSync === 'object') {
+      s.audioSync.baseBpm = clamped;
+     }
      s.bpmAutoAssigned = false;
      const inp = document.getElementById('stageBpmDirectInput');
      if (inp && document.activeElement !== inp) inp.value = String(clamped);
@@ -844,9 +855,11 @@
      const hb = document.getElementById('headerTempoBadge');
      if (hb) hb.textContent = String(clamped);
      const vb = document.getElementById('vidBpmReadout');
-     if (vb) vb.textContent = `${clamped} BPM`;
+     if (vb) vb.textContent = `${formatBpmDisplay(s.editBpm || clamped)} BPM`;
+     const lcdB = document.getElementById('osfLcdBpm');
+     if (lcdB) lcdB.textContent = String(clamped);
      document.querySelectorAll('.stage-bpm-preset').forEach((b) => {
-      const active = Number(b.dataset.quickbpm) === clamped;
+      const active = Math.abs(Number(b.dataset.quickbpm) - clamped) < 0.1;
       b.className = active
        ? 'stage-bpm-preset h-6 px-2 rounded bg-[#0071E3] text-white font-mono font-bold'
        : 'stage-bpm-preset h-6 px-2 rounded bg-[#F5F5F7] hover:bg-[#0071E3]/12 text-[#1D1D1F] font-mono font-semibold';
@@ -856,7 +869,52 @@
      if (typeof syncVideoStudioDurationToActiveScore === 'function') {
       syncVideoStudioDurationToActiveScore(false);
      }
+     if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function' && typeof getVideoStudioCurrentTime === 'function') {
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     }
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') {
+      window.TimelineDock.refresh();
+     }
+     if (window.WorkbenchShell && typeof window.WorkbenchShell.updateLcd === 'function') {
+      window.WorkbenchShell.updateLcd(s, state.currentTimeSec || 0);
+     }
+     if (window.StageDirectEditor && typeof window.StageDirectEditor.scheduleSyncOverlay === 'function') {
+      window.StageDirectEditor.scheduleSyncOverlay(false);
+     }
+     if (window.OsfTempoSync && typeof window.OsfTempoSync.refreshBanner === 'function') {
+      window.OsfTempoSync.refreshBanner();
+     }
      if (toastMsg) showToast(toastMsg);
+    }
+    function applyVideoSyncEditBpm(newBpm, toastMsg = '') {
+     const s = getActiveScore();
+     if (!s) return;
+     const clamped = Math.max(30, Math.min(260, formatBpmDisplay(newBpm || s.bpm || 96)));
+     s.editBpm = clamped;
+     const vb = document.getElementById('vidBpmReadout');
+     if (vb) vb.textContent = `${clamped} BPM`;
+     persistScoreToBrowserCache(s);
+     if (typeof syncVideoStudioDurationToActiveScore === 'function') {
+      syncVideoStudioDurationToActiveScore(false);
+     }
+     if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function' && typeof getVideoStudioCurrentTime === 'function') {
+      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+     }
+     if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') {
+      window.TimelineDock.refresh();
+     }
+     if (window.StageDirectEditor && typeof window.StageDirectEditor.scheduleSyncOverlay === 'function') {
+      window.StageDirectEditor.scheduleSyncOverlay(false);
+     }
+     if (window.OsfTempoSync && typeof window.OsfTempoSync.refreshBanner === 'function') {
+      window.OsfTempoSync.refreshBanner();
+     }
+     if (toastMsg) showToast(toastMsg);
+    }
+    if (typeof window !== 'undefined') {
+     window.formatBpmDisplay = formatBpmDisplay;
+     window.applyUnifiedScoreBpm = applyUnifiedScoreBpm;
+     window.applyVideoSyncEditBpm = applyVideoSyncEditBpm;
     }
     function syncStandingInstUI() {
      const s = getActiveScore();

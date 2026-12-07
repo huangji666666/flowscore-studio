@@ -338,6 +338,9 @@
     if (window.StageDirectEditor?.renderDirectOverlay) {
       window.StageDirectEditor.renderDirectOverlay();
     }
+    if (window.OsfTempoSync?.refreshBanner) {
+      window.OsfTempoSync.refreshBanner();
+    }
   }
 
   function isFullCenterStep() {
@@ -2566,7 +2569,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-          <span class="osf-brand-name">流动谱面工作箱 <small>v29.5.0</small></span>
+          <span class="osf-brand-name">流动谱面工作箱 <small>v29.6.0</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -2601,14 +2604,14 @@
         <button type="button" id="osfBtnToggleBottom" class="osf-icon-btn osf-desk-only" title="BGM 对拍时间轴" aria-label="切换底部时间轴">${svgEl(ICONS.dockB)}</button>
         <button type="button" id="osfBtnToggleRight" class="osf-icon-btn osf-desk-only" title="属性检查器" aria-label="切换右侧栏">${svgEl(ICONS.sidebarR)}</button>
         <div class="osf-appmode-group">
-          <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="当前：普通模式（点击切换高级模式 · 手机自动横屏）">
+          <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="当前：普通模式（点击切换高级模式 · 推荐横屏，竖屏自动自然渲染）">
             <svg class="osf-dl-svg-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6.4h11.6"/></svg><span>普通</span>
           </button>
-          <button type="button" id="osfBtnUiScale" class="osf-appmode-gear" aria-label="模式与界面比例设置" title="切换普通/高级模式、调节界面比例 (75%–115%) 与虚拟横屏">
+          <button type="button" id="osfBtnUiScale" class="osf-appmode-gear" aria-label="模式与界面比例设置" title="切换普通/高级模式、调节界面比例 (75%–115%) 与手动横屏视图">
             <svg class="osf-dl-svg-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.47 3.47l1.13 1.13M11.4 11.4l1.13 1.13M12.53 3.47L11.4 4.6M4.6 11.4l-1.13 1.13"/></svg>
           </button>
         </div>
-        <button type="button" id="osfBtnExitLandscape" class="osf-exit-land-btn" hidden title="退出虚拟横屏并返回普通竖屏模式">退回竖屏</button>
+        <button type="button" id="osfBtnExitLandscape" class="osf-exit-land-btn" hidden title="退出虚拟横屏并恢复正向竖屏渲染">退回竖屏</button>
         <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn is-attention" title="查看公告 · 添加到桌面与版本说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
         <div class="osf-theme-wrap">
@@ -3621,9 +3624,23 @@
     if (btnExitLand) {
       btnExitLand.onclick = () => {
         window.StageDirectEditor?.syncForcedLandscapeState?.(false);
-        if (window.StageDirectEditor?.getMode?.() === 'advanced') {
-          window.StageDirectEditor.setMode('standard', { skipOrientation: true });
-        }
+        if (typeof showToast === 'function') showToast('已退回正向竖屏渲染');
+      };
+    }
+    if (els.lcdBpm) {
+      els.lcdBpm.style.cursor = 'pointer';
+      els.lcdBpm.title = '点击打开速度 BPM 与音视频自动测速面板';
+      els.lcdBpm.onclick = (e) => {
+        e.stopPropagation();
+        window.OsfTempoSync?.openPopover?.(els.lcdBpm);
+      };
+    }
+    if (els.mobTransportInfo) {
+      els.mobTransportInfo.style.cursor = 'pointer';
+      els.mobTransportInfo.title = '点击打开速度 BPM 与音视频自动测速面板';
+      els.mobTransportInfo.onclick = (e) => {
+        e.stopPropagation();
+        window.OsfTempoSync?.openPopover?.(els.mobTransportInfo);
       };
     }
     const btnWelcomeGuide = document.getElementById('osfBtnWelcomeGuide');
@@ -3670,7 +3687,7 @@
     closeSyncOverlayQuickBar() {
       if (syncQuickBarEl) syncQuickBarEl.hidden = true;
     },
-    toggleSyncOverlayQuickBar(lastRect) {
+    toggleSyncOverlayQuickBar(lastRect, focusEl = '') {
       const host = document.getElementById('vidPreviewOuter');
       const score = getScore();
       if (!host || !score || activeStep !== 'sync') return;
@@ -3687,7 +3704,7 @@
           syncQuickBarEl.hidden = true;
         });
       }
-      if (!syncQuickBarEl.hidden) {
+      if (!syncQuickBarEl.hidden && !focusEl) {
         syncQuickBarEl.hidden = true;
         return;
       }
@@ -3695,14 +3712,53 @@
       const curSeg = ['1bar', '2bar', '4bar', 'row'].includes(cfg.segmentMode) ? cfg.segmentMode : 'row';
       const curFlow = cfg.flowMode || 'cursor';
       const curVoice = state?.voiceDisplayMode || 'merged';
+      const curStyle = state?.vidOvBox?.style || 'pure-alpha';
+      const lc = window.WindowController?.ensureLayoutConfig ? window.WindowController.ensureLayoutConfig(score) : (score.layoutConfig || {});
+      const se = score.stageElements || (score.stageElements = {});
+      if (!se.visibility || typeof se.visibility !== 'object') se.visibility = {};
+      const vis = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score) : {};
+      const isTitleOn = lc?.modules?.titleCaption?.explicit === true
+        ? lc.modules.titleCaption.visible === true
+        : Boolean(state?.overlayShowFlags?.songTitle);
+      const isTempoOn = vis.showTempoTime !== false && (lc?.modules?.tempoTime ? lc.modules.tempoTime.visible !== false : true);
+      const isChordOn = Boolean(state?.showChordDiagrams && !se.hideHeaderChords && vis.showChordDiagrams !== false && (lc?.modules?.chordHud ? lc.modules.chordHud.visible !== false : true));
+      const mv = typeof MotionFxEngine !== 'undefined' ? MotionFxEngine.ensureScoreMetronomeVisual(score) : null;
+      const isMetroOn = mv && typeof MotionFxEngine.resolveMetronomeLayers === 'function'
+        ? Object.values(MotionFxEngine.resolveMetronomeLayers(mv)).some(Boolean)
+        : Boolean(mv && mv.mode && mv.mode !== 'off');
+      const isNeckOn = Boolean(state?.vidOvBox?.neck);
+      const shownBpm = typeof formatBpmDisplay === 'function' ? formatBpmDisplay(score.editBpm || score.bpm || 96) : Math.round(score.bpm || 96);
+      const tInfo = typeof BgmRuntime !== 'undefined' && BgmRuntime.getTempoComparison ? BgmRuntime.getTempoComparison(score) : null;
+      const tCmp = tInfo ? (tInfo.hasSeparateEditBpm ? tInfo.editComparison : tInfo.comparison) : null;
+      const safeTitleVal = String(score.title || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
       const placeTop = (state?.vidOvBox?.cy ?? 0.8) >= 0.48;
       syncQuickBarEl.classList.toggle('is-above', placeTop);
       syncQuickBarEl.classList.toggle('is-below', !placeTop);
       syncQuickBarEl.innerHTML = `
         <div class="osf-sqb-head">
-          <span>叠谱快捷调节（与第 3 步双向同步）</span>
+          <span>${focusEl === 'metronome' ? '节拍器已选中 · 可直接拖动位置' : '叠谱与元素直编（与第 2/3 步同步）'}</span>
           <button type="button" class="osf-sqb-close" aria-label="关闭">×</button>
         </div>
+        <div class="osf-sqb-row">
+          <span class="osf-sqb-cap">元素</span>
+          <button type="button" data-sqb-el="title" aria-pressed="${isTitleOn}">曲名</button>
+          <button type="button" data-sqb-el="tempo" aria-pressed="${isTempoOn}">速度</button>
+          <button type="button" data-sqb-el="chords" aria-pressed="${isChordOn}">和弦图</button>
+          <button type="button" data-sqb-el="metronome" class="${focusEl === 'metronome' ? 'is-el-pulse' : ''}" aria-pressed="${isMetroOn}">节拍器</button>
+          ${!score.matteOnly ? `<button type="button" data-sqb-el="neck" aria-pressed="${isNeckOn}">指板</button>` : ''}
+        </div>
+        <div class="osf-sqb-row osf-sqb-meta-edit">
+          <span class="osf-sqb-cap">名称</span>
+          <input type="text" id="osfSqbTitleInp" class="osf-sqb-input" value="${safeTitleVal}" placeholder="输入曲名（留空隐藏）">
+          <button type="button" id="osfSqbBpmBtn" class="osf-sqb-bpm-btn ${tCmp?.status === 'mismatch' ? 'is-warn' : ''}" data-open-tempo="1">${shownBpm} BPM${tCmp?.status === 'mismatch' ? ` · 测${tCmp.normalizedBpm}` : ''}</button>
+        </div>
+        ${tCmp?.status === 'mismatch' && tCmp.normalizedBpm ? `
+          <div class="osf-sqb-row">
+            <span class="osf-sqb-cap">测速</span>
+            <button type="button" id="osfSqbSyncBpm" aria-pressed="true">同步谱面至 ${tCmp.normalizedBpm} BPM</button>
+            <button type="button" id="osfSqbSyncEdit">仅对轨 ${tCmp.speedRatio.toFixed(2)}×</button>
+          </div>
+        ` : ''}
         <div class="osf-sqb-row">
           <span class="osf-sqb-cap">声部</span>
           ${[['merged', '合并'], ['dual_row', '双行'], ['v1_only', '上行'], ['v2_only', '下行']].map(([k, l]) => `<button type="button" data-sqb-voice="${k}" aria-pressed="${curVoice === k}">${l}</button>`).join('')}
@@ -3715,16 +3771,99 @@
           <span class="osf-sqb-cap">动效</span>
           ${[['cursor', '跟拍'], ['conveyor', '履带'], ['cinematic_dof', '聚焦'], ['beat_bounce', '弹跳']].map(([k, l]) => `<button type="button" data-sqb-flow="${k}" aria-pressed="${curFlow === k}">${l}</button>`).join('')}
         </div>
+        <div class="osf-sqb-row">
+          <span class="osf-sqb-cap">底板</span>
+          ${[['pure-alpha', '纯透明'], ['frosted-light', '浅磨砂'], ['frosted-dark', '深磨砂']].map(([k, l]) => `<button type="button" data-sqb-bstyle="${k}" aria-pressed="${curStyle === k || (k === 'pure-alpha' && curStyle === 'pure-white')}">${l}</button>`).join('')}
+        </div>
       `;
-      const redrawSync = () => {
+      const redrawSync = (keepFocus = '') => {
         if (!score.isPublicDemo && typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(score);
+        if (typeof saveClipPlacement === 'function') saveClipPlacement();
         if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
           renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
         }
+        window.WindowController?.refresh?.();
+        window.StageDirectEditor?.renderDirectOverlay?.();
         syncQuickBarEl.hidden = true;
-        globalScope.WorkbenchShell.toggleSyncOverlayQuickBar(lastRect);
+        globalScope.WorkbenchShell.toggleSyncOverlayQuickBar(lastRect, keepFocus || 'keep');
       };
       syncQuickBarEl.querySelector('.osf-sqb-close').onclick = () => { syncQuickBarEl.hidden = true; };
+      syncQuickBarEl.querySelectorAll('[data-sqb-el]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.sqbEl;
+          if (k === 'title') {
+            const next = !isTitleOn;
+            se.visibility.showTitle = next;
+            if (lc?.modules?.titleCaption) { lc.modules.titleCaption.visible = next; lc.modules.titleCaption.explicit = true; }
+            if (state.overlayShowFlags) state.overlayShowFlags.songTitle = next;
+          } else if (k === 'tempo') {
+            const next = !isTempoOn;
+            se.visibility.showTempoTime = next;
+            if (lc?.modules?.tempoTime) lc.modules.tempoTime.visible = next;
+            if (state.overlayShowFlags) state.overlayShowFlags.tempoTime = next;
+          } else if (k === 'chords') {
+            const next = !isChordOn;
+            state.showChordDiagrams = next;
+            se.hideHeaderChords = !next;
+            se.visibility.showChordDiagrams = next;
+            if (lc?.modules?.chordHud) lc.modules.chordHud.visible = next;
+            if (state.overlayShowFlags) state.overlayShowFlags.chordDiagrams = next;
+          } else if (k === 'metronome' && typeof MotionFxEngine !== 'undefined') {
+            if (MotionFxEngine.setMetronomePresetMode) MotionFxEngine.setMetronomePresetMode(score, isMetroOn ? 'off' : 'both');
+            else if (mv) mv.mode = isMetroOn ? 'off' : 'both';
+            if (lc?.modules?.metronome) lc.modules.metronome.visible = !isMetroOn;
+          } else if (k === 'neck') {
+            const next = !isNeckOn;
+            state.vidOvBox.neck = next;
+            state.showFretboard = next;
+            if (lc?.modules?.fretboard) lc.modules.fretboard.visible = next;
+            const chk = document.getElementById('clipNeck');
+            if (chk) chk.checked = next;
+          }
+          redrawSync(k === 'metronome' ? 'metronome' : '');
+        };
+      });
+      const sqbTitle = syncQuickBarEl.querySelector('#osfSqbTitleInp');
+      if (sqbTitle) {
+        sqbTitle.onchange = () => {
+          const v = sqbTitle.value.trim();
+          if (!v) {
+            score.hasAuthoredTitle = false;
+            se.visibility.showTitle = false;
+            if (lc?.modules?.titleCaption) { lc.modules.titleCaption.visible = false; lc.modules.titleCaption.explicit = true; }
+            if (state.overlayShowFlags) state.overlayShowFlags.songTitle = false;
+          } else {
+            score.title = v;
+            score.badge = v;
+            score.hasAuthoredTitle = true;
+            se.visibility.showTitle = true;
+            if (lc?.modules?.titleCaption) { lc.modules.titleCaption.visible = true; lc.modules.titleCaption.explicit = true; }
+            if (state.overlayShowFlags) state.overlayShowFlags.songTitle = true;
+          }
+          updateLcd(score, state.currentTimeSec || 0);
+          redrawSync();
+        };
+      }
+      syncQuickBarEl.querySelector('#osfSqbBpmBtn')?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        window.OsfTempoSync?.openPopover?.(ev.currentTarget);
+      });
+      syncQuickBarEl.querySelector('#osfSqbSyncBpm')?.addEventListener('click', () => {
+        if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(tCmp.normalizedBpm, `已同步谱面速度至 ${tCmp.normalizedBpm} BPM`);
+        redrawSync();
+      });
+      syncQuickBarEl.querySelector('#osfSqbSyncEdit')?.addEventListener('click', () => {
+        if (typeof applyVideoSyncEditBpm === 'function') applyVideoSyncEditBpm(tCmp.normalizedBpm, `已启用对轨变速 ${tCmp.normalizedBpm} BPM`);
+        redrawSync();
+      });
+      syncQuickBarEl.querySelectorAll('[data-sqb-bstyle]').forEach((b) => {
+        b.onclick = () => {
+          const st = b.dataset.sqbBstyle;
+          state.vidOvBox.style = st;
+          state.vidOvBox.alpha = st === 'pure-alpha' ? 0 : (state.vidOvBox.alpha > 0.05 ? state.vidOvBox.alpha : 0.82);
+          redrawSync();
+        };
+      });
       syncQuickBarEl.querySelectorAll('[data-sqb-voice]').forEach((b) => {
         b.onclick = () => {
           const md = b.dataset.sqbVoice;

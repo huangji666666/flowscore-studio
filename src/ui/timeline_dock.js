@@ -588,6 +588,17 @@
     const bgmLabel = hasBgm
       ? `${sync.bgmName || 'BGM 伴奏'} (${(sync.bgmDurationSec || 0).toFixed(1)}s)`
       : (wave?.source === 'video' ? `实拍视频音轨 (${wave.durationSec.toFixed(1)}s)` : '未载入 BGM 伴奏');
+    const tempoCmp = (wave?.estimatedBpm && typeof ScoreTimeMap !== 'undefined' && typeof ScoreTimeMap.compareAudioBpmWithScore === 'function')
+      ? ScoreTimeMap.compareAudioBpmWithScore(wave.rawBpm ?? wave.estimatedBpm, score.bpm || 96, wave.confidence ?? 0.6)
+      : null;
+    const estTargetBpm = tempoCmp?.normalizedBpm || wave?.estimatedBpm;
+    const estBtnLabel = tempoCmp?.status === 'harmonic_match'
+      ? `实测 ${tempoCmp.rawBpm} (倍频一致)`
+      : (tempoCmp?.status === 'matched'
+          ? `实测 ${estTargetBpm} BPM (一致)`
+          : (tempoCmp?.status === 'mismatch'
+              ? `同步实测 ${estTargetBpm} BPM (${tempoCmp.diffBpm > 0 ? '+' : ''}${tempoCmp.diffBpm})`
+              : `同步估算 ${estTargetBpm} BPM`));
     barTop.innerHTML = `
       <div class="osf-tl-group">
         <button type="button" class="osf-btn-primary osf-tl-import-bgm">导入 BGM</button>
@@ -595,7 +606,7 @@
         <button type="button" id="osfTlVarTempoBtn" class="osf-tl-var-tempo" title="采用 Editroom FFT 频谱通量 + 低频重拍追踪，自动生成变速小节锚点">自动变速对拍</button>
         ${hasBgm ? '<button type="button" class="osf-tl-clear-bgm">移除</button>' : ''}
         <span class="osf-tl-meta" title="${bgmLabel}">${bgmLabel}</span>
-        ${wave?.estimatedBpm ? `<button type="button" class="osf-tl-apply-est">同步估算 ${wave.estimatedBpm} BPM</button>` : ''}
+        ${estTargetBpm ? `<button type="button" class="osf-tl-apply-est ${tempoCmp?.status === 'mismatch' ? 'is-warn' : ''}" data-est-bpm="${estTargetBpm}" title="${tempoCmp ? tempoCmp.harmonicLabel : '一键应用估算速度'}">${estBtnLabel}</button>` : ''}
       </div>
       <div class="osf-tl-group">
         <button type="button" id="osfTlSetInBtn" class="osf-tl-trim-in" title="将当前播放头设为剪辑入点 (IN)">设入点</button>
@@ -852,7 +863,12 @@
     const applyEstBtn = barTop.querySelector('.osf-tl-apply-est');
     if (applyEstBtn && wave?.estimatedBpm) {
       applyEstBtn.onclick = () => {
-        if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(wave.estimatedBpm, `已应用波形估算速度 ${wave.estimatedBpm} BPM`);
+        const targetBpm = Number(applyEstBtn.dataset.estBpm) || wave.estimatedBpm;
+        if (tempoCmp && tempoCmp.status !== 'mismatch' && window.OsfTempoSync?.openPopover) {
+          window.OsfTempoSync.openPopover(applyEstBtn);
+          return;
+        }
+        if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(targetBpm, `已将谱面速度同步为实测 ${targetBpm} BPM`);
         refresh();
       };
     }

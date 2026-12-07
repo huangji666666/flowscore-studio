@@ -3298,8 +3298,19 @@
      let basePanX = 0, baseTiltX = 0, baseTiltY = 0;
      let neckInertiaRaf = null;
      const getCanvasCoords = (e) => {
-      const rect = mainCanvas.getBoundingClientRect();
       const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+      if (window.OsfViewport && typeof window.OsfViewport.mapClientPoint === 'function' && window.OsfViewport.isForcedLandscape?.()) {
+       const mp = window.OsfViewport.mapClientPoint(t.clientX, t.clientY, mainCanvas);
+       return {
+        cx: mp.nx * mainCanvas.width,
+        cy: mp.ny * mainCanvas.height,
+        cssX: mp.x,
+        cssY: mp.y,
+        rectW: Math.max(1, mp.width),
+        rectH: Math.max(1, mp.height)
+       };
+      }
+      const rect = mainCanvas.getBoundingClientRect();
       const dprX = mainCanvas.width / Math.max(1, rect.width);
       const dprY = mainCanvas.height / Math.max(1, rect.height);
       return {
@@ -3400,7 +3411,16 @@
      }, { passive: false });
      mainCanvas.addEventListener('click', (e) => {
       if (neckMoved) { neckMoved = false; return; }
+      if (window.StageDirectEditor && typeof window.StageDirectEditor.consumeCanvasDragFlag === 'function' && window.StageDirectEditor.consumeCanvasDragFlag()) {
+       return;
+      }
       const pt = getCanvasCoords(e);
+      // Allow clicking corner metronome or visible header elements even during live playback
+      const sde = window.StageDirectEditor;
+      if (sde && typeof sde.hitTestCanvasElement === 'function') {
+       const hitMetro = sde.hitTestCanvasElement(pt.cx, pt.cy, { onlyKeys: ['metronome'], requireActive: true });
+       if (hitMetro && sde.focusCanvasElement?.(hitMetro)) return;
+      }
       const fb = mainCanvas._fretboardRect;
       if (fb && pt.cx >= fb.x0 && pt.cx <= fb.x1 && pt.cy >= fb.y0 && pt.cy <= fb.y1) {
        return;
@@ -3409,6 +3429,11 @@
       if (hitChord && !state.isPlaying) {
        openFloatingChordEditor(hitChord.mIdx);
        return;
+      }
+      const hitNoteEarly = (mainCanvas._hitNotes || []).find(hn => pt.cx >= hn.x0 && pt.cx <= hn.x1 && pt.cy >= hn.y0 && pt.cy <= hn.y1);
+      if (!hitNoteEarly && sde && typeof sde.hitTestCanvasElement === 'function') {
+       const hitEl = sde.hitTestCanvasElement(pt.cx, pt.cy, { onlyKeys: ['chords', 'tempo', 'title', 'fretboard'], requireActive: true });
+       if (hitEl && sde.focusCanvasElement?.(hitEl)) return;
       }
       if (!state.isPlaying || state.tapEditMode || state.activeWorkspace === 'editor') {
        if(state.activeWorkspace==='editor' && reviewCanvasPoint(pt.cx,pt.cy))return;
@@ -3578,7 +3603,7 @@
      });
     }
     window.addEventListener('resize', queueStageResize);
-    const CURRENT_APP_VERSION = '29.5.0';
+    const CURRENT_APP_VERSION = '29.6.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {

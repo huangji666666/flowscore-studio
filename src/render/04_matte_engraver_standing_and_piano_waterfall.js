@@ -3541,8 +3541,9 @@
       mOpts.paper = (!state._stageVideoBackdropActive && score.stageAppearance && c.canvas === mainCanvas) ? pal.bg : null;
       mOpts.foreground = foreground;
       const rawGeom = drawOriginalScoreWithLivePointer(c, realW, realH, score, barIdx, beatInBar, isCountIn, !state.isExporting, mOpts);
+     let matteMetroHit = null;
      if (typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
-       MotionFxEngine.drawGraphicalMetronomeOverlay(foreground || c, realW, realH, score, barIdx, beatInBar, isCountIn, {
+       matteMetroHit = MotionFxEngine.drawGraphicalMetronomeOverlay(foreground || c, realW, realH, score, barIdx, beatInBar, isCountIn, {
        accentHex: (mOpts && mOpts.accentHex) || pal.accent,
        isDarkBg: mMode === 'alpha-white' || mMode === 'screen-black',
        barGeom: rawGeom,
@@ -3552,11 +3553,11 @@
      if (cnv === mainCanvas && !state.isExporting) {
       mainCanvas._stageHitBoxes = {
        w: realW, h: realH, isMatte: true,
-       title: { x: realW * 0.28, y: 6, w: realW * 0.44, h: 30 },
-       tempo: { x: 16, y: 8, w: 150, h: 28 },
-       chords: { x: realW * 0.62, y: 8, w: realW * 0.24, h: 52 },
-       metronome: { x: realW - 146, y: 10, w: 132, h: 72 },
-       fretboard: { x: realW * 0.08, y: realH - 72, w: realW * 0.84, h: 62 },
+       title: { x: realW * 0.28, y: 6, w: realW * 0.44, h: 30, active: Boolean(score.title) },
+       tempo: { x: 16, y: 8, w: 150, h: 28, active: true },
+       chords: { x: realW * 0.62, y: 8, w: realW * 0.24, h: 52, active: Boolean(score.chordCropMode && score.chordCropMode !== 'off' && score.chordCrops?.length) },
+       metronome: matteMetroHit?.cornerRect || { x: realW - 146, y: 10, w: 132, h: 72, active: false },
+       fretboard: { x: realW * 0.08, y: realH - 72, w: realW * 0.84, h: 62, active: false },
        activeBar: rawGeom ? { bar: activeM?.bar || 1, x: rawGeom.barLeft, y: rawGeom.my0, w: Math.max(24, rawGeom.barRight - rawGeom.barLeft), h: Math.max(24, rawGeom.my1 - rawGeom.my0) } : null
       };
      }
@@ -3606,8 +3607,10 @@
      if (state._activeOverlayFlags) {
       const fl = state._activeOverlayFlags;
       const hdrParts = [];
+      const shownBpmRaw = Number(score.editBpm || score.bpm || 96);
+      const shownBpm = Math.abs(shownBpmRaw - Math.round(shownBpmRaw)) < 0.05 ? Math.round(shownBpmRaw) : +(shownBpmRaw.toFixed(1));
       if (fl.songTitle && score.title) hdrParts.push(score.title);
-      if (fl.tempoTime) hdrParts.push(`♩=${Math.round(score.bpm || 96)} (${score.beatsPerBar || 4}/${score.beatUnit || 4})`);
+      if (fl.tempoTime) hdrParts.push(`♩=${shownBpm} (${score.beatsPerBar || 4}/${score.beatUnit || 4})`);
       if (hdrParts.length > 0) {
        c.save();
        c.globalAlpha *= titleAlpha;
@@ -3617,16 +3620,39 @@
        c.restore();
        curTop += 28;
       }
+      if (hasHeaderChords && fl.chordDiagrams !== false && !isRibbonStrip) {
+       const cMul = Math.max(0.55, Math.min(1.25, (Number(se.chordScale) || 1.0) * 0.86));
+       const cAlpha = Math.max(0.15, Math.min(1.0, se.chordOpacity != null ? Number(se.chordOpacity) : 1.0));
+       const stepW = 58 * cMul;
+       const maxPerRow = Math.max(1, Math.min(score.chordDiagrams.length, Math.floor((virtW - sidePad * 2) / stepW)));
+       const shownDiags = score.chordDiagrams.slice(0, maxPerRow);
+       const totalDiagW = shownDiags.length * stepW;
+       const startDX = Math.max(sidePad, (virtW - totalDiagW) * 0.5) + chordDxHdr;
+       const diagRowY = curTop + 10 + (Number(se.chordOffsetY) || 0);
+       c.save();
+       c.globalAlpha *= cAlpha;
+       shownDiags.forEach((dg, dIdx) => {
+        drawChordDiagramMini(c, dg, startDX + dIdx * stepW, diagRowY, 0.72 * cMul, pal.ink, pal.inkSub, titleFont);
+       });
+       c.restore();
+       curTop += Math.round(52 * cMul);
+      }
      } else if (!isRibbonStrip && topOffsetVirt === 0 && !(state.showCompareSplit && !state.isExporting && state.origZoomMode === 'rowlock') && !isLiveMobileNarrow && state.cameraMode === 'page') {
       const drawTitle = Boolean(elVis.showTitle && score.title);
       const drawSub = Boolean(elVis.showSubtitle && score.subtitle);
       const drawTuning = Boolean(elVis.showTuning);
       const drawTempo = Boolean(elVis.showTempoTime);
       const anyTextHeader = drawTitle || drawSub || drawTuning || drawTempo;
+      const shownBpmRaw = Number(score.bpm || 96);
+      const shownBpm = Math.abs(shownBpmRaw - Math.round(shownBpmRaw)) < 0.05 ? Math.round(shownBpmRaw) : +(shownBpmRaw.toFixed(1));
+      const tempoStr = `♩ = ${shownBpm}  (${score.beatsPerBar || 4}/${score.beatUnit || 4})${score.capo > 0 ? `  ·  Capo ${score.capo}` : ''}`;
+      let titleTextW = 140;
+      let tempoTextW = 160;
       c.save();
       c.globalAlpha *= titleAlpha;
       if (drawTitle) {
        c.font = `700 ${Math.round(24 * state.titleScale)}px ${titleFont}`;
+       titleTextW = Math.max(96, Math.min(virtW * 0.58, scoreMeasureText(c, score.title).width + 28));
        c.fillStyle = pal.ink; c.textAlign = 'center';
        scoreFillText(c, score.title, virtW * 0.5 + titleDx, curTop + 20 + titleDy);
       }
@@ -3643,14 +3669,17 @@
       }
       if (drawTempo) {
        c.font = `700 14px ${titleFont}`;
+       tempoTextW = Math.max(108, Math.min(280, scoreMeasureText(c, tempoStr).width + 20));
        c.fillStyle = pal.ink; c.textAlign = 'left';
        const tempoY = drawTitle ? 54 : (drawTuning ? 34 : 18);
-       scoreFillText(c, `♩ = ${Math.round(score.bpm || 96)}  (${score.beatsPerBar || 4}/${score.beatUnit || 4})${score.capo > 0 ? `  ·  Capo ${score.capo}` : ''}`, sidePad + titleDx, curTop + tempoY + titleDy);
+       scoreFillText(c, tempoStr, sidePad + titleDx, curTop + tempoY + titleDy);
       }
       c.restore();
      if (stageHits) {
-      stageHits.title = { x: (virtW * 0.22 + titleDx) * vScale, y: (curTop - 2 + titleDy) * vScale, w: (virtW * 0.56) * vScale, h: (drawTitle ? 46 : 24) * vScale };
-      stageHits.tempo = { x: (sidePad - 6 + titleDx) * vScale, y: (curTop + (drawTitle ? 20 : 2) + titleDy) * vScale, w: 220 * vScale, h: 42 * vScale };
+      const titleX = virtW * 0.5 - titleTextW * 0.5 + titleDx;
+      const tempoYTop = curTop + (drawTitle ? 36 : (drawTuning ? 18 : 2)) + titleDy;
+      stageHits.title = { x: titleX * vScale, y: (curTop - 4 + titleDy) * vScale, w: titleTextW * vScale, h: (drawTitle ? (drawSub ? 50 : 34) : 22) * vScale, active: drawTitle };
+      stageHits.tempo = { x: (sidePad - 6 + titleDx) * vScale, y: tempoYTop * vScale, w: tempoTextW * vScale, h: 28 * vScale, active: drawTempo };
      }
      let hdrChordsWrapped = false;
      if (hasHeaderChords) {
@@ -3677,25 +3706,36 @@
        });
       c.restore();
       if (stageHits) {
-       stageHits.chords = { x: (startDX - 8) * vScale, y: (diagRowY - 16) * vScale, w: (totalDiagW + 16) * vScale, h: (58 * cMul) * vScale };
+      stageHits.chords = { x: (startDX - 8) * vScale, y: (diagRowY - 16) * vScale, w: (totalDiagW + 16) * vScale, h: (58 * cMul) * vScale, active: true };
       }
       }
      const textReserve = drawTitle ? (drawSub ? 74 : 66) : ((drawTuning && drawTempo) ? 48 : ((drawTuning || drawTempo) ? 32 : 8));
      curTop += hasHeaderChords ? (hdrChordsWrapped ? textReserve + 68 : Math.max(textReserve, 78)) : textReserve;
      } else if (!isRibbonStrip) {
-      const compactParts = [];
-      if (elVis.showTitle && (score.caption || score.title)) compactParts.push(score.caption || score.title);
-      if (elVis.showTempoTime) compactParts.push(`♩=${Math.round(score.bpm || 96)}  (${score.beatsPerBar || 4}/${score.beatUnit || 4})${score.capo > 0 ? ` · Capo ${score.capo}` : ''}`);
-      if (compactParts.length > 0) {
+     const shownBpmRaw = Number(score.bpm || 96);
+     const shownBpm = Math.abs(shownBpmRaw - Math.round(shownBpmRaw)) < 0.05 ? Math.round(shownBpmRaw) : +(shownBpmRaw.toFixed(1));
+     const compactTitle = (elVis.showTitle && (score.caption || score.title)) ? String(score.caption || score.title) : '';
+     const compactTempo = elVis.showTempoTime ? `♩=${shownBpm}  (${score.beatsPerBar || 4}/${score.beatUnit || 4})${score.capo > 0 ? ` · Capo ${score.capo}` : ''}` : '';
+     if (compactTitle || compactTempo) {
        c.save();
        c.globalAlpha *= titleAlpha;
        c.font = `700 ${Math.round(15 * state.titleScale)}px ${titleFont}`;
        c.fillStyle = pal.ink; c.textAlign = 'left';
-       scoreFillText(c, compactParts.join('  ·  '), sidePad + titleDx, curTop + 14 + titleDy);
+      const baseX = sidePad + titleDx;
+      const sepStr = '  ·  ';
+      const sepW = (compactTitle && compactTempo) ? scoreMeasureText(c, sepStr).width : 0;
+      const tW = compactTitle ? scoreMeasureText(c, compactTitle).width : 0;
+      const mW = compactTempo ? scoreMeasureText(c, compactTempo).width : 0;
+      const fullLine = compactTitle && compactTempo ? `${compactTitle}${sepStr}${compactTempo}` : (compactTitle || compactTempo);
+      scoreFillText(c, fullLine, baseX, curTop + 14 + titleDy);
        c.restore();
        if (stageHits) {
-        stageHits.title = { x: (sidePad + titleDx) * vScale, y: (curTop - 2 + titleDy) * vScale, w: (virtW * 0.56) * vScale, h: 28 * vScale };
-        stageHits.tempo = { x: (sidePad + titleDx) * vScale, y: (curTop - 2 + titleDy) * vScale, w: 220 * vScale, h: 28 * vScale };
+       if (compactTitle) {
+        stageHits.title = { x: (baseX - 4) * vScale, y: (curTop - 2 + titleDy) * vScale, w: (tW + 10) * vScale, h: 28 * vScale, active: true };
+       }
+       if (compactTempo) {
+        stageHits.tempo = { x: (baseX + tW + sepW - 4) * vScale, y: (curTop - 2 + titleDy) * vScale, w: (mW + 12) * vScale, h: 28 * vScale, active: true };
+       }
        }
        curTop += 30;
       } else {
@@ -4192,16 +4232,16 @@
       renderMiniFretboard(c, sidePad, virtH - fretH - 10 + fretOffY, virtW - sidePad * 2, fretH, activeM, beatInBar, score, pal);
      c.restore();
      if (stageHits) {
-      stageHits.fretboard = { x: sidePad * vScale, y: (virtH - fretH - 10) * vScale, w: (virtW - sidePad * 2) * vScale, h: fretH * vScale };
+     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - fretH - 10) * vScale, w: (virtW - sidePad * 2) * vScale, h: fretH * vScale, active: true };
      }
     } else if (stageHits && !isDrumTrack(score)) {
-     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - 72) * vScale, w: (virtW - sidePad * 2) * vScale, h: 60 * vScale };
+    stageHits.fretboard = { x: sidePad * vScale, y: (virtH - 72) * vScale, w: (virtW - sidePad * 2) * vScale, h: 60 * vScale, active: false };
     }
     if (stageHits) {
      if (!stageHits.chords) {
-      stageHits.chords = { x: (virtW - sidePad - 310) * vScale, y: (topOffsetVirt + 22) * vScale, w: 155 * vScale, h: 52 * vScale };
+     stageHits.chords = { x: (virtW - sidePad - 310) * vScale, y: (topOffsetVirt + 22) * vScale, w: 155 * vScale, h: 52 * vScale, active: false };
      }
-     stageHits.metronome = { x: (realW - 146), y: 10, w: 132, h: 72 };
+    stageHits.metronome = { x: (realW - 146), y: 10, w: 132, h: 72, active: false };
      mainCanvas._stageHitBoxes = stageHits;
      }
      if (isCountIn) {
@@ -4216,12 +4256,56 @@
      } finally {
       c.restore();
      }
+    let metroDrawInfo = null;
      if (!state._suppressInnerMetronome && typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
-      MotionFxEngine.drawGraphicalMetronomeOverlay(c, realW, realH, score, barIdx, beatInBar, isCountIn, {
+     metroDrawInfo = MotionFxEngine.drawGraphicalMetronomeOverlay(c, realW, realH, score, barIdx, beatInBar, isCountIn, {
        accentHex: pal.accent,
       isDarkBg: state.theme === 'screen-black' || state.theme === 'alpha-light',
       barGeom: gpActiveBarGeom
       });
      }
+    if (stageHits && metroDrawInfo && metroDrawInfo.cornerRect) {
+     stageHits.metronome = metroDrawInfo.cornerRect;
+    }
+    const isVectorExport = typeof ScoreSvgContext !== 'undefined' && c instanceof ScoreSvgContext;
+    if (cnv === mainCanvas && !state.isExporting && !isVectorExport && state._activeStageElement && stageHits) {
+     const selKey = state._activeStageElement;
+     const hr = stageHits[selKey];
+     const selLabels = { title: '曲名 · 可拖动', tempo: '速度 BPM', chords: '和弦图 · 可拖动', metronome: '节拍器 · 可拖动', fretboard: '底部指板' };
+     if (hr && hr.w > 4 && hr.h > 4 && selLabels[selKey]) {
+      const pad = 4;
+      const rx = Math.max(2, hr.x - pad);
+      const ry = Math.max(2, hr.y - pad);
+      const rw = Math.min(realW - rx - 2, hr.w + pad * 2);
+      const rh = Math.min(realH - ry - 2, hr.h + pad * 2);
+      c.save();
+      c.fillStyle = hr.active === false ? 'rgba(0, 113, 227, 0.06)' : 'rgba(0, 113, 227, 0.10)';
+      c.strokeStyle = '#0071E3';
+      c.lineWidth = 1.75;
+      c.setLineDash(hr.active === false ? [5, 4] : [6, 3]);
+      c.beginPath();
+      if (c.roundRect) c.roundRect(rx, ry, rw, rh, 8);
+      else c.rect(rx, ry, rw, rh);
+      c.fill();
+      c.stroke();
+      c.setLineDash([]);
+      const tagTxt = hr.active === false ? `${selLabels[selKey].split(' · ')[0]} (已隐藏)` : selLabels[selKey];
+      c.font = '600 10.5px "Inter", "OpenScoreFlow CJK", sans-serif';
+      const tw = Math.min(realW - 12, scoreMeasureText(c, tagTxt).width + 12);
+      const th = 18;
+      const tx = Math.max(4, Math.min(realW - tw - 4, rx));
+      const ty = ry >= th + 4 ? ry - th - 3 : Math.min(realH - th - 4, ry + rh + 3);
+      c.fillStyle = '#0071E3';
+      c.beginPath();
+      if (c.roundRect) c.roundRect(tx, ty, tw, th, 9);
+      else c.rect(tx, ty, tw, th);
+      c.fill();
+      c.fillStyle = '#FFFFFF';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      scoreFillText(c, tagTxt, tx + 6, ty + th * 0.5 + 0.5);
+      c.restore();
+     }
+    }
      return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
     }

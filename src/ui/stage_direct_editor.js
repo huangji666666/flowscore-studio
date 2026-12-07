@@ -82,6 +82,16 @@
   let forcedLandscapeActive = false;
   let uiScalePct = 100;
   let modePopEl = null;
+  let advPortraitBannerEl = null;
+  let advPortraitDismissed = false;
+  let tempoAlertEl = null;
+  let globalTempoPopEl = null;
+  let dismissedTempoKeys = new Set();
+  let tempoTapTracker = null;
+  let canvasElJustDragged = false;
+  let canvasDragBound = false;
+  let pulseTimerId = 0;
+  let pulsedElKey = null;
 
   const OsfViewport = {
     isForcedLandscape() {
@@ -130,6 +140,31 @@
         return { dx: dy, dy: -dx };
       }
       return { dx, dy };
+    },
+    detectDeviceProfile() {
+      const { w, h } = OsfViewport.getPhysicalSize();
+      const shortEdge = Math.min(w, h);
+      const longEdge = Math.max(w, h);
+      const isPortrait = h > w + 20;
+      const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+      const maxTouch = typeof navigator !== 'undefined' ? (Number(navigator.maxTouchPoints) || 0) : 0;
+      const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(pointer: coarse)').matches
+        : false;
+      const noHover = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(hover: none)').matches
+        : false;
+      const isIpad = /Macintosh/i.test(ua) && maxTouch > 1;
+      const uaMobile = /iPhone|iPod|Android.*Mobile|Windows Phone|Mobile Safari|HarmonyOS/i.test(ua);
+      const uaTablet = /iPad|Android(?!.*Mobile)|Tablet/i.test(ua) || isIpad;
+      const isTouchMobile = Boolean(uaMobile || (coarse && noHover && maxTouch > 0 && shortEdge <= 540));
+      const isTablet = Boolean(!isTouchMobile && (uaTablet || (coarse && maxTouch > 0 && shortEdge <= 1024)));
+      const isDesktop = !isTouchMobile && !isTablet;
+      const isDesktopNarrow = Boolean(isDesktop && (isPortrait || w < 900));
+      const label = isTouchMobile
+        ? (isPortrait ? '手机竖屏' : '手机横屏')
+        : (isTablet ? (isPortrait ? '平板竖屏' : '平板横屏') : (isPortrait ? '电脑窄窗竖屏' : '电脑横屏'));
+      return { isTouchMobile, isTablet, isDesktop, isDesktopNarrow, isPortrait, isLandscape: !isPortrait, shortEdge, longEdge, w, h, label };
     },
     recommendUiScale() {
       const { w, h } = OsfViewport.getPhysicalSize();
@@ -433,14 +468,653 @@
     return String(str ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   }
 
+  function fmtBpm(val) {
+    if (typeof formatBpmDisplay === 'function') return formatBpmDisplay(val);
+    const n = Math.max(30, Math.min(260, Number(val) || 96));
+    const one = Math.round(n * 10) / 10;
+    return Math.abs(one - Math.round(one)) < 0.05 ? Math.round(one) : one;
+  }
+
+  function syncElementVisibilityToLayout(score, opts = {}) {
+    if (!score || typeof state === 'undefined') return;
+    const se = ensureStageElements(score);
+    const vis = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score) : {};
+    if (window.WindowController && typeof window.WindowController.ensureLayoutConfig === 'function') {
+      const lc = window.WindowController.ensureLayoutConfig(score);
+      if (lc && lc.modules) {
+        if (opts.explicitTitle && lc.modules.titleCaption) {
+          lc.modules.titleCaption.visible = Boolean(vis.showTitle && score.title);
+          lc.modules.titleCaption.explicit = true;
+        }
+        if (lc.modules.chordHud) {
+          lc.modules.chordHud.visible = Boolean(state.showChordDiagrams && !se.hideHeaderChords && vis.showChordDiagrams !== false);
+        }
+        if (lc.modules.fretboard) {
+          lc.modules.fretboard.visible = Boolean(state.showFretboard && !se.fretMinimized);
+        }
+        if (lc.modules.tempoTime) {
+          lc.modules.tempoTime.visible = vis.showTempoTime !== false;
+        }
+      }
+    }
+    if (state.overlayShowFlags) {
+      if (opts.explicitTitle) {
+        state.overlayShowFlags.songTitle = Boolean(vis.showTitle && score.title);
+      }
+      state.overlayShowFlags.tempoTime = vis.showTempoTime !== false;
+      state.overlayShowFlags.chordName = vis.showChordName !== false;
+      state.overlayShowFlags.chordDiagrams = Boolean(state.showChordDiagrams && !se.hideHeaderChords && vis.showChordDiagrams !== false);
+    }
+    if (state.vidOvBox && opts.syncNeck) {
+      state.vidOvBox.neck = Boolean(state.showFretboard && !se.fretMinimized);
+    }
+  }
+
+  function popoverToStageEl(kind) {
+    if (kind === 'meta') return 'title';
+    if (kind === 'tempo') return 'tempo';
+    if (kind === 'chords') return 'chords';
+    if (kind === 'metronome') return 'metronome';
+    if (kind === 'fretboard') return 'fretboard';
+    return null;
+  }
+
+  function pulseToolbarElement(elKey) {
+    pulsedElKey = elKey || null;
+    if (pulseTimerId) clearTimeout(pulseTimerId);
+    if (!directLayerEl || !elKey) return;
+    directLayerEl.querySelectorAll('.is-el-pulse').forEach((n) => n.classList.remove('is-el-pulse'));
+    const selMap = {
+      title: '[data-el="title"]',
+      tempo: '[data-el="tempo"]',
+      chords: '[data-el="chords"]',
+      metronome: '[data-el="metronome"]',
+      fretboard: '.is-fret-box, .osf-dl-fret-min-bar',
+      game3d: '[data-el="game3d"]'
+    };
+    const target = directLayerEl.querySelector(selMap[elKey] || `[data-el="${elKey}"]`);
+    if (target) {
+      target.classList.add('is-el-pulse');
+      try { target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+      pulseTimerId = setTimeout(() => {
+        target.classList.remove('is-el-pulse');
+        pulsedElKey = null;
+      }, 1400);
+    }
+  }
+
+  function setActiveStageElement(elKey) {
+    if (typeof state === 'undefined') return;
+    const prev = state._activeStageElement || null;
+    const next = elKey || null;
+    if (prev !== next) {
+      state._activeStageElement = next;
+      const sc = getScore();
+      if (sc && typeof renderFrameDeterministic === 'function') {
+        renderFrameDeterministic(state.currentTimeSec || 0);
+      }
+    }
+  }
+
+  function hitTestCanvasElement(cx, cy, opts = {}) {
+    const cnv = typeof document !== 'undefined' ? document.getElementById('scoreCanvas') : null;
+    const hits = cnv && cnv._stageHitBoxes;
+    if (!hits) return null;
+    const keys = Array.isArray(opts.onlyKeys) && opts.onlyKeys.length
+      ? opts.onlyKeys
+      : ['metronome', 'chords', 'tempo', 'title', 'fretboard'];
+    const pad = Number(opts.pad ?? 6);
+    for (const k of keys) {
+      const r = hits[k];
+      if (!r || !(r.w > 4 && r.h > 4)) continue;
+      if (opts.requireActive && r.active === false) continue;
+      if (cx >= r.x - pad && cx <= r.x + r.w + pad && cy >= r.y - pad && cy <= r.y + r.h + pad) {
+        return k;
+      }
+    }
+    return null;
+  }
+
+  function focusCanvasElement(elKey, opts = {}) {
+    if (!elKey) return false;
+    const popMap = {
+      title: 'meta',
+      tempo: 'tempo',
+      chords: 'chords',
+      metronome: 'metronome',
+      fretboard: 'fretboard',
+      game3d: 'fretboard'
+    };
+    const popKind = popMap[elKey];
+    if (!popKind) return false;
+    if (elKey === 'game3d') activeStageLayerSel = 'game3d';
+    showDirectOverlays = true;
+    activePopover = popKind;
+    if (typeof state !== 'undefined') {
+      state._stageCropEditing = false;
+      state._activeStageElement = elKey;
+    }
+    renderDirectOverlay();
+    pulseToolbarElement(elKey);
+    const sc = getScore();
+    if (sc && typeof renderFrameDeterministic === 'function') {
+      renderFrameDeterministic(state.currentTimeSec || 0);
+    }
+    if (opts.focusInput !== false && knobDockEl) {
+      requestAnimationFrame(() => {
+        if (elKey === 'title') {
+          const inp = knobDockEl.querySelector('#osfDlTitleInp');
+          if (inp && !OsfViewport.detectDeviceProfile().isTouchMobile) { inp.focus(); inp.select(); }
+        } else if (elKey === 'tempo') {
+          const inp = knobDockEl.querySelector('#osfDlTempoBpmInp');
+          if (inp && !OsfViewport.detectDeviceProfile().isTouchMobile) { inp.focus(); inp.select(); }
+        }
+      });
+    }
+    requestRefitStage();
+    return true;
+  }
+
+  function initCanvasElementDrag() {
+    if (canvasDragBound || typeof document === 'undefined') return;
+    const cnv = document.getElementById('scoreCanvas');
+    if (!cnv) return;
+    canvasDragBound = true;
+    let dragEl = null; // 'title' | 'chords' | 'metronome'
+    let startClientX = 0;
+    let startClientY = 0;
+    let startOffX = 0;
+    let startOffY = 0;
+    let moved = false;
+    const clientToCanvas = (clientX, clientY) => {
+      if (OsfViewport.isForcedLandscape()) {
+        const mp = OsfViewport.mapClientPoint(clientX, clientY, cnv);
+        return { cx: mp.nx * cnv.width, cy: mp.ny * cnv.height, w: mp.width, h: mp.height };
+      }
+      const r = cnv.getBoundingClientRect();
+      return {
+        cx: (clientX - r.left) * (cnv.width / Math.max(1, r.width)),
+        cy: (clientY - r.top) * (cnv.height / Math.max(1, r.height)),
+        w: Math.max(1, r.width),
+        h: Math.max(1, r.height)
+      };
+    };
+    cnv.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (window.WorkbenchShell?.getActiveStep && window.WorkbenchShell.getActiveStep() !== 'stage') return;
+      if (typeof state !== 'undefined' && state._stageCropEditing) return;
+      const sc = getScore();
+      if (!sc) return;
+      const pt = clientToCanvas(e.clientX, e.clientY);
+      const hit = hitTestCanvasElement(pt.cx, pt.cy, { onlyKeys: ['metronome', 'chords', 'title'], requireActive: true, pad: 4 });
+      if (!hit) return;
+      const se = ensureStageElements(sc);
+      dragEl = hit;
+      moved = false;
+      startClientX = e.clientX;
+      startClientY = e.clientY;
+      if (hit === 'title') {
+        startOffX = Number(se.titleOffsetX) || 0;
+        startOffY = Number(se.titleOffsetY) || 0;
+      } else if (hit === 'chords') {
+        startOffX = Number(se.chordOffsetX) || 0;
+        startOffY = Number(se.chordOffsetY) || 0;
+      } else if (hit === 'metronome' && typeof MotionFxEngine !== 'undefined') {
+        const mv = MotionFxEngine.ensureScoreMetronomeVisual(sc);
+        startOffX = Number(mv.offsetX) || 0;
+        startOffY = Number(mv.offsetY) || 0;
+      }
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragEl) {
+        if (e.target === cnv && (!window.WorkbenchShell?.getActiveStep || window.WorkbenchShell.getActiveStep() === 'stage')) {
+          const pt = clientToCanvas(e.clientX, e.clientY);
+          const hoverDrag = hitTestCanvasElement(pt.cx, pt.cy, { onlyKeys: ['metronome', 'chords', 'title'], requireActive: true, pad: 4 });
+          const hoverClick = hoverDrag || hitTestCanvasElement(pt.cx, pt.cy, { onlyKeys: ['tempo', 'fretboard'], requireActive: true, pad: 4 });
+          if (hoverDrag) cnv.style.cursor = 'grab';
+          else if (hoverClick) cnv.style.cursor = 'pointer';
+          else if (cnv.style.cursor === 'grab' || cnv.style.cursor === 'pointer') cnv.style.cursor = '';
+        }
+        return;
+      }
+      const md = OsfViewport.mapClientDelta(e.clientX - startClientX, e.clientY - startClientY);
+      if (!moved && Math.hypot(md.dx, md.dy) < 6) return;
+      moved = true;
+      canvasElJustDragged = true;
+      const sc = getScore();
+      if (!sc) return;
+      const se = ensureStageElements(sc);
+      const r = OsfViewport.getLogicalRect(cnv);
+      const vs = cnv._currentVirtScale || 1;
+      const pxToVirtX = (cnv.width / Math.max(1, r.width)) / Math.max(0.25, vs);
+      const pxToVirtY = (cnv.height / Math.max(1, r.height)) / Math.max(0.25, vs);
+      if (typeof state !== 'undefined') state._activeStageElement = dragEl;
+      if (dragEl === 'title') {
+        se.titleOffsetX = Math.max(-220, Math.min(220, Math.round(startOffX + md.dx * pxToVirtX)));
+        se.titleOffsetY = Math.max(-60, Math.min(120, Math.round(startOffY + md.dy * pxToVirtY)));
+      } else if (dragEl === 'chords') {
+        se.chordOffsetX = Math.max(-220, Math.min(220, Math.round(startOffX + md.dx * pxToVirtX)));
+        se.chordOffsetY = Math.max(-80, Math.min(120, Math.round(startOffY + md.dy * pxToVirtY)));
+      } else if (dragEl === 'metronome' && typeof MotionFxEngine !== 'undefined') {
+        const mv = MotionFxEngine.ensureScoreMetronomeVisual(sc);
+        const mScale = Math.max(0.45, Math.min(1.6, (Number(mv.scale) || 1) * Math.min(cnv.width, cnv.height) / 560));
+        const pxX = (cnv.width / Math.max(1, r.width)) / mScale;
+        const pxY = (cnv.height / Math.max(1, r.height)) / mScale;
+        mv.offsetX = Math.max(-260, Math.min(260, Math.round(startOffX + md.dx * pxX)));
+        mv.offsetY = Math.max(-200, Math.min(200, Math.round(startOffY + md.dy * pxY)));
+      }
+      cnv.style.cursor = 'grabbing';
+      redrawStageNow(sc);
+    });
+    const endElDrag = () => {
+      if (!dragEl) return;
+      const finishedEl = dragEl;
+      const didMove = moved;
+      dragEl = null;
+      moved = false;
+      cnv.style.cursor = '';
+      if (didMove) {
+        const sc = getScore();
+        if (sc) {
+          if (typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(sc);
+          focusCanvasElement(finishedEl, { focusInput: false });
+        }
+        setTimeout(() => { canvasElJustDragged = false; }, 120);
+      }
+    };
+    window.addEventListener('pointerup', endElDrag);
+    window.addEventListener('pointercancel', endElDrag);
+  }
+
+  function buildTempoPanelInnerHtml(score, prefix = 'osfDlTempo') {
+    const baseBpm = fmtBpm(score?.bpm || 96);
+    const editBpm = fmtBpm(score?.editBpm || baseBpm);
+    const hasSepEdit = Math.abs(editBpm - baseBpm) > 0.05;
+    const info = (typeof BgmRuntime !== 'undefined' && typeof BgmRuntime.getTempoComparison === 'function')
+      ? BgmRuntime.getTempoComparison(score)
+      : null;
+    const cmp = info?.comparison || null;
+    const srcLabel = info ? (info.source === 'video' ? '视频音轨' : '伴奏 BGM') : '';
+    const confPct = cmp ? Math.round((cmp.confidence || 0) * 100) : 0;
+    const isMatched = cmp && (cmp.status === 'matched' || cmp.status === 'harmonic_match');
+    const isMismatch = cmp && cmp.status === 'mismatch';
+    const badgeCls = isMismatch ? 'is-warn' : (isMatched ? 'is-ok' : '');
+    const badgeTxt = !cmp
+      ? '未载入音视频'
+      : (cmp.status === 'matched'
+          ? '节拍一致'
+          : (cmp.status === 'harmonic_match'
+              ? (cmp.harmonicKind === 'double' ? '2× 倍频一致' : '倍频一致')
+              : (cmp.status === 'mismatch' ? `偏差 ${cmp.diffBpm > 0 ? '+' : ''}${cmp.diffBpm} BPM` : '节拍不明显')));
+    return `
+      <div class="osf-tempo-main-row">
+        <div class="osf-tempo-input-wrap">
+          <button type="button" data-tp-delta="-5">−5</button>
+          <button type="button" data-tp-delta="-1">−1</button>
+          <button type="button" data-tp-delta="-0.5">−0.5</button>
+          <input type="number" id="${prefix}BpmInp" min="30" max="240" step="0.5" value="${baseBpm}" aria-label="曲谱速度 BPM">
+          <span class="osf-tempo-unit">BPM</span>
+          <button type="button" data-tp-delta="0.5">+0.5</button>
+          <button type="button" data-tp-delta="1">+1</button>
+          <button type="button" data-tp-delta="5">+5</button>
+        </div>
+        <div class="osf-tempo-quick-ops">
+          <button type="button" data-tp-mul="0.5" title="半速（÷2）">÷2</button>
+          <button type="button" data-tp-mul="2" title="倍速（×2）">×2</button>
+          <button type="button" id="${prefix}TapBtn">Tap 敲拍</button>
+        </div>
+      </div>
+      ${hasSepEdit ? `
+        <div class="osf-tempo-edit-note">
+          <span>当前剪辑对轨独立速度：<b>${editBpm} BPM</b>（原谱标注 ${baseBpm} BPM · ${(editBpm / Math.max(1, baseBpm)).toFixed(3)}×）</span>
+          <button type="button" id="${prefix}ApplyEditToScore">合并为谱面速度</button>
+          <button type="button" id="${prefix}ResetEdit">恢复同步</button>
+        </div>
+      ` : ''}
+      <div class="osf-tempo-detect-card ${badgeCls}">
+        <div class="osf-tempo-detect-head">
+          <strong>${info ? `${srcLabel}自动测速` : '视频 / 音频自动测速'}</strong>
+          <span class="osf-tempo-status-pill ${badgeCls}">${badgeTxt}</span>
+        </div>
+        ${info && cmp && cmp.normalizedBpm ? `
+          <div class="osf-tempo-detect-body">
+            <div class="osf-tempo-readout">
+              <span>实测归算 <b>${cmp.normalizedBpm} BPM</b>${cmp.factor !== 1 ? ` <small>(原始 ${cmp.rawBpm} BPM)</small>` : ''}</span>
+              <small>来源：${esc(String(info.sourceName || '').slice(0, 24))} · 置信度 ${confPct}% · ${esc(cmp.harmonicLabel)}</small>
+            </div>
+            <div class="osf-dl-chip-row" style="margin-top:6px;">
+              ${isMismatch ? `
+                <button type="button" class="osf-dl-btn-accent" data-tp-apply-score="${cmp.normalizedBpm}">谱面同步至 ${cmp.normalizedBpm} BPM</button>
+                <button type="button" class="osf-dl-btn-soft" data-tp-apply-sync="${cmp.normalizedBpm}">同步并对齐首音</button>
+                <button type="button" class="osf-dl-btn-soft" data-tp-apply-edit="${cmp.normalizedBpm}">仅对轨变速 (${cmp.speedRatio.toFixed(2)}×)</button>
+              ` : `
+                <button type="button" class="osf-dl-btn-soft" data-tp-apply-score="${cmp.normalizedBpm}">精确套用 ${cmp.normalizedBpm} BPM</button>
+                <button type="button" class="osf-dl-btn-soft" data-tp-apply-sync="${cmp.normalizedBpm}">对齐首音起声</button>
+              `}
+              <button type="button" class="osf-dl-btn-mini" id="${prefix}Reanalyze">重新测速</button>
+            </div>
+            ${cmp.candidates && cmp.candidates.length > 1 ? `
+              <div class="osf-dl-chip-row" style="margin-top:5px;">
+                <span class="osf-dl-row-cap">候选倍频</span>
+                ${cmp.candidates.map((c) => `<button type="button" data-tp-apply-score="${c.bpm}" aria-pressed="${Math.abs(c.bpm - baseBpm) < 0.2}">${c.bpm} <small>${c.tag}</small></button>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : `
+          <div class="osf-tempo-detect-body">
+            <p class="osf-dl-subnote" style="margin:0;">${info ? '当前音轨未检出稳定节拍（可能为无声/纯对话/自由散板），可使用上方 Tap 敲拍或手动输入。' : '导入实拍视频或 BGM 伴奏后会自动测速；倍频（如 180 vs 90 BPM）自动判定一致，出现偏差（如 95 vs 90）将主动提醒一键加速对轨。'}</p>
+            <div class="osf-dl-chip-row" style="margin-top:6px;">
+              ${info ? `<button type="button" class="osf-dl-btn-soft" id="${prefix}Reanalyze">重新测速</button>` : '<button type="button" class="osf-dl-btn-soft" id="' + prefix + 'PickVid">导入视频自动测速</button>'}
+            </div>
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function bindTempoPanelEvents(root, score, prefix, onUpdated) {
+    if (!root || !score) return;
+    const applyBase = (val, msg) => {
+      const next = Math.max(30, Math.min(240, fmtBpm(val)));
+      if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(next, msg || '');
+      else { score.bpm = next; score.editBpm = next; redrawStageNow(score); }
+      if (typeof onUpdated === 'function') onUpdated(next);
+    };
+    const inp = root.querySelector(`#${prefix}BpmInp`);
+    if (inp) {
+      inp.onchange = () => applyBase(Number(inp.value) || score.bpm || 96);
+      inp.onkeydown = (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          applyBase(Number(inp.value) || score.bpm || 96, `已将速度设为 ${fmtBpm(inp.value)} BPM`);
+        }
+      };
+    }
+    root.querySelectorAll('[data-tp-delta]').forEach((b) => {
+      b.onclick = () => applyBase((Number(score.bpm) || 96) + Number(b.dataset.tpDelta));
+    });
+    root.querySelectorAll('[data-tp-mul]').forEach((b) => {
+      b.onclick = () => {
+        const next = fmtBpm((Number(score.bpm) || 96) * Number(b.dataset.tpMul));
+        applyBase(next, `已按 ${Number(b.dataset.tpMul) < 1 ? '半速 ÷2' : '倍速 ×2'} 调整为 ${next} BPM`);
+      };
+    });
+    const tapBtn = root.querySelector(`#${prefix}TapBtn`);
+    if (tapBtn) {
+      tapBtn.onclick = () => {
+        if (!tempoTapTracker && typeof ScoreTimeMap !== 'undefined' && ScoreTimeMap.createTapTempoTracker) {
+          tempoTapTracker = ScoreTimeMap.createTapTempoTracker();
+        }
+        const tapped = tempoTapTracker ? tempoTapTracker.tap() : null;
+        if (tapped) {
+          applyBase(tapped);
+          tapBtn.textContent = `Tap ${tapped}`;
+        } else {
+          tapBtn.textContent = '继续点拍…';
+        }
+      };
+    }
+    root.querySelectorAll('[data-tp-apply-score]').forEach((b) => {
+      b.onclick = () => {
+        const v = Number(b.dataset.tpApplyScore);
+        if (v > 0) applyBase(v, `已将谱面速度同步为 ${fmtBpm(v)} BPM`);
+      };
+    });
+    root.querySelectorAll('[data-tp-apply-sync]').forEach((b) => {
+      b.onclick = () => {
+        const v = Number(b.dataset.tpApplySync);
+        if (v > 0) applyBase(v);
+        if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
+          window.TimelineDock.autoAlignFirstNote(score, true);
+        }
+        if (typeof showToast === 'function') showToast(`已同步至 ${fmtBpm(v)} BPM 并对齐首个有效音符`);
+        if (typeof onUpdated === 'function') onUpdated(v);
+      };
+    });
+    root.querySelectorAll('[data-tp-apply-edit]').forEach((b) => {
+      b.onclick = () => {
+        const v = Number(b.dataset.tpApplyEdit);
+        if (v > 0) {
+          if (typeof applyVideoSyncEditBpm === 'function') {
+            applyVideoSyncEditBpm(v, `已开启对轨变速 ${fmtBpm(v)} BPM（保留原谱标注 ${fmtBpm(score.bpm)} BPM）`);
+          } else {
+            score.editBpm = fmtBpm(v);
+          }
+          if (typeof onUpdated === 'function') onUpdated(score.bpm);
+        }
+      };
+    });
+    const applyEditToScore = root.querySelector(`#${prefix}ApplyEditToScore`);
+    if (applyEditToScore) {
+      applyEditToScore.onclick = () => applyBase(score.editBpm || score.bpm, `已将谱面速度合并为 ${fmtBpm(score.editBpm || score.bpm)} BPM`);
+    }
+    const resetEdit = root.querySelector(`#${prefix}ResetEdit`);
+    if (resetEdit) {
+      resetEdit.onclick = () => applyBase(score.bpm, `已恢复对轨速度与谱面一致（${fmtBpm(score.bpm)} BPM）`);
+    }
+    const reBtn = root.querySelector(`#${prefix}Reanalyze`);
+    if (reBtn) {
+      reBtn.onclick = () => {
+        if (typeof BgmRuntime !== 'undefined' && BgmRuntime.reanalyzeScoreAudio) {
+          const res = BgmRuntime.reanalyzeScoreAudio(score);
+          if (res?.estimatedBpm && typeof showToast === 'function') {
+            showToast(`重新测速完成：检出 ${res.estimatedBpm} BPM（置信度 ${Math.round((res.confidence || 0) * 100)}%）`);
+          }
+          if (typeof onUpdated === 'function') onUpdated(score.bpm);
+        }
+      };
+    }
+    const pickVid = root.querySelector(`#${prefix}PickVid`);
+    if (pickVid) {
+      pickVid.onclick = () => document.getElementById('fileInputLocalVideo')?.click();
+    }
+  }
+
+  function refreshTempoAlertBanner(opts = {}) {
+    if (typeof document === 'undefined') return;
+    const wb = document.getElementById('osfWorkbenchBody');
+    const shell = wb?.parentElement || document.body;
+    const score = getScore();
+    const info = (score && typeof BgmRuntime !== 'undefined' && BgmRuntime.getTempoComparison)
+      ? BgmRuntime.getTempoComparison(score)
+      : null;
+    const activeCmp = info ? (info.hasSeparateEditBpm ? info.editComparison : info.comparison) : null;
+    if (!info || !activeCmp || activeCmp.status !== 'mismatch' || !activeCmp.normalizedBpm) {
+      if (tempoAlertEl && !tempoAlertEl.hidden) { tempoAlertEl.hidden = true; requestRefitStage(); }
+      return;
+    }
+    const dismissKey = `${score.id}|${info.source}|${info.sourceName}|${activeCmp.rawBpm}|${fmtBpm(info.hasSeparateEditBpm ? info.editBpm : score.bpm)}`;
+    if (!opts.force && dismissedTempoKeys.has(dismissKey)) {
+      if (tempoAlertEl && !tempoAlertEl.hidden) { tempoAlertEl.hidden = true; requestRefitStage(); }
+      return;
+    }
+    if (!tempoAlertEl) {
+      tempoAlertEl = document.createElement('div');
+      tempoAlertEl.id = 'osfTempoAlertBar';
+      tempoAlertEl.className = 'osf-tempo-alert-bar apple-glass';
+      tempoAlertEl.setAttribute('role', 'status');
+    }
+    if (wb && tempoAlertEl.parentElement !== shell) {
+      shell.insertBefore(tempoAlertEl, wb);
+    } else if (!wb && !tempoAlertEl.parentElement) {
+      shell.append(tempoAlertEl);
+    }
+    const srcLabel = info.source === 'video' ? '视频音频' : '伴奏 BGM';
+    const signStr = activeCmp.diffBpm > 0 ? `+${activeCmp.diffBpm}` : `${activeCmp.diffBpm}`;
+    const foldNote = activeCmp.factor !== 1 ? `（原测 ${activeCmp.rawBpm} BPM，已按${activeCmp.factor === 0.5 ? ' ½ ' : '倍频'}归算）` : '';
+    const actionVerb = activeCmp.diffBpm > 0 ? '加速' : '放慢';
+    tempoAlertEl.innerHTML = `
+      <div class="osf-tab-msg">
+        <span class="osf-tab-dot" aria-hidden="true"></span>
+        <span><strong>${srcLabel}实测 ${activeCmp.normalizedBpm} BPM</strong>${foldNote}，当前谱面 <b>${activeCmp.scoreBpm} BPM</b>（${signStr} BPM · ${activeCmp.speedRatio.toFixed(2)}×）。是否${actionVerb}谱面对轨？</span>
+      </div>
+      <div class="osf-tab-acts">
+        <button type="button" class="osf-tab-btn-primary" id="osfTabApplyScore">同步至 ${activeCmp.normalizedBpm} BPM</button>
+        <button type="button" class="osf-tab-btn-soft" id="osfTabApplyEdit">仅对轨变速</button>
+        <button type="button" class="osf-tab-btn-soft" id="osfTabOpenPop">调速…</button>
+        <button type="button" class="osf-tab-close" id="osfTabDismiss" aria-label="忽略提示">×</button>
+      </div>
+    `;
+    tempoAlertEl.querySelector('#osfTabApplyScore').onclick = () => {
+      if (typeof applyUnifiedScoreBpm === 'function') {
+        applyUnifiedScoreBpm(activeCmp.normalizedBpm, `已将谱面速度同步为 ${activeCmp.normalizedBpm} BPM`);
+      } else {
+        score.bpm = activeCmp.normalizedBpm;
+        score.editBpm = activeCmp.normalizedBpm;
+      }
+      const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(score) : null;
+      if (sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && info.firstOnsetSec > 0.02) {
+        window.TimelineDock?.autoAlignFirstNote?.(score, true);
+      }
+      if (window.WorkbenchShell?.getActiveStep?.() === 'confirm') window.WorkbenchShell.refresh?.();
+      tempoAlertEl.hidden = true;
+    };
+    tempoAlertEl.querySelector('#osfTabApplyEdit').onclick = () => {
+      if (typeof applyVideoSyncEditBpm === 'function') {
+        applyVideoSyncEditBpm(activeCmp.normalizedBpm, `已开启对轨变速 ${activeCmp.normalizedBpm} BPM（原谱保持 ${fmtBpm(score.bpm)} BPM）`);
+      } else {
+        score.editBpm = activeCmp.normalizedBpm;
+      }
+      tempoAlertEl.hidden = true;
+    };
+    tempoAlertEl.querySelector('#osfTabOpenPop').onclick = (e) => openGlobalTempoPopover(e.currentTarget);
+    tempoAlertEl.querySelector('#osfTabDismiss').onclick = () => {
+      dismissedTempoKeys.add(dismissKey);
+      tempoAlertEl.hidden = true;
+      requestRefitStage();
+    };
+    tempoAlertEl.hidden = false;
+    requestRefitStage();
+  }
+
+  function openGlobalTempoPopover(anchorEl) {
+    if (typeof document === 'undefined') return;
+    const score = getScore();
+    if (!score) return;
+    const stepNow = window.WorkbenchShell?.getActiveStep?.();
+    if (stepNow === 'stage' && !anchorEl?.closest?.('#osfTempoAlertBar')) {
+      focusCanvasElement('tempo');
+      return;
+    }
+    if (!globalTempoPopEl) {
+      globalTempoPopEl = document.createElement('div');
+      globalTempoPopEl.id = 'osfGlobalTempoPop';
+      globalTempoPopEl.className = 'osf-global-tempo-pop apple-glass';
+      document.body.append(globalTempoPopEl);
+      document.addEventListener('pointerdown', (e) => {
+        if (!globalTempoPopEl || globalTempoPopEl.hidden) return;
+        if (globalTempoPopEl.contains(e.target)) return;
+        if (e.target.closest('#osfLcdBpm, #vidBpmReadout, #osfMobTransportInfo, #osfTabOpenPop, [data-open-tempo]')) return;
+        globalTempoPopEl.hidden = true;
+      });
+    }
+    const renderPop = () => {
+      const cur = getScore();
+      if (!cur) { globalTempoPopEl.hidden = true; return; }
+      globalTempoPopEl.innerHTML = `
+        <div class="osf-dl-pop-head">
+          <strong>速度 BPM 与音视频测速对齐</strong>
+          <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+        </div>
+        ${buildTempoPanelInnerHtml(cur, 'osfGtTempo')}
+      `;
+      globalTempoPopEl.querySelector('.osf-dl-close').onclick = () => { globalTempoPopEl.hidden = true; };
+      bindTempoPanelEvents(globalTempoPopEl, cur, 'osfGtTempo', () => {
+        renderPop();
+        if (window.WorkbenchShell?.getActiveStep?.() === 'confirm') {
+          window.WorkbenchShell.refresh?.();
+        }
+      });
+    };
+    renderPop();
+    globalTempoPopEl.hidden = false;
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function' && !OsfViewport.isForcedLandscape()) {
+      const r = anchorEl.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const popW = Math.min(420, vw - 16);
+      const left = Math.max(8, Math.min(vw - popW - 8, r.left + r.width * 0.5 - popW * 0.5));
+      const belowY = r.bottom + 8;
+      globalTempoPopEl.style.width = `${popW}px`;
+      globalTempoPopEl.style.left = `${Math.round(left)}px`;
+      if (belowY + 280 <= vh || r.top < 240) {
+        globalTempoPopEl.style.top = `${Math.round(Math.min(vh - 220, Math.max(52, belowY)))}px`;
+        globalTempoPopEl.style.bottom = 'auto';
+      } else {
+        globalTempoPopEl.style.top = 'auto';
+        globalTempoPopEl.style.bottom = `${Math.round(Math.max(12, vh - r.top + 8))}px`;
+      }
+      globalTempoPopEl.style.transform = '';
+    } else {
+      globalTempoPopEl.style.width = 'min(420px, calc(100% - 16px))';
+      globalTempoPopEl.style.left = '50%';
+      globalTempoPopEl.style.top = '58px';
+      globalTempoPopEl.style.bottom = 'auto';
+      globalTempoPopEl.style.transform = 'translateX(-50%)';
+    }
+  }
+
+  function syncAdvPortraitBanner() {
+    if (typeof document === 'undefined') return;
+    const prof = OsfViewport.detectDeviceProfile();
+    const isFL = OsfViewport.isForcedLandscape();
+    if (!prof.isPortrait) {
+      advPortraitDismissed = false;
+      if (advPortraitBannerEl) advPortraitBannerEl.hidden = true;
+      return;
+    }
+    if (appMode !== 'advanced' || isFL || advPortraitDismissed) {
+      if (advPortraitBannerEl) advPortraitBannerEl.hidden = true;
+      return;
+    }
+    const wb = document.getElementById('osfWorkbenchBody');
+    const shell = wb?.parentElement || document.body;
+    if (!advPortraitBannerEl) {
+      advPortraitBannerEl = document.createElement('div');
+      advPortraitBannerEl.id = 'osfAdvPortraitBanner';
+      advPortraitBannerEl.className = 'osf-adv-portrait-banner apple-glass';
+    }
+    if (wb && advPortraitBannerEl.parentElement !== shell) {
+      shell.insertBefore(advPortraitBannerEl, wb);
+    } else if (!wb && !advPortraitBannerEl.parentElement) {
+      shell.append(advPortraitBannerEl);
+    }
+    const tipTxt = prof.isTouchMobile
+      ? '高级模式推荐横屏使用，当前已按竖屏自然渲染（不强行歪屏）。'
+      : (prof.isTablet
+          ? '高级模式推荐横屏使用，当前已自动适配竖屏渲染。'
+          : '检测到当前为电脑窄窗/竖屏视图，高级模式已自动按竖屏正常渲染；拉宽窗口可获得完整横屏布局。');
+    advPortraitBannerEl.innerHTML = `
+      <span class="osf-apb-txt">${tipTxt}</span>
+      <div class="osf-apb-acts">
+        ${prof.isTouchMobile ? '<button type="button" id="osfApbSimLand">模拟横屏</button>' : ''}
+        <button type="button" id="osfApbToStd">切回普通</button>
+        <button type="button" id="osfApbClose" aria-label="收起提示">×</button>
+      </div>
+    `;
+    const simBtn = advPortraitBannerEl.querySelector('#osfApbSimLand');
+    if (simBtn) simBtn.onclick = () => syncForcedLandscapeState(true, { forceVirtual: true });
+    advPortraitBannerEl.querySelector('#osfApbToStd').onclick = () => applyAppMode('standard');
+    advPortraitBannerEl.querySelector('#osfApbClose').onclick = () => {
+      advPortraitDismissed = true;
+      advPortraitBannerEl.hidden = true;
+      requestRefitStage();
+    };
+    advPortraitBannerEl.hidden = false;
+    requestRefitStage();
+  }
+
   function togglePopover(kind) {
     const prev = activePopover;
     activePopover = activePopover === kind ? null : kind;
-    if (typeof state !== 'undefined') state._stageCropEditing = activePopover === 'crop';
+    if (typeof state !== 'undefined') {
+      state._stageCropEditing = activePopover === 'crop';
+      state._activeStageElement = popoverToStageEl(activePopover);
+    }
     renderDirectOverlay();
-    if (prev === 'crop' || activePopover === 'crop') {
-      const sc = getScore();
-      if (sc) redrawStageNow(sc);
+    const sc = getScore();
+    if (sc && (prev === 'crop' || activePopover === 'crop' || popoverToStageEl(prev) !== popoverToStageEl(activePopover))) {
+      redrawStageNow(sc);
     }
     requestRefitStage();
   }
@@ -450,11 +1124,14 @@
     showDirectOverlays = true;
     const prev = activePopover;
     activePopover = kind;
-    if (typeof state !== 'undefined') state._stageCropEditing = activePopover === 'crop';
+    if (typeof state !== 'undefined') {
+      state._stageCropEditing = activePopover === 'crop';
+      state._activeStageElement = popoverToStageEl(activePopover);
+    }
     renderDirectOverlay();
-    if (prev === 'crop' || activePopover === 'crop') {
-      const sc = getScore();
-      if (sc) redrawStageNow(sc);
+    const sc = getScore();
+    if (sc && (prev === 'crop' || activePopover === 'crop' || popoverToStageEl(prev) !== popoverToStageEl(activePopover))) {
+      redrawStageNow(sc);
     }
     requestRefitStage();
   }
@@ -710,11 +1387,25 @@
         if (knobDockEl && knobDockEl.contains(e.target)) return;
         if (directLayerEl && directLayerEl.contains(e.target)) return;
         if (cropOverlayEl && cropOverlayEl.contains(e.target)) return;
+        const scoreCnv = document.getElementById('scoreCanvas');
+        if (scoreCnv && e.target === scoreCnv && activePopover !== 'crop') {
+          const r = scoreCnv.getBoundingClientRect();
+          const mp = OsfViewport.isForcedLandscape()
+            ? OsfViewport.mapClientPoint(e.clientX, e.clientY, scoreCnv)
+            : { nx: (e.clientX - r.left) / Math.max(1, r.width), ny: (e.clientY - r.top) / Math.max(1, r.height) };
+          if (hitTestCanvasElement(mp.nx * scoreCnv.width, mp.ny * scoreCnv.height, { requireActive: true })) {
+            return;
+          }
+        }
         const wasCrop = activePopover === 'crop';
+        const hadEl = typeof state !== 'undefined' && Boolean(state._activeStageElement);
         activePopover = null;
-        if (typeof state !== 'undefined') state._stageCropEditing = false;
+        if (typeof state !== 'undefined') {
+          state._stageCropEditing = false;
+          state._activeStageElement = null;
+        }
         renderDirectOverlay();
-        if (wasCrop) {
+        if (wasCrop || hadEl) {
           const sc = getScore();
           if (sc) redrawStageNow(sc);
         }
@@ -729,6 +1420,7 @@
       if (measureBarEl) measureBarEl.hidden = true;
       return;
     }
+    initCanvasElementDrag();
     directLayerEl.hidden = false;
     ensureStageElements(score);
     const cropCfg = typeof ensureStageCrop === 'function' ? ensureStageCrop(score) : { top: 0, bottom: 0, left: 0, right: 0, fit: true };
@@ -790,9 +1482,28 @@
     const isVidBgOn = Boolean(hasRealVid && state?.stageVideoBackdrop);
     const vidBgOpPct = Math.round(((typeof state !== 'undefined' ? (state.stageVideoOpacity ?? 1) : 1)) * 100);
     const metaTitleText = elVis.showTitle && score.title ? String(score.title).slice(0, 14) : '谱面信息';
+    const tempoInfo = (typeof BgmRuntime !== 'undefined' && BgmRuntime.getTempoComparison) ? BgmRuntime.getTempoComparison(score) : null;
+    const tempoCmp = tempoInfo ? (tempoInfo.hasSeparateEditBpm ? tempoInfo.editComparison : tempoInfo.comparison) : null;
+    const shownBpmVal = fmtBpm(score.bpm || 96);
 
     let popHtml = '';
-    if (activePopover === 'meta') {
+    if (activePopover === 'tempo') {
+      popHtml = `
+        <div class="osf-dl-dock-card" data-pop="tempo">
+          <div class="osf-dl-pop-head">
+            <div class="osf-dl-pop-title-group">
+              <strong>速度 BPM 与音视频测速对齐</strong>
+              <span class="osf-dl-meta-tag">${score.beatsPerBar || 4}/${score.beatUnit || 4}</span>
+            </div>
+            <div class="osf-inline-mini-acts">
+              <button type="button" class="osf-dl-btn-mini" id="osfDlTempoVisBtn" aria-pressed="${Boolean(elVis.showTempoTime)}">${elVis.showTempoTime ? '谱面显示：开' : '谱面显示：关'}</button>
+              <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+            </div>
+          </div>
+          ${buildTempoPanelInnerHtml(score, 'osfDlTempo')}
+        </div>
+      `;
+    } else if (activePopover === 'meta') {
       popHtml = `
         <div class="osf-dl-dock-card" data-pop="meta">
           <div class="osf-dl-pop-head"><strong>原地编辑曲谱核心信息</strong><button type="button" class="osf-dl-close" aria-label="关闭">×</button></div>
@@ -805,7 +1516,7 @@
               </div>
             </label>
             <label class="osf-dl-field"><span>副标题 / 编配</span><input type="text" id="osfDlSubInp" value="${esc(score.subtitle || '')}" placeholder="可选"></label>
-            <label class="osf-dl-field"><span>速度 BPM</span><input type="number" id="osfDlBpmInp" min="30" max="240" value="${Math.round(score.bpm || 96)}"></label>
+            <label class="osf-dl-field"><span>速度 BPM</span><input type="number" id="osfDlBpmInp" min="30" max="240" step="0.5" value="${shownBpmVal}"></label>
             <label class="osf-dl-field"><span>拍号</span>
               <select id="osfDlTsSel">
                 ${['4/4', '3/4', '6/8', '2/4', '5/4', '3/8', '12/8'].map((ts) => `<option value="${ts}" ${ts === `${score.beatsPerBar || 4}/${score.beatUnit || 4}` ? 'selected' : ''}>${ts}</option>`).join('')}
@@ -1266,12 +1977,18 @@
       : (voiceModeNow === 'v1_only' ? '仅上行' : (voiceModeNow === 'v2_only' ? '仅下行' : `声部分离${voiceBadge ? ` · ${voiceBadge}` : ''}`));
     const isVoiceLit = isSplitOn || voiceModeNow === 'v1_only' || voiceModeNow === 'v2_only';
     const paletteActive = Boolean(score.stageAppearance?.preset && score.stageAppearance.preset !== 'transparent');
+    const tempoPillCls = tempoCmp?.status === 'mismatch' ? 'is-tempo-warn' : ((tempoCmp?.status === 'matched' || tempoCmp?.status === 'harmonic_match') ? 'is-tempo-ok' : '');
     directLayerEl.innerHTML = `
       <div class="osf-dl-edge-row">
-        <button type="button" class="osf-dl-hotspot is-meta ${activePopover === 'meta' ? 'is-open' : ''}" data-dl-open="meta" title="点击原地修改曲名、BPM、拍号、变调夹与各元素显隐">
+        <button type="button" class="osf-dl-hotspot is-meta ${activePopover === 'meta' ? 'is-open' : ''} ${pulsedElKey === 'title' ? 'is-el-pulse' : ''}" data-el="title" data-dl-open="meta" title="点击原地修改曲名、副标题、拍号、变调夹与各元素显隐（也可直接点击/拖动谱面标题）">
           <span class="osf-dl-dot"></span>
-          <span>${esc(metaTitleText)} · ${Math.round(score.bpm || 96)} BPM · ${score.beatsPerBar || 4}/${score.beatUnit || 4}${score.capo ? ` · Capo ${score.capo}` : ''}</span>
+          <span>${esc(metaTitleText)} · ${score.beatsPerBar || 4}/${score.beatUnit || 4}${score.capo ? ` · Capo ${score.capo}` : ''}</span>
           ${SVG_IC.edit}
+        </button>
+
+        <button type="button" class="osf-dl-hotspot is-tempo ${tempoPillCls} ${activePopover === 'tempo' ? 'is-open' : ''} ${pulsedElKey === 'tempo' ? 'is-el-pulse' : ''}" data-el="tempo" data-dl-open="tempo" title="${tempoCmp?.status === 'mismatch' ? `视频/音频实测 ${tempoCmp.normalizedBpm} BPM，点击一键加速对轨` : '点击调整速度 BPM、Tap 测速或对比视频/音频实测速度'}">
+          <span class="osf-dl-dot"></span>
+          <span>${shownBpmVal} BPM${tempoCmp?.status === 'mismatch' ? ` · 测 ${tempoCmp.normalizedBpm}` : ''}</span>
         </button>
 
         ${canSplitVoices && !drumStage ? `<div class="osf-dl-element-box is-voice ${isVoiceLit ? 'is-lit' : (splitInfo?.hasNativeMulti ? 'is-suggest' : 'is-ghost')} ${activePopover === 'voices' ? 'is-open' : ''}" data-el="voices">
@@ -1372,10 +2089,13 @@
             if (!state.showChordDiagrams || se.hideHeaderChords) {
               state.showChordDiagrams = true;
               se.hideHeaderChords = false;
+              se.visibility.showChordDiagrams = true;
             } else {
               state.showChordDiagrams = false;
+              se.visibility.showChordDiagrams = false;
             }
           }
+          syncElementVisibilityToLayout(score);
           redrawStageNow(score);
           renderDirectOverlay();
         } else if (act === 'metronome') {
@@ -1428,10 +2148,12 @@
           } else if (!state.showFretboard || se.fretMinimized) {
             state.showFretboard = true;
             se.fretMinimized = false;
+            syncElementVisibilityToLayout(score, { syncNeck: true });
             redrawStageNow(score);
             renderDirectOverlay();
           } else {
             state.showFretboard = false;
+            syncElementVisibilityToLayout(score, { syncNeck: true });
             redrawStageNow(score);
             renderDirectOverlay();
           }
@@ -1488,14 +2210,34 @@
     const closeBtn = popRoot.querySelector('.osf-dl-close');
     if (closeBtn) closeBtn.onclick = () => {
       const wasCrop = activePopover === 'crop';
+      const hadEl = typeof state !== 'undefined' && Boolean(state._activeStageElement);
       activePopover = null;
-      if (typeof state !== 'undefined') state._stageCropEditing = false;
+      if (typeof state !== 'undefined') {
+        state._stageCropEditing = false;
+        state._activeStageElement = null;
+      }
       renderDirectOverlay();
-      if (wasCrop) redrawStageNow(score);
+      if (wasCrop || hadEl) redrawStageNow(score);
       requestRefitStage();
     };
 
     // Popover: Meta inline editing
+    if (activePopover === 'tempo') {
+      const tvBtn = popRoot.querySelector('#osfDlTempoVisBtn');
+      if (tvBtn) {
+        tvBtn.onclick = () => {
+          const cur = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score).showTempoTime : true;
+          se.visibility.showTempoTime = !cur;
+          syncElementVisibilityToLayout(score);
+          redrawStageNow(score);
+          renderDirectOverlay();
+        };
+      }
+      bindTempoPanelEvents(popRoot, score, 'osfDlTempo', () => {
+        redrawStageNow(score);
+        renderDirectOverlay();
+      });
+    }
     const titleInp = popRoot.querySelector('#osfDlTitleInp');
     if (titleInp) {
       titleInp.onchange = () => {
@@ -1509,6 +2251,7 @@
           score.hasAuthoredTitle = typeof isRealAuthoredTitle === 'function' ? isRealAuthoredTitle(v) : true;
           se.visibility.showTitle = true;
         }
+        syncElementVisibilityToLayout(score, { explicitTitle: true });
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -1518,6 +2261,7 @@
       hideTitleBtn.onclick = () => {
         const cur = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score).showTitle : true;
         se.visibility.showTitle = !cur;
+        syncElementVisibilityToLayout(score, { explicitTitle: true });
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -1543,6 +2287,7 @@
           state.showChordDiagrams = next;
           se.hideHeaderChords = !next;
         }
+        syncElementVisibilityToLayout(score, { explicitTitle: key === 'showTitle' });
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -1550,9 +2295,13 @@
     const bpmInp = popRoot.querySelector('#osfDlBpmInp');
     if (bpmInp) {
       bpmInp.onchange = () => {
-        const v = Math.max(30, Math.min(240, Number(bpmInp.value) || 96));
-        score.bpm = v;
-        if (score.audioSync) score.audioSync.baseBpm = v;
+        const v = Math.max(30, Math.min(240, fmtBpm(Number(bpmInp.value) || 96)));
+        if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(v);
+        else {
+          score.bpm = v;
+          score.editBpm = v;
+          if (score.audioSync) score.audioSync.baseBpm = v;
+        }
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -1586,7 +2335,12 @@
     if (chToggle) {
       chToggle.onclick = () => {
         if (score.matteOnly) score.chordCropMode = score.chordCropMode === 'off' ? 'pinned_header' : 'off';
-        else { state.showChordDiagrams = !state.showChordDiagrams; se.hideHeaderChords = !state.showChordDiagrams; }
+        else {
+          state.showChordDiagrams = !state.showChordDiagrams;
+          se.hideHeaderChords = !state.showChordDiagrams;
+          se.visibility.showChordDiagrams = state.showChordDiagrams;
+        }
+        syncElementVisibilityToLayout(score);
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -2285,7 +3039,6 @@
   function syncForcedLandscapeState(enable, opts = {}) {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
     const phys = OsfViewport.getPhysicalSize();
-    const isPhoneSize = Math.min(phys.w, phys.h) <= 560;
     const isPortraitNow = phys.h > phys.w + 20;
     const exitBtn = document.getElementById('osfBtnExitLandscape');
     const applyVirtual = (on) => {
@@ -2293,20 +3046,14 @@
       document.documentElement.classList.toggle('osf-force-landscape', forcedLandscapeActive);
       if (exitBtn) exitBtn.hidden = !forcedLandscapeActive;
       if (typeof _applyViewportVars === 'function') _applyViewportVars();
+      syncAdvPortraitBanner();
       if (window.WorkbenchShell?.refreshAll) window.WorkbenchShell.refreshAll();
       requestRefitStage();
     };
-    if (enable && (isPhoneSize || opts.forceVirtual)) {
-      const tryLock = !opts.forceVirtual && typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function';
-      if (tryLock) {
-        screen.orientation.lock('landscape').then(() => {
-          applyVirtual(false);
-        }).catch(() => {
-          if (OsfViewport.getPhysicalSize().h > OsfViewport.getPhysicalSize().w + 20) {
-            applyVirtual(true);
-          }
-        });
-      } else if (isPortraitNow) {
+    // Never auto-rotate desktop panes or portrait phones on mode switch;
+    // only enter 90deg virtual landscape when explicitly requested via opts.forceVirtual.
+    if (enable && opts.forceVirtual) {
+      if (isPortraitNow) {
         applyVirtual(true);
       } else {
         applyVirtual(false);
@@ -2316,7 +3063,10 @@
         try { screen.orientation.unlock(); } catch (_) {}
       }
       if (forcedLandscapeActive) applyVirtual(false);
-      else if (exitBtn) exitBtn.hidden = true;
+      else {
+        if (exitBtn) exitBtn.hidden = true;
+        syncAdvPortraitBanner();
+      }
     }
   }
 
@@ -2340,9 +3090,11 @@
     }
     const rec = OsfViewport.recommendUiScale();
     const isFL = OsfViewport.isForcedLandscape();
+    const dev = OsfViewport.detectDeviceProfile();
     modePopEl.innerHTML = `
       <div class="osf-msp-head">
         <strong>工作模式与界面比例</strong>
+        <span class="osf-dl-meta-tag" style="margin-left:auto;margin-right:6px;">${dev.label}</span>
         <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
       </div>
       <div class="osf-dl-chip-row">
@@ -2356,9 +3108,9 @@
       </label>
       <div class="osf-dl-chip-row" style="margin-top:6px;">
         <button type="button" id="osfMspAutoScale">自动推荐 (${rec}%)</button>
-        <button type="button" id="osfMspToggleLand" aria-pressed="${isFL}">${isFL ? '退出虚拟横屏' : '强制横屏视图'}</button>
+        ${dev.isPortrait || isFL ? `<button type="button" id="osfMspToggleLand" aria-pressed="${isFL}">${isFL ? '退出虚拟横屏' : '手动模拟横屏'}</button>` : ''}
       </div>
-      <p class="osf-dl-subnote" style="margin:6px 0 0;">手机端进入高级模式会自动横屏展示；若系统未放行旋转，自动启用 90° 虚拟横屏并保留「退回竖屏」按钮。</p>
+      <p class="osf-dl-subnote" style="margin:6px 0 0;">高级模式推荐横屏使用；若当前为竖屏（包括手机竖屏或电脑窄窗），会直接以竖屏正常渲染，不再自动歪屏旋转。</p>
     `;
     const aRect = anchorEl ? anchorEl.getBoundingClientRect() : null;
     if (aRect && !OsfViewport.isForcedLandscape()) {
@@ -2396,15 +3148,19 @@
       }
       requestRefitStage();
     };
-    modePopEl.querySelector('#osfMspToggleLand').onclick = () => {
-      syncForcedLandscapeState(!OsfViewport.isForcedLandscape(), { forceVirtual: !OsfViewport.isForcedLandscape() });
-      modePopEl.hidden = true;
-    };
+    const landBtn = modePopEl.querySelector('#osfMspToggleLand');
+    if (landBtn) {
+      landBtn.onclick = () => {
+        syncForcedLandscapeState(!OsfViewport.isForcedLandscape(), { forceVirtual: !OsfViewport.isForcedLandscape() });
+        modePopEl.hidden = true;
+      };
+    }
     modePopEl.hidden = false;
   }
 
   function applyAppMode(nextMode, opts = {}) {
     appMode = nextMode === 'advanced' ? 'advanced' : 'standard';
+    if (appMode === 'advanced') advPortraitDismissed = false;
     try { localStorage.setItem(MODE_LS_KEY, appMode); } catch (_) {}
     if (typeof document !== 'undefined' && document.body) {
       document.body.dataset.osfMode = appMode;
@@ -2422,14 +3178,17 @@
       badgeBtn.innerHTML = appMode === 'advanced'
         ? `${SVG_IC.modeAdv}<span>高级</span>`
         : `${SVG_IC.modeStd}<span>普通</span>`;
-      badgeBtn.title = appMode === 'advanced' ? '当前：高级模式（推荐横屏，点击切回普通模式）' : '当前：普通模式（点击切换高级模式 · 手机自动横屏）';
+      badgeBtn.title = appMode === 'advanced' ? '当前：高级模式（推荐横屏，竖屏自动自然渲染；点击切回普通）' : '当前：普通模式（点击切换高级模式）';
     }
     if (!opts.skipOrientation) {
-      syncForcedLandscapeState(appMode === 'advanced', { forceVirtual: Boolean(opts.forceVirtualLandscape) });
+      syncForcedLandscapeState(Boolean(opts.forceVirtualLandscape), { forceVirtual: Boolean(opts.forceVirtualLandscape) });
+    } else {
+      syncAdvPortraitBanner();
     }
     if (!opts.silent && typeof showToast === 'function') {
+      const dev = OsfViewport.detectDeviceProfile();
       showToast(appMode === 'advanced'
-        ? '已切换至高级模式（推荐使用横屏获得完整专业布局）'
+        ? (dev.isPortrait ? '已切换至高级模式（推荐横屏，当前已按竖屏自然渲染）' : '已切换至高级模式')
         : '已切换至普通模式');
     }
     if (window.WorkbenchShell?.refreshAll) window.WorkbenchShell.refreshAll();
@@ -2499,12 +3258,12 @@
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.5.0">
+        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.6.0">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.5.0 · 更新公告与模式选择</span>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v29.6.0 · 更新公告与模式选择</span>
                 <h2>三端离线动态曲谱工作站</h2>
               </div>
             </div>
@@ -2519,9 +3278,9 @@
                 <p>清爽直观 6 步流程，竖屏/横屏自适应，即导即用。</p>
               </button>
               <button type="button" class="osf-wel-mode-card is-adv" id="osfWelPickAdv" aria-pressed="${appMode === 'advanced'}">
-                <span class="osf-wel-tag">强烈建议横屏</span>
+                <span class="osf-wel-tag">推荐横屏 · 竖屏直用</span>
                 <strong>高级模式</strong>
-                <p>完整专业布局与全参数面板，手机端自动切换横屏。</p>
+                <p>完整专业参数面板；竖屏/窄窗自动正向渲染，不再强制歪屏。</p>
               </button>
               <label class="osf-wel-beta-pill" title="解锁图片谱转开源 GP / MusicXML 与高阶舞台">
                 <input type="checkbox" id="osfWelBetaChk" ${labOn ? 'checked' : ''}>
@@ -2532,9 +3291,9 @@
 
           <div class="osf-wel-scroll clean-scroll">
             <div class="osf-welcome-tips">
-              <div><b>4 模式 3D 游戏引擎</b> 谱面页点击「3D游戏」即可切换经典公路 / 把位指板 / 弧面星环 / 侧飞弹幕，支持与平面曲谱自由叠加。</div>
-              <div><b>实时视频叠加与模糊</b> 谱面页可直接叠放实拍视频边播边调；剪辑页支持 5 模式背景模糊与视频/曲谱双轨裁切。</div>
-              <div><b>双声部分离与黄色裁剪</b> 顶栏齿轮化去重，支持双声部/双轨并行旋钮微调与四边拖拽黄色裁剪框。</div>
+              <div><b>高级模式智能适配</b> 识别电脑窄窗与手机触控，竖屏进入高级模式直接正向渲染，仅提示推荐横屏，不再强行 90° 旋转。</div>
+              <div><b>视频/音频自动测速对轨</b> 导入视频或伴奏自动 FFT 测速，自动识别倍频/半频一致（如 180 vs 90），速度偏差（如 95 vs 90）主动提醒一键加速对轨。</div>
+              <div><b>全画布元素直点高亮</b> 画幅页、谱面页、剪辑页均可直点/拖动曲名、BPM、和弦图、节拍器与指板，对应按钮即时高亮并独立开关。</div>
             </div>
             <section class="osf-wel-changelog">
               <div class="osf-wel-log-banner">历代更新日志（默认展开近 2 版，点击可查阅更早记录）</div>
@@ -2637,17 +3396,27 @@
       document.documentElement.style.setProperty('--osf-vw', `${w}px`);
       document.documentElement.style.setProperty('--osf-vh', `${h}px`);
       const isFL = OsfViewport.isForcedLandscape();
-      const lw = isFL ? h : w;
-      const lh = isFL ? w : h;
+      if (isFL && w > h + 20) {
+        forcedLandscapeActive = false;
+        document.documentElement.classList.remove('osf-force-landscape');
+        const exitBtn = document.getElementById('osfBtnExitLandscape');
+        if (exitBtn) exitBtn.hidden = true;
+      }
+      const effFL = OsfViewport.isForcedLandscape();
+      const lw = effFL ? h : w;
+      const lh = effFL ? w : h;
       const ratio = lw / Math.max(1, lh);
       let formFactor = 'desktop-wide';
-      if (isFL) formFactor = 'phone-landscape';
+      if (effFL) formFactor = 'phone-landscape';
       else if (lw < 360) formFactor = 'fold-narrow';
       else if (lh <= 480 && lw <= 960) formFactor = 'phone-landscape';
       else if (lw < 768) formFactor = 'phone-portrait';
       else if (ratio < 0.88) formFactor = 'desktop-portrait';
       else if (lw < 1180) formFactor = 'tablet-compact';
       document.documentElement.dataset.osfForm = formFactor;
+      const prof = OsfViewport.detectDeviceProfile();
+      document.documentElement.dataset.osfDevice = prof.isTouchMobile ? 'mobile' : (prof.isTablet ? 'tablet' : 'desktop');
+      syncAdvPortraitBanner();
     };
     _applyViewportVars = applyVv;
     applyVv();
@@ -2671,8 +3440,43 @@
     syncGuideButtonAttention();
     applyAppMode(appMode, { silent: true });
     renderDirectOverlay();
+    initCanvasElementDrag();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('osf:audio-tempo-analyzed', (ev) => {
+        const d = ev?.detail || {};
+        const sc = getScore();
+        if (!sc) return;
+        const info = typeof BgmRuntime !== 'undefined' && BgmRuntime.getTempoComparison ? BgmRuntime.getTempoComparison(sc) : null;
+        const cmp = info?.comparison;
+        if (cmp && cmp.normalizedBpm && typeof showToast === 'function' && !d.manual) {
+          const srcLabel = d.source === 'bgm' ? '伴奏' : '视频音频';
+          if (cmp.status === 'matched') {
+            showToast(`${srcLabel}自动测速 ${cmp.normalizedBpm} BPM，与当前谱面一致`);
+          } else if (cmp.status === 'harmonic_match') {
+            const relTxt = cmp.harmonicKind === 'double' ? '2× 倍频' : (cmp.harmonicKind === 'half' ? '½ 半频' : '倍频');
+            showToast(`${srcLabel}实测 ${cmp.rawBpm} BPM，与谱面 ${cmp.scoreBpm} BPM 为 ${relTxt}关系，节拍一致`);
+          } else if (cmp.status === 'mismatch') {
+            const signStr = cmp.diffBpm > 0 ? `+${cmp.diffBpm}` : `${cmp.diffBpm}`;
+            showToast(`${srcLabel}实测 ${cmp.normalizedBpm} BPM（与谱面相差 ${signStr} BPM），可在顶部提示条一键对轨`);
+          }
+        }
+        refreshTempoAlertBanner({ force: true });
+        renderDirectOverlay();
+        if (window.WorkbenchShell?.getActiveStep?.() === 'confirm') {
+          window.WorkbenchShell.refresh?.();
+        }
+      });
+    }
     setTimeout(() => openWelcomeModal(false), 320);
   }
+
+  globalScope.OsfTempoSync = {
+    refreshBanner: refreshTempoAlertBanner,
+    openPopover: openGlobalTempoPopover,
+    buildPanelHtml: buildTempoPanelInnerHtml,
+    bindPanelEvents: bindTempoPanelEvents,
+    clearDismissed: () => dismissedTempoKeys.clear()
+  };
 
   globalScope.StageDirectEditor = {
     boot,
@@ -2681,8 +3485,19 @@
     scheduleSyncOverlay,
     openPopover,
     togglePopover,
+    hitTestCanvasElement,
+    focusCanvasElement,
+    pulseToolbarElement,
+    setActiveStageElement,
+    syncElementVisibilityToLayout,
+    consumeCanvasDragFlag: () => {
+      if (!canvasElJustDragged) return false;
+      canvasElJustDragged = false;
+      return true;
+    },
     openAppModePopover,
     syncForcedLandscapeState,
+    syncAdvPortraitBanner,
     getMode: () => appMode,
     setMode: applyAppMode,
     openWelcomeModal,

@@ -1746,11 +1746,26 @@
 
   // Graphical Metronome Overlay (Barline Pulse Flash + Electronic Dots / Conducting Pattern / Mechanical Pendulum)
   function drawGraphicalMetronomeOverlay(c, cw, ch, score, barIdx, beatInBar, isCountIn, opts = {}) {
-    if (!score) return;
+    if (!score) return null;
     const mv = ensureScoreMetronomeVisual(score);
     const layers = resolveMetronomeLayers(mv);
     const anyOn = layers.barlineFlash || layers.playheadFlash || layers.cornerDots || layers.pendulum || layers.conducting;
-    if (!mv || !anyOn) return;
+    const scale = Math.max(0.65, Math.min(1.7, Number(mv?.scale) || 1.0)) * Math.max(0.48, Math.min(1.45, Math.min(cw, ch) / 560));
+    const offX = (Number(mv?.offsetX) || 0) * scale;
+    const offY = (Number(mv?.offsetY) || 0) * scale;
+    const margin = Math.round(14 * scale);
+    const isLeft = mv?.corner === 'top-left' || mv?.corner === 'bottom-left';
+    const isBottom = mv?.corner === 'bottom-left' || mv?.corner === 'bottom-right';
+    const ghostW = Math.round(126 * scale);
+    const ghostH = Math.round(46 * scale);
+    const ghostRect = {
+      x: Math.max(4, Math.min(cw - ghostW - 4, (isLeft ? margin : cw - ghostW - margin) + offX)),
+      y: Math.max(4, Math.min(ch - ghostH - 4, (isBottom ? ch - ghostH - margin : margin) + offY)),
+      w: ghostW,
+      h: ghostH,
+      active: false
+    };
+    if (!mv || !anyOn) return { cornerRect: ghostRect, active: false };
 
     const beatsPerBar = Math.max(1, Math.round(Number(score.measures?.[barIdx]?.effectiveBeats || score.beatsPerBar) || 4));
     const beatIdx = Math.max(0, Math.floor(beatInBar));
@@ -1764,9 +1779,18 @@
     const playheadHex = validHex(mv.playheadColor) || (isStrong ? strongHex : accHex);
     const isDark = Boolean(opts.isDarkBg);
     const opacity = Math.max(0.25, Math.min(1, Number(mv.opacity) || 0.92));
-    const scale = Math.max(0.65, Math.min(1.7, Number(mv.scale) || 1.0)) * Math.max(0.48, Math.min(1.45, Math.min(cw, ch) / 560));
-    const offX = (Number(mv.offsetX) || 0) * scale;
-    const offY = (Number(mv.offsetY) || 0) * scale;
+    let unionRect = null;
+    const trackCornerRect = (rx, ry, rw, rh) => {
+      if (!unionRect) {
+        unionRect = { x: rx, y: ry, w: rw, h: rh, active: true };
+      } else {
+        const x0 = Math.min(unionRect.x, rx);
+        const y0 = Math.min(unionRect.y, ry);
+        const x1 = Math.max(unionRect.x + unionRect.w, rx + rw);
+        const y1 = Math.max(unionRect.y + unionRect.h, ry + rh);
+        unionRect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, active: true };
+      }
+    };
 
     c.save();
     c.globalAlpha *= opacity;
@@ -1827,10 +1851,7 @@
       if (layers.conducting) cornerWidgets.push('conducting');
     }
     if (cornerWidgets.length > 0) {
-      const margin = Math.round(14 * scale);
       const stackGap = Math.round(8 * scale);
-      const isLeft = mv.corner === 'top-left' || mv.corner === 'bottom-left';
-      const isBottom = mv.corner === 'bottom-left' || mv.corner === 'bottom-right';
       let stackOffset = 0;
       const resolveCornerXY = (boxW, boxH) => {
         const baseX = isLeft ? margin : cw - boxW - margin;
@@ -1838,10 +1859,12 @@
           ? Math.max(margin, ch - boxH - margin - stackOffset)
           : margin + stackOffset;
         stackOffset += boxH + stackGap;
-        return {
+        const pt = {
           x: Math.max(4, Math.min(cw - boxW - 4, baseX + offX)),
           y: Math.max(4, Math.min(ch - boxH - 4, baseY + offY))
         };
+        trackCornerRect(pt.x, pt.y, boxW, boxH);
+        return pt;
       };
       for (const wKind of cornerWidgets) {
       if (wKind === 'conducting') {
@@ -2055,6 +2078,7 @@
       }
     }
     c.restore();
+    return { cornerRect: unionRect || ghostRect, active: Boolean(unionRect) };
   }
 
   globalScope.defaultMotionConfig = defaultMotionConfig;

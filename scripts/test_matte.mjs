@@ -1381,13 +1381,82 @@ console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic
   const clMatch = distHtml.match(/<script type="application\/json" id="osfChangelogData">([\s\S]*?)<\/script>/);
   assert(clMatch, 'dist/index.html must embed #osfChangelogData parsed from CHANGELOG.md');
   const clArr = JSON.parse(clMatch[1]);
-  assert(Array.isArray(clArr) && clArr.length >= 3 && clArr[0].version === 'v29.5.0', 'Embedded changelog must start with v29.5.0');
+  assert(Array.isArray(clArr) && clArr.length >= 4 && clArr[0].version === 'v29.6.0', 'Embedded changelog must start with v29.6.0');
   assert(distHtml.includes('applyVideoBackgroundBlurPass') && distHtml.includes('drawStageVideoBackdrop'), 'dist/index.html must include video blur pass & live stage video backdrop');
   assert(distHtml.includes('osf-force-landscape') && distHtml.includes('osfBtnExitLandscape') && distHtml.includes('osfWizardSyncBar'), 'dist/index.html must include forced landscape & mobile 4-button sync bar');
   assert(read('src/ui/workspaces.js').includes('isScoreTimeInsideClipTrim'), 'monitorMix must mute synth outside clipScoreTrim');
   assert(read('src/video/alpha_export.js').includes('isScoreTimeInsideClipTrim'), 'alpha_export addClipAudio must skip synth notes outside clipScoreTrim');
   assert(read('src/ui/stage_direct_editor.js').includes('data-dl-vsrc'), 'forced landscape voice split panel must provide inline source/mode chips');
   const verJson = JSON.parse(read('dist/version.json'));
-  assert.equal(verJson.version, '29.5.0', 'dist/version.json version must be 29.5.0');
+  assert.equal(verJson.version, '29.6.0', 'dist/version.json version must be 29.6.0');
 }
 console.log('[PASS] v29.5.0 4-Mode 3D Game Engine, Multi-Select Metronome, Dynamic Color, Adaptive Checker, Blur & Changelog Guardrail');
+
+// 22. v29.6.0 Upright Advanced Portrait Mode, Harmonic Audio/Video BPM Matching & Direct Canvas Element Guardrail
+{
+  const bpmCtx = vm.createContext({
+    window: {}, console, Math, Float32Array, Int32Array, Uint8Array, Map, Set, Date, performance: { now: () => 0 },
+    CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } }
+  });
+  vm.runInContext(read('src/audio/bgm_sync_engine.js'), bpmCtx);
+  const STM = bpmCtx.window.ScoreTimeMap;
+  assert.equal(typeof STM.compareAudioBpmWithScore, 'function', 'compareAudioBpmWithScore must be exported');
+  assert.equal(typeof STM.estimateAccurateAudioBpm, 'function', 'estimateAccurateAudioBpm must be exported');
+
+  // Exact match
+  const cExact = STM.compareAudioBpmWithScore(90.4, 90, 0.85);
+  assert.equal(cExact.status, 'matched', '90.4 vs 90 must match');
+  // Double-time harmonic match (180 vs 90 -> no problem!)
+  const cDouble = STM.compareAudioBpmWithScore(180, 90, 0.85);
+  assert.equal(cDouble.status, 'harmonic_match', '180 vs 90 must be harmonic_match');
+  assert.equal(cDouble.normalizedBpm, 90, '180 folded against 90 must normalize to 90');
+  assert.equal(cDouble.factor, 0.5, '180 folded against 90 factor must be 0.5');
+  // Half-time harmonic match (45 vs 90 -> no problem!)
+  const cHalf = STM.compareAudioBpmWithScore(45, 90, 0.82);
+  assert.equal(cHalf.status, 'harmonic_match', '45 vs 90 must be harmonic_match');
+  assert.equal(cHalf.normalizedBpm, 90, '45 folded against 90 must normalize to 90');
+  // True mismatch (95 vs 90 -> alert!)
+  const cMis = STM.compareAudioBpmWithScore(95, 90, 0.8);
+  assert.equal(cMis.status, 'mismatch', '95 vs 90 must be mismatch');
+  assert.equal(cMis.diffBpm, 5, '95 vs 90 diffBpm must be +5');
+  assert(Math.abs(cMis.speedRatio - 95 / 90) < 0.001, '95 vs 90 speedRatio must equal 95/90');
+  // Double-time mismatch (190 vs 90 -> fold to 95, diff +5!)
+  const cMisDbl = STM.compareAudioBpmWithScore(190, 90, 0.8);
+  assert.equal(cMisDbl.status, 'mismatch', '190 vs 90 must be mismatch');
+  assert.equal(cMisDbl.normalizedBpm, 95, '190 folded against 90 must normalize to 95');
+  assert.equal(cMisDbl.diffBpm, 5, '190 folded against 90 diffBpm must be +5');
+  // Low confidence -> unknown
+  const cLow = STM.compareAudioBpmWithScore(95, 90, 0.05);
+  assert.equal(cLow.status, 'unknown', 'low confidence must return unknown');
+
+  // Synthetic 95 BPM stereo-like pulse track at 44100 Hz
+  const sr = 44100;
+  const durSec = 10;
+  const sig = new Float32Array(sr * durSec);
+  const period = 60 / 95;
+  for (let t = 0.2; t < durSec - 0.1; t += period) {
+    const idx0 = Math.floor(t * sr);
+    const len = Math.min(sig.length - idx0, Math.floor(0.045 * sr));
+    for (let i = 0; i < len; i++) {
+      const env = Math.exp(-i / (0.011 * sr));
+      sig[idx0 + i] += env * (Math.sin(2 * Math.PI * 110 * i / sr) * 0.7 + Math.sin(2 * Math.PI * 880 * i / sr) * 0.3);
+    }
+  }
+  const est95 = STM.estimateAccurateAudioBpm(sig, sr, 4);
+  assert(est95.bpm && est95.confidence >= 0.25, `Synthetic 95 BPM click track must detect BPM confidently (got ${est95.bpm}, conf=${est95.confidence})`);
+  const cmp95 = STM.compareAudioBpmWithScore(est95.bpm, 95, est95.confidence);
+  assert(cmp95.status === 'matched' || cmp95.status === 'harmonic_match', `Synthetic 95 BPM should match 95 (got raw=${est95.bpm}, norm=${cmp95.normalizedBpm}, status=${cmp95.status})`);
+  const cmpVs90 = STM.compareAudioBpmWithScore(est95.bpm, 90, est95.confidence);
+  assert.equal(cmpVs90.status, 'mismatch', `Synthetic 95 BPM compared to 90 BPM score must trigger mismatch (got norm=${cmpVs90.normalizedBpm})`);
+
+  // Structural guardrails: no auto forced-landscape on entering advanced mode; direct canvas element & tempo sync hooks present
+  const sdeSrc = read('src/ui/stage_direct_editor.js');
+  assert(sdeSrc.includes('detectDeviceProfile()'), 'OsfViewport must expose detectDeviceProfile()');
+  assert(sdeSrc.includes('if (enable && opts.forceVirtual)'), 'syncForcedLandscapeState must only rotate when opts.forceVirtual is explicitly true');
+  assert(sdeSrc.includes('osfAdvPortraitBanner') && sdeSrc.includes('osfTempoAlertBar') && sdeSrc.includes('globalScope.OsfTempoSync'), 'Upright portrait tip & global OsfTempoSync must be present');
+  assert(sdeSrc.includes('hitTestCanvasElement') && sdeSrc.includes('focusCanvasElement') && sdeSrc.includes('pulseToolbarElement'), 'Direct canvas element hit/focus/pulse helpers must be present');
+  assert(read('src/ui/workflow_pages.js').includes('osfFrameElStrip') && read('src/ui/workflow_pages.js').includes('drawInteractiveElementSlots'), 'Step 2 Frame page must render interactive element slots & highlight strip');
+  assert(read('src/video/06_webgl2_lanczos_overlay_studio.js').includes('_lastMetroRect'), 'Clip composite must track metronome corner bounds');
+  assert(read('src/ui/window_controller.js').includes("key: 'tempoTime'") && read('src/ui/window_controller.js').includes("key: 'metronome'"), 'Clip inspector must include independent tempoTime and metronome module toggles');
+}
+console.log('[PASS] v29.6.0 Upright Advanced Portrait Mode, Harmonic Audio/Video BPM Matching & Direct Canvas Element Guardrail');

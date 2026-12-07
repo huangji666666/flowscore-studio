@@ -605,13 +605,58 @@
     container.replaceChildren();
     const root = document.createElement('div');
     root.className = 'osf-step-page osf-frame-studio-page';
+    let selectedFrameEl = score._lastFrameSelectedEl || null; // null | 'title' | 'tempo' | 'chords' | 'metronome' | 'fretboard' | 'score'
+    const frameElHits = {};
+    const ensureSe = () => {
+      if (!score.stageElements || typeof score.stageElements !== 'object') score.stageElements = {};
+      if (!score.stageElements.visibility || typeof score.stageElements.visibility !== 'object') score.stageElements.visibility = {};
+      if (!Number.isFinite(Number(score.stageElements.titleOffsetX))) score.stageElements.titleOffsetX = 0;
+      if (!Number.isFinite(Number(score.stageElements.titleOffsetY))) score.stageElements.titleOffsetY = 0;
+      if (!Number.isFinite(Number(score.stageElements.titleOpacity))) score.stageElements.titleOpacity = 1;
+      if (!Number.isFinite(Number(score.stageElements.chordOffsetX))) score.stageElements.chordOffsetX = 0;
+      if (!Number.isFinite(Number(score.stageElements.chordOffsetY))) score.stageElements.chordOffsetY = 0;
+      if (!Number.isFinite(Number(score.stageElements.chordScale))) score.stageElements.chordScale = 1;
+      if (!Number.isFinite(Number(score.stageElements.chordOpacity))) score.stageElements.chordOpacity = 1;
+      if (!Number.isFinite(Number(score.stageElements.fretScale))) score.stageElements.fretScale = 1;
+      if (!Number.isFinite(Number(score.stageElements.fretOpacity))) score.stageElements.fretOpacity = 1;
+      return score.stageElements;
+    };
+    const getElStates = () => {
+      const se = ensureSe();
+      const vis = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score) : {};
+      const isDrum = Boolean(score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit');
+      const chordOn = score.matteOnly
+        ? Boolean(score.chordCropMode && score.chordCropMode !== 'off' && score.chordCrops?.length)
+        : Boolean(state?.showChordDiagrams && !se.hideHeaderChords && vis.showChordDiagrams !== false);
+      const mv = (typeof MotionFxEngine !== 'undefined' && MotionFxEngine.ensureScoreMetronomeVisual)
+        ? MotionFxEngine.ensureScoreMetronomeVisual(score)
+        : { mode: 'off', corner: 'top-right', scale: 1, opacity: 0.92, offsetX: 0, offsetY: 0 };
+      const mvLayers = (typeof MotionFxEngine !== 'undefined' && MotionFxEngine.resolveMetronomeLayers)
+        ? MotionFxEngine.resolveMetronomeLayers(mv)
+        : { barlineFlash: mv.mode !== 'off', playheadFlash: false, cornerDots: false, pendulum: false, conducting: false };
+      const metroOn = Boolean(mvLayers.barlineFlash || mvLayers.playheadFlash || mvLayers.cornerDots || mvLayers.pendulum || mvLayers.conducting);
+      const fretOn = Boolean(!score.matteOnly && !isDrum && state?.showFretboard && !se.fretMinimized);
+      const titleOn = Boolean(vis.showTitle && score.title);
+      const tempoOn = vis.showTempoTime !== false;
+      const bpmDisp = typeof formatBpmDisplay === 'function' ? formatBpmDisplay(score.bpm || 96) : Math.round(score.bpm || 96);
+      const tInfo = (typeof BgmRuntime !== 'undefined' && BgmRuntime.getTempoComparison) ? BgmRuntime.getTempoComparison(score) : null;
+      const tCmp = tInfo ? (tInfo.hasSeparateEditBpm ? tInfo.editComparison : tInfo.comparison) : null;
+      return { se, vis, isDrum, chordOn, mv, mvLayers, metroOn, fretOn, titleOn, tempoOn, bpmDisp, tInfo, tCmp };
+    };
+    const syncElToLayout = (opts = {}) => {
+      if (window.StageDirectEditor?.syncElementVisibilityToLayout) {
+        window.StageDirectEditor.syncElementVisibilityToLayout(score, opts);
+      }
+      redrawLivePreview(score);
+      persistScoreToBrowserCache?.(score);
+    };
 
     const previewCol = document.createElement('div');
     previewCol.className = 'osf-frame-preview-pane';
     previewCol.innerHTML = `
       <div class="osf-frame-preview-bar">
         <div class="osf-frame-bar-info">
-          <strong>${escHtml(score.title || '当前曲谱')}</strong>
+          <button type="button" id="osfFrInlineTitleBtn" class="osf-frame-title-trigger" title="点击直接编辑曲谱名称">${escHtml(score.title || '未命名曲谱（点击编辑）')}</button>
           <span id="osfFrBarSub">${isScoreOnly ? `自由原比例 · 无固定外框${splitActive ? ' · 双声部并行' : ''} · 约 ${freeStats.estW}×${freeStats.estH}` : `模拟 ${activeMode === 'native_vid' ? '实拍原片' : activeMode} 画幅${splitActive ? ' · 双声部并行' : ''} · 可直接拖动谱面位置`}</span>
         </div>
         ${hasPages ? `
@@ -621,6 +666,8 @@
           </div>
         ` : ''}
       </div>
+      <div class="osf-frame-el-strip" id="osfFrameElStrip" role="toolbar" aria-label="画幅元素直编"></div>
+      <div class="osf-frame-el-editor apple-glass" id="osfFrameElEditor" hidden></div>
       <div class="osf-frame-canvas-stage" id="osfFrameCanvasHost">
         <canvas id="osfFramePreviewCanvas" class="osf-frame-preview-canvas"></canvas>
       </div>
@@ -628,7 +675,7 @@
         <strong>三方联动提示：</strong>此处选定的画幅与声部排版将实时同步至 <b>第3步谱面</b>、<b>第4步剪辑</b> 与 <b>第6步导出</b>——选「仅有谱面」无固定画幅框，按曲谱最佳原比例自由输出透明谱面；选 16:9 / 9:16 / 4:3 等画幅则按画中画位置直接合成成品。
       </div>
       <div class="osf-frame-preview-tip">
-        ${isScoreOnly ? `当前为「仅有谱面」无框自由模式：全画幅透明棋盘格底，按曲谱自然最佳原比例自适应展示${splitActive ? '（已开启双声部并行双行）' : ''}。需叠加实拍视频时，点右侧切换 16:9 / 9:16 / 4:3 或导入视频即可。` : '提示：在上方预览画幅内直接拖拽谱面框调整叠放位置，滚轮缩放谱面比例，靠近中心线自动吸附。'}
+        ${isScoreOnly ? `当前为「仅有谱面」无框自由模式：直接点击画面上的曲名、BPM、和弦图、节拍器或指板即可高亮开关与修改；拖边手柄可自由拉动宽高比。` : '提示：点击画幅内任意元素（曲名/BPM/和弦图/节拍器/指板）可高亮直改；拖拽谱面框与 8 手柄可调叠放位置与尺寸，滚轮缩放。'}
       </div>
     `;
 
@@ -709,7 +756,7 @@
             <div class="osf-field-row">
               <span>速度 (BPM)</span>
               <div class="osf-bpm-inline">
-                <input type="number" id="osfCfBpm" min="36" max="240" step="1" value="${Math.round(score.bpm || 96)}">
+                <input type="number" id="osfCfBpm" min="30" max="240" step="0.5" value="${typeof formatBpmDisplay === 'function' ? formatBpmDisplay(score.bpm || 96) : Math.round(score.bpm || 96)}">
                 <button type="button" id="osfCfTapBpm">Tap 测速</button>
               </div>
             </div>
@@ -763,11 +810,468 @@
     // Render live interactive Frame & Ratio Preview Canvas (Pure Single-Strip Schematic — Never Embeds Real Multi-Row Bitmap)
     const cnv = previewCol.querySelector('#osfFramePreviewCanvas');
     const host = previewCol.querySelector('#osfFrameCanvasHost');
-    let dragMode = null; // null | 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e'
+    const elStrip = previewCol.querySelector('#osfFrameElStrip');
+    const elEditor = previewCol.querySelector('#osfFrameElEditor');
+    let dragMode = null; // null | 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e' | 'free-e' | 'free-w' | 'free-s' | 'free-n' | 'el-title' | 'el-chords' | 'el-metronome'
     let dragStart = null;
+    let dragMovedPx = 0;
     let snapLines = { v: false, h: false };
     let lastOvRect = null;
     const HANDLE_HIT_R = 12;
+    const getCanvasLocalPt = (e) => {
+      if (window.OsfViewport && typeof window.OsfViewport.mapClientPoint === 'function' && window.OsfViewport.isForcedLandscape?.()) {
+        const mp = window.OsfViewport.mapClientPoint(e.clientX, e.clientY, host);
+        return { x: mp.x, y: mp.y, w: mp.width, h: mp.height };
+      }
+      const rect = host.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top, w: Math.max(1, rect.width), h: Math.max(1, rect.height) };
+    };
+    const pulseFramePill = (key) => {
+      if (!elStrip || !key) return;
+      elStrip.querySelectorAll('.is-el-pulse').forEach((n) => n.classList.remove('is-el-pulse'));
+      const btn = elStrip.querySelector(`[data-frel-chip="${key}"]`);
+      if (btn) {
+        btn.classList.add('is-el-pulse');
+        try { btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+        setTimeout(() => btn.classList.remove('is-el-pulse'), 1100);
+      }
+    };
+    const syncHeaderAndAccordion = () => {
+      const st = getElStates();
+      const tBtn = previewCol.querySelector('#osfFrInlineTitleBtn');
+      if (tBtn) tBtn.textContent = score.title || '未命名曲谱（点击编辑）';
+      const cTitle = ctrlCol.querySelector('#osfCfTitle');
+      if (cTitle && document.activeElement !== cTitle) cTitle.value = score.title || '';
+      const cBpm = ctrlCol.querySelector('#osfCfBpm');
+      if (cBpm && document.activeElement !== cBpm) cBpm.value = String(st.bpmDisp);
+      const cTs = ctrlCol.querySelector('#osfCfTimeSig');
+      if (cTs) cTs.value = `${score.beatsPerBar || 4}/${score.beatUnit || 4}`;
+      const cCapo = ctrlCol.querySelector('#osfCfCapo');
+      if (cCapo) cCapo.value = String(score.capo || 0);
+      const sum = ctrlCol.querySelector('.osf-cf-accordion-sum small');
+      if (sum) sum.textContent = `${st.bpmDisp} BPM · ${score.beatsPerBar || 4}/${score.beatUnit || 4} · ${score.measures?.length || 0} 小节`;
+      window.WorkbenchShell?.updateLcd?.(score, state?.currentTimeSec || 0);
+    };
+    const drawInteractiveElementSlots = (ctx, containerRect, ovRect, isDarkUi, metroDark = isDarkUi) => {
+      for (const k of Object.keys(frameElHits)) delete frameElHits[k];
+      const st = getElStates();
+      const drawChip = (key, rx, ry, rw, rh, opts = {}) => {
+        const { on, label, sub, warn, dark = isDarkUi } = opts;
+        const isSel = selectedFrameEl === key;
+        const x = Math.max(containerRect.x + 4, Math.min(containerRect.x + containerRect.w - rw - 4, rx));
+        const y = Math.max(containerRect.y + 4, Math.min(containerRect.y + containerRect.h - rh - 4, ry));
+        frameElHits[key] = { x, y, w: rw, h: rh, on };
+        ctx.save();
+        drawRoundedBoxPath(ctx, x, y, rw, rh, 7);
+        if (isSel) {
+          ctx.fillStyle = dark ? 'rgba(0, 113, 227, 0.34)' : 'rgba(0, 113, 227, 0.14)';
+          ctx.strokeStyle = '#0071E3';
+          ctx.lineWidth = 2;
+        } else if (warn) {
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
+          ctx.strokeStyle = '#D97706';
+          ctx.lineWidth = 1.4;
+        } else if (on) {
+          ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.84)' : 'rgba(255, 255, 255, 0.94)';
+          ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(20, 23, 31, 0.22)';
+          ctx.lineWidth = 1.1;
+        } else {
+          ctx.fillStyle = dark ? 'rgba(15, 23, 42, 0.46)' : 'rgba(255, 255, 255, 0.62)';
+          ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.42)' : 'rgba(100, 116, 139, 0.48)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 3]);
+        }
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.rect(x + 2, y + 1, Math.max(1, rw - 4), Math.max(1, rh - 2));
+        ctx.clip();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSel
+          ? (dark ? '#FFFFFF' : '#0051A8')
+          : (warn ? (dark ? '#FDE68A' : '#92400E') : (on ? (dark ? '#F1F5F9' : '#14171F') : (dark ? 'rgba(226,232,240,0.76)' : '#475569')));
+        const fSize = Math.max(9, Math.min(11, Math.round(rh * 0.46)));
+        ctx.font = `700 ${fSize}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+        ctx.fillText(label, x + rw * 0.5, sub && rh >= 26 ? y + rh * 0.38 : y + rh * 0.52);
+        if (sub && rh >= 26) {
+          ctx.font = `600 ${Math.max(8, fSize - 1.5)}px "Inter", "OpenScoreFlow CJK", sans-serif`;
+          ctx.globalAlpha = 0.82;
+          ctx.fillText(sub, x + rw * 0.5, y + rh * 0.74);
+        }
+        ctx.restore();
+      };
+      const compactStrip = ovRect.h < 82 || ovRect.w < 250;
+      const chipH = compactStrip ? 18 : 22;
+      const topY = ovRect.y >= containerRect.y + chipH + 8 && compactStrip ? ovRect.y - chipH - 4 : ovRect.y + 6;
+      const tOffX = Math.max(-60, Math.min(60, (Number(st.se.titleOffsetX) || 0) * 0.25));
+      const tOffY = Math.max(-24, Math.min(24, (Number(st.se.titleOffsetY) || 0) * 0.25));
+      const cOffX = Math.max(-60, Math.min(60, (Number(st.se.chordOffsetX) || 0) * 0.25));
+      const cOffY = Math.max(-24, Math.min(24, (Number(st.se.chordOffsetY) || 0) * 0.25));
+      const titleLbl = st.titleOn ? String(score.title || '曲名').slice(0, 12) : '曲名 (关)';
+      ctx.font = '700 10px "Inter", "OpenScoreFlow CJK", sans-serif';
+      const titleW = Math.max(66, Math.min(ovRect.w * 0.36, ctx.measureText(titleLbl).width + 18));
+      drawChip('title', ovRect.x + (ovRect.w - titleW) * 0.5 + tOffX, topY + tOffY, titleW, chipH, { on: st.titleOn, label: titleLbl });
+
+      const bpmWarn = st.tCmp?.status === 'mismatch';
+      const tempoLbl = bpmWarn ? `♩=${st.bpmDisp} · 测${st.tCmp.normalizedBpm}` : `♩=${st.bpmDisp} · ${score.beatsPerBar || 4}/${score.beatUnit || 4}`;
+      const tempoW = Math.max(68, Math.min(ovRect.w * 0.36, ctx.measureText(tempoLbl).width + 16));
+      drawChip('tempo', ovRect.x + 8, topY, tempoW, chipH, { on: st.tempoOn, label: st.tempoOn ? tempoLbl : '速度 (关)', warn: bpmWarn });
+
+      if (!st.isDrum && ovRect.w >= 210) {
+        const chW = compactStrip ? 56 : 64;
+        const chH = compactStrip ? 18 : 26;
+        drawChip('chords', ovRect.x + ovRect.w - chW - 8 + cOffX, topY + cOffY, chW, chH, {
+          on: st.chordOn,
+          label: st.chordOn ? '和弦图' : '和弦 (关)',
+          sub: !compactStrip && st.chordOn ? `${Math.round((st.se.chordScale || 1) * 100)}%` : ''
+        });
+      }
+
+      // Metronome corner badge matching mv.corner
+      const mW = 64;
+      const mH = 20;
+      const mLeft = st.mv.corner === 'top-left' || st.mv.corner === 'bottom-left';
+      const mBot = st.mv.corner === 'bottom-left' || st.mv.corner === 'bottom-right';
+      const mOffX = Math.max(-70, Math.min(70, (Number(st.mv.offsetX) || 0) * 0.25));
+      const mOffY = Math.max(-50, Math.min(50, (Number(st.mv.offsetY) || 0) * 0.25));
+      const mx = (mLeft ? containerRect.x + 10 : containerRect.x + containerRect.w - mW - 10) + mOffX;
+      const my = (mBot ? containerRect.y + containerRect.h - mH - 10 : containerRect.y + (isScoreOnly ? 36 : 10)) + mOffY;
+      drawChip('metronome', mx, my, mW, mH, { on: st.metroOn, label: st.metroOn ? '节拍器 ●' : '节拍 (关)', dark: metroDark });
+
+      if (!score.matteOnly && !st.isDrum && ovRect.h >= 66) {
+        const fbW = Math.min(ovRect.w - 24, Math.max(96, ovRect.w * 0.62));
+        const fbH = 16;
+        drawChip('fretboard', ovRect.x + (ovRect.w - fbW) * 0.5, ovRect.y + ovRect.h - fbH - 5, fbW, fbH, {
+          on: st.fretOn,
+          label: st.fretOn ? '底部指板 · 已开启' : '底部指板 (关)'
+        });
+      }
+    };
+    const hitTestFrameElement = (mx, my) => {
+      const order = ['metronome', 'chords', 'tempo', 'title', 'fretboard'];
+      for (const k of order) {
+        const r = frameElHits[k];
+        if (r && mx >= r.x - 3 && mx <= r.x + r.w + 3 && my >= r.y - 3 && my <= r.y + r.h + 3) return k;
+      }
+      return null;
+    };
+    const renderFrameElControls = (pulseKey = '') => {
+      if (!elStrip || !elEditor) return;
+      const st = getElStates();
+      const items = [
+        { k: 'title', label: st.titleOn ? `曲名: ${String(score.title || '').slice(0, 8)}` : '曲名', on: st.titleOn },
+        { k: 'tempo', label: `${st.bpmDisp} BPM${st.tCmp?.status === 'mismatch' ? ` · 测${st.tCmp.normalizedBpm}` : ''}`, on: st.tempoOn, warn: st.tCmp?.status === 'mismatch', ok: st.tCmp?.status === 'matched' || st.tCmp?.status === 'harmonic_match' },
+        ...(!st.isDrum ? [{ k: 'chords', label: '和弦图', on: st.chordOn }] : []),
+        { k: 'metronome', label: '节拍器', on: st.metroOn },
+        ...(!score.matteOnly && !st.isDrum ? [{ k: 'fretboard', label: '指板', on: st.fretOn }] : []),
+        { k: 'score', label: isScoreOnly ? '谱面比例' : '谱面框', on: true }
+      ];
+      elStrip.innerHTML = `<span class="osf-frel-cap">点选元素</span>` + items.map((it) => `
+        <div class="osf-frel-pill ${it.on ? 'is-lit' : 'is-ghost'} ${it.warn ? 'is-warn' : ''} ${it.ok ? 'is-ok' : ''} ${selectedFrameEl === it.k ? 'is-selected' : ''}" data-frel-chip="${it.k}">
+          <button type="button" class="osf-frel-main" data-frel-sel="${it.k}" aria-pressed="${selectedFrameEl === it.k}">${escHtml(it.label)}</button>
+          ${it.k !== 'score' ? `<button type="button" class="osf-frel-tog" data-frel-tog="${it.k}" title="${it.on ? '点击关闭' : '点击开启'}" aria-pressed="${it.on}">${it.on ? '开' : '关'}</button>` : ''}
+        </div>
+      `).join('');
+      elStrip.querySelectorAll('[data-frel-sel]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.frelSel;
+          selectedFrameEl = selectedFrameEl === k ? null : k;
+          score._lastFrameSelectedEl = selectedFrameEl;
+          renderFrameElControls();
+          requestAnimationFrame(drawFramePreview);
+        };
+      });
+      elStrip.querySelectorAll('[data-frel-tog]').forEach((b) => {
+        b.onclick = (ev) => {
+          ev.stopPropagation();
+          const k = b.dataset.frelTog;
+          if (k === 'title') {
+            st.se.visibility.showTitle = !st.titleOn;
+            if (!st.titleOn && !score.title) { score.title = '未命名曲谱'; score.hasAuthoredTitle = true; }
+            syncElToLayout({ explicitTitle: true });
+          } else if (k === 'tempo') {
+            st.se.visibility.showTempoTime = !st.tempoOn;
+            syncElToLayout();
+          } else if (k === 'chords') {
+            if (score.matteOnly) score.chordCropMode = st.chordOn ? 'off' : 'pinned_header';
+            else {
+              state.showChordDiagrams = !st.chordOn;
+              st.se.hideHeaderChords = !state.showChordDiagrams;
+              st.se.visibility.showChordDiagrams = state.showChordDiagrams;
+            }
+            syncElToLayout();
+          } else if (k === 'metronome' && typeof MotionFxEngine !== 'undefined') {
+            if (MotionFxEngine.setMetronomePresetMode) MotionFxEngine.setMetronomePresetMode(score, st.metroOn ? 'off' : 'both');
+            else st.mv.mode = st.metroOn ? 'off' : 'both';
+            syncElToLayout();
+          } else if (k === 'fretboard') {
+            state.showFretboard = !st.fretOn;
+            st.se.fretMinimized = false;
+            syncElToLayout({ syncNeck: true });
+          }
+          selectedFrameEl = k;
+          score._lastFrameSelectedEl = k;
+          syncHeaderAndAccordion();
+          renderFrameElControls(k);
+          requestAnimationFrame(drawFramePreview);
+        };
+      });
+      if (!selectedFrameEl) {
+        elEditor.hidden = true;
+        elEditor.innerHTML = '';
+        return;
+      }
+      elEditor.hidden = false;
+      if (selectedFrameEl === 'title') {
+        elEditor.innerHTML = `
+          <div class="osf-frel-ed-head"><strong>曲谱名称与标题元素</strong><div class="osf-inline-mini-acts"><button type="button" class="osf-mini-btn" id="osfFrElTitleTog">${st.titleOn ? '隐藏标题' : '显示标题'}</button><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div></div>
+          <div class="osf-frel-ed-grid">
+            <label><span>曲谱名称</span><input type="text" id="osfFrElTitleInp" value="${escHtml(score.title || '')}" placeholder="输入歌曲名，留空隐藏"></label>
+            <label><span>副标题 / 编配</span><input type="text" id="osfFrElSubInp" value="${escHtml(score.subtitle || '')}" placeholder="可选"></label>
+          </div>
+          <div class="osf-frel-ed-sliders">
+            <label><span>水平 X</span><input type="range" id="osfFrElTitleX" min="-180" max="180" step="2" value="${Math.round(st.se.titleOffsetX || 0)}"><output>${Math.round(st.se.titleOffsetX || 0)}px</output></label>
+            <label><span>垂直 Y</span><input type="range" id="osfFrElTitleY" min="-48" max="80" step="2" value="${Math.round(st.se.titleOffsetY || 0)}"><output>${Math.round(st.se.titleOffsetY || 0)}px</output></label>
+            <label><span>透明度</span><input type="range" id="osfFrElTitleOp" min="20" max="100" step="5" value="${Math.round((st.se.titleOpacity ?? 1) * 100)}"><output>${Math.round((st.se.titleOpacity ?? 1) * 100)}%</output></label>
+            <button type="button" class="osf-mini-btn" id="osfFrElTitleRst">归位</button>
+          </div>
+        `;
+        const tInp = elEditor.querySelector('#osfFrElTitleInp');
+        tInp.oninput = () => {
+          const v = tInp.value.trim();
+          score.title = v;
+          score.badge = v || '未命名曲谱';
+          score.hasAuthoredTitle = Boolean(v);
+          st.se.visibility.showTitle = Boolean(v);
+          syncHeaderAndAccordion();
+          drawFramePreview();
+        };
+        tInp.onchange = () => { syncElToLayout({ explicitTitle: true }); renderFrameElControls(); };
+        elEditor.querySelector('#osfFrElSubInp').onchange = (ev) => {
+          const v = ev.target.value.trim();
+          score.subtitle = v;
+          score.hasAuthoredSubtitle = Boolean(v);
+          if (v) st.se.visibility.showSubtitle = true;
+          syncElToLayout();
+        };
+        elEditor.querySelector('#osfFrElTitleTog').onclick = () => {
+          st.se.visibility.showTitle = !st.titleOn;
+          syncElToLayout({ explicitTitle: true });
+          renderFrameElControls();
+          drawFramePreview();
+        };
+        const bindS = (sel, fn, unit) => {
+          const el = elEditor.querySelector(sel);
+          if (!el) return;
+          el.oninput = () => {
+            const v = Number(el.value);
+            fn(v);
+            const out = el.parentElement?.querySelector('output');
+            if (out) out.textContent = `${v}${unit}`;
+            drawFramePreview();
+          };
+          el.onchange = () => syncElToLayout();
+        };
+        bindS('#osfFrElTitleX', (v) => { st.se.titleOffsetX = v; }, 'px');
+        bindS('#osfFrElTitleY', (v) => { st.se.titleOffsetY = v; }, 'px');
+        bindS('#osfFrElTitleOp', (v) => { st.se.titleOpacity = v / 100; }, '%');
+        elEditor.querySelector('#osfFrElTitleRst').onclick = () => {
+          st.se.titleOffsetX = 0; st.se.titleOffsetY = 0; st.se.titleOpacity = 1;
+          syncElToLayout(); renderFrameElControls(); drawFramePreview();
+        };
+      } else if (selectedFrameEl === 'tempo') {
+        const tpHtml = window.OsfTempoSync?.buildPanelHtml ? window.OsfTempoSync.buildPanelHtml(score, 'osfFrElTp') : '';
+        elEditor.innerHTML = `
+          <div class="osf-frel-ed-head"><strong>速度 BPM、拍号与音视频测速</strong><div class="osf-inline-mini-acts"><button type="button" class="osf-mini-btn" id="osfFrElTempoTog">${st.tempoOn ? '隐藏速度' : '显示速度'}</button><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div></div>
+          ${tpHtml}
+          <div class="osf-frel-ed-grid" style="margin-top:6px;">
+            <label><span>拍号</span><select id="osfFrElTs">${['4/4', '3/4', '6/8', '2/4', '5/4', '3/8', '12/8'].map((ts) => `<option value="${ts}" ${ts === `${score.beatsPerBar || 4}/${score.beatUnit || 4}` ? 'selected' : ''}>${ts}</option>`).join('')}</select></label>
+            <label><span>变调夹 Capo</span><select id="osfFrElCapo">${Array.from({ length: 13 }, (_, i) => `<option value="${i}" ${(score.capo || 0) === i ? 'selected' : ''}>${i === 0 ? '无变调夹' : `第 ${i} 品`}</option>`).join('')}</select></label>
+          </div>
+        `;
+        if (window.OsfTempoSync?.bindPanelEvents) {
+          window.OsfTempoSync.bindPanelEvents(elEditor, score, 'osfFrElTp', () => {
+            syncHeaderAndAccordion();
+            renderFrameElControls();
+            drawFramePreview();
+          });
+        }
+        elEditor.querySelector('#osfFrElTempoTog').onclick = () => {
+          st.se.visibility.showTempoTime = !st.tempoOn;
+          syncElToLayout(); renderFrameElControls(); drawFramePreview();
+        };
+        elEditor.querySelector('#osfFrElTs').onchange = (ev) => {
+          const [num, den] = ev.target.value.split('/').map(Number);
+          if (num > 0 && den > 0) {
+            score.beatsPerBar = num; score.beatUnit = den;
+            for (const m of score.measures || []) m.effectiveBeats = num;
+            syncElToLayout(); syncHeaderAndAccordion(); drawFramePreview();
+          }
+        };
+        elEditor.querySelector('#osfFrElCapo').onchange = (ev) => {
+          const v = Math.max(0, Math.min(12, Number(ev.target.value) || 0));
+          score.capo = v;
+          const orig = document.getElementById('capoSelect');
+          if (orig) { orig.value = String(v); orig.dispatchEvent(new Event('change')); }
+          syncElToLayout(); syncHeaderAndAccordion(); drawFramePreview();
+        };
+      } else if (selectedFrameEl === 'chords') {
+        elEditor.innerHTML = `
+          <div class="osf-frel-ed-head"><strong>和弦图独立设置</strong><div class="osf-inline-mini-acts"><button type="button" class="osf-mini-btn is-accent" id="osfFrElChTog">${st.chordOn ? '关闭和弦图' : '开启和弦图'}</button><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div></div>
+          <div class="osf-frel-ed-sliders">
+            <label><span>缩放</span><input type="range" id="osfFrElChSc" min="65" max="150" step="5" value="${Math.round((st.se.chordScale || 1) * 100)}"><output>${Math.round((st.se.chordScale || 1) * 100)}%</output></label>
+            <label><span>水平 X</span><input type="range" id="osfFrElChX" min="-140" max="140" step="2" value="${Math.round(st.se.chordOffsetX || 0)}"><output>${Math.round(st.se.chordOffsetX || 0)}px</output></label>
+            <label><span>垂直 Y</span><input type="range" id="osfFrElChY" min="-60" max="60" step="2" value="${Math.round(st.se.chordOffsetY || 0)}"><output>${Math.round(st.se.chordOffsetY || 0)}px</output></label>
+            <label><span>透明度</span><input type="range" id="osfFrElChOp" min="20" max="100" step="5" value="${Math.round((st.se.chordOpacity ?? 1) * 100)}"><output>${Math.round((st.se.chordOpacity ?? 1) * 100)}%</output></label>
+            <button type="button" class="osf-mini-btn" id="osfFrElChRst">归位</button>
+          </div>
+        `;
+        elEditor.querySelector('#osfFrElChTog').onclick = () => {
+          if (score.matteOnly) score.chordCropMode = st.chordOn ? 'off' : 'pinned_header';
+          else {
+            state.showChordDiagrams = !st.chordOn;
+            st.se.hideHeaderChords = !state.showChordDiagrams;
+            st.se.visibility.showChordDiagrams = state.showChordDiagrams;
+          }
+          syncElToLayout(); renderFrameElControls(); drawFramePreview();
+        };
+        const bindC = (sel, fn, unit) => {
+          const el = elEditor.querySelector(sel);
+          el.oninput = () => { const v = Number(el.value); fn(v); el.parentElement.querySelector('output').textContent = `${v}${unit}`; drawFramePreview(); };
+          el.onchange = () => syncElToLayout();
+        };
+        bindC('#osfFrElChSc', (v) => { st.se.chordScale = v / 100; }, '%');
+        bindC('#osfFrElChX', (v) => { st.se.chordOffsetX = v; }, 'px');
+        bindC('#osfFrElChY', (v) => { st.se.chordOffsetY = v; }, 'px');
+        bindC('#osfFrElChOp', (v) => { st.se.chordOpacity = v / 100; }, '%');
+        elEditor.querySelector('#osfFrElChRst').onclick = () => {
+          st.se.chordScale = 1; st.se.chordOffsetX = 0; st.se.chordOffsetY = 0; st.se.chordOpacity = 1;
+          syncElToLayout(); renderFrameElControls(); drawFramePreview();
+        };
+      } else if (selectedFrameEl === 'metronome') {
+        const cNow = st.mv.corner || 'top-right';
+        elEditor.innerHTML = `
+          <div class="osf-frel-ed-head"><strong>节拍器独立设置</strong><div class="osf-inline-mini-acts"><button type="button" class="osf-mini-btn is-accent" id="osfFrElMvTog">${st.metroOn ? '关闭节拍器' : '开启节拍器'}</button><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div></div>
+          <div class="osf-dl-chip-row">
+            <span class="osf-dl-row-cap">停靠角</span>
+            ${[['top-left', '左上'], ['top-right', '右上'], ['bottom-left', '左下'], ['bottom-right', '右下']].map(([ck, cl]) => `<button type="button" data-frmv-corner="${ck}" aria-pressed="${cNow === ck}">${cl}</button>`).join('')}
+          </div>
+          <div class="osf-dl-chip-row" style="margin-top:5px;">
+            <span class="osf-dl-row-cap">形态</span>
+            ${[['barlineFlash', '小节闪烁'], ['playheadFlash', '指针闪烁'], ['cornerDots', '节拍灯'], ['pendulum', '摆锤'], ['conducting', '指挥拍']].map(([mk, ml]) => `<button type="button" data-frmv-layer="${mk}" aria-pressed="${Boolean(st.mvLayers[mk])}">${ml}</button>`).join('')}
+          </div>
+        `;
+        elEditor.querySelector('#osfFrElMvTog').onclick = () => {
+          if (MotionFxEngine?.setMetronomePresetMode) MotionFxEngine.setMetronomePresetMode(score, st.metroOn ? 'off' : 'both');
+          else st.mv.mode = st.metroOn ? 'off' : 'both';
+          syncElToLayout(); renderFrameElControls(); drawFramePreview();
+        };
+        elEditor.querySelectorAll('[data-frmv-corner]').forEach((b) => {
+          b.onclick = () => { st.mv.corner = b.dataset.frmvCorner; st.mv.offsetX = 0; st.mv.offsetY = 0; syncElToLayout(); renderFrameElControls(); drawFramePreview(); };
+        });
+        elEditor.querySelectorAll('[data-frmv-layer]').forEach((b) => {
+          b.onclick = () => {
+            const mk = b.dataset.frmvLayer;
+            if (!st.mv.layers || typeof st.mv.layers !== 'object') st.mv.layers = { ...st.mvLayers };
+            st.mv.layers[mk] = !st.mvLayers[mk];
+            if (mk === 'barlineFlash') st.mv.barlineFlash = st.mv.layers[mk];
+            const anyL = Object.values(st.mv.layers).some(Boolean);
+            st.mv.mode = anyL ? 'custom' : 'off';
+            syncElToLayout(); renderFrameElControls(); drawFramePreview();
+          };
+        });
+      } else if (selectedFrameEl === 'fretboard') {
+        elEditor.innerHTML = `
+          <div class="osf-frel-ed-head"><strong>底部指板独立设置</strong><div class="osf-inline-mini-acts"><button type="button" class="osf-mini-btn is-accent" id="osfFrElFbTog">${st.fretOn ? '关闭指板' : '开启指板'}</button><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div></div>
+          <div class="osf-frel-ed-sliders">
+            <label><span>缩放</span><input type="range" id="osfFrElFbSc" min="65" max="150" step="5" value="${Math.round((st.se.fretScale || 1) * 100)}"><output>${Math.round((st.se.fretScale || 1) * 100)}%</output></label>
+            <label><span>透明度</span><input type="range" id="osfFrElFbOp" min="20" max="100" step="5" value="${Math.round((st.se.fretOpacity ?? 1) * 100)}"><output>${Math.round((st.se.fretOpacity ?? 1) * 100)}%</output></label>
+          </div>
+        `;
+        elEditor.querySelector('#osfFrElFbTog').onclick = () => {
+          state.showFretboard = !st.fretOn; st.se.fretMinimized = false;
+          syncElToLayout({ syncNeck: true }); renderFrameElControls(); drawFramePreview();
+        };
+        elEditor.querySelector('#osfFrElFbSc').oninput = (ev) => { st.se.fretScale = Number(ev.target.value) / 100; ev.target.parentElement.querySelector('output').textContent = `${ev.target.value}%`; };
+        elEditor.querySelector('#osfFrElFbSc').onchange = () => syncElToLayout();
+        elEditor.querySelector('#osfFrElFbOp').oninput = (ev) => { st.se.fretOpacity = Number(ev.target.value) / 100; ev.target.parentElement.querySelector('output').textContent = `${ev.target.value}%`; };
+        elEditor.querySelector('#osfFrElFbOp').onchange = () => syncElToLayout();
+      } else if (selectedFrameEl === 'score') {
+        const curStats = getFreeRatioStats();
+        elEditor.innerHTML = isScoreOnly ? `
+          <div class="osf-frel-ed-head"><strong>纯谱面自由比例（可拖画布边缘手柄）</strong><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div>
+          <div class="osf-frel-ed-sliders">
+            <label><span>宽高比</span><input type="range" id="osfFrElAspect" min="0.80" max="4.50" step="0.05" value="${Number(score.frameSetup.customAspect || curStats.ratio).toFixed(2)}"><output>${Number(score.frameSetup.customAspect || curStats.ratio).toFixed(2)}:1</output></label>
+            <label><span>透明度</span><input type="range" id="osfFrElOp" min="20" max="100" step="5" value="${Math.round((box.scoreOpacity ?? 1) * 100)}"><output>${Math.round((box.scoreOpacity ?? 1) * 100)}%</output></label>
+            <button type="button" class="osf-mini-btn" id="osfFrElAutoR">恢复最佳比例</button>
+          </div>
+        ` : `
+          <div class="osf-frel-ed-head"><strong>谱面主框位置与比例（支持画布拖拽）</strong><button type="button" class="osf-dl-close" id="osfFrElClose" aria-label="关闭">×</button></div>
+          <div class="osf-frel-ed-sliders">
+            <label><span>宽度</span><input type="range" id="osfFrElW" min="36" max="100" step="1" value="${Math.round(box.widthPct || 94)}"><output>${Math.round(box.widthPct || 94)}%</output></label>
+            <label><span>高度</span><input type="range" id="osfFrElH" min="14" max="76" step="1" value="${Math.round(box.heightPct || 26)}"><output>${Math.round(box.heightPct || 26)}%</output></label>
+            <label><span>上下 Y</span><input type="range" id="osfFrElY" min="10" max="90" step="1" value="${Math.round((box.cy ?? 0.8) * 100)}"><output>${Math.round((box.cy ?? 0.8) * 100)}%</output></label>
+            <label><span>缩放</span><input type="range" id="osfFrElSc" min="65" max="180" step="5" value="${Math.round((box.scale ?? 1) * 100)}"><output>${Math.round((box.scale ?? 1) * 100)}%</output></label>
+          </div>
+        `;
+        if (isScoreOnly) {
+          elEditor.querySelector('#osfFrElAspect').oninput = (ev) => {
+            score.frameSetup.ratioMode = 'custom';
+            score.frameSetup.customAspect = +Number(ev.target.value).toFixed(2);
+            ev.target.parentElement.querySelector('output').textContent = `${score.frameSetup.customAspect.toFixed(2)}:1`;
+            updateFreeRatioReadouts();
+            drawFramePreview();
+          };
+          elEditor.querySelector('#osfFrElAspect').onchange = () => persistFrameChanges();
+          elEditor.querySelector('#osfFrElOp').oninput = (ev) => {
+            box.scoreOpacity = Number(ev.target.value) / 100;
+            ev.target.parentElement.querySelector('output').textContent = `${ev.target.value}%`;
+            drawFramePreview();
+          };
+          elEditor.querySelector('#osfFrElOp').onchange = () => persistFrameChanges();
+          elEditor.querySelector('#osfFrElAutoR').onclick = () => {
+            score.frameSetup.ratioMode = 'auto';
+            persistFrameChanges();
+            renderFrameSetupStep(container, score);
+          };
+        } else {
+          const bindB = (sel, prop, scaleDiv = 1) => {
+            const el = elEditor.querySelector(sel);
+            el.oninput = () => {
+              const v = Number(el.value);
+              box[prop] = scaleDiv === 1 ? Math.round(v) : +(v / scaleDiv).toFixed(3);
+              el.parentElement.querySelector('output').textContent = `${Math.round(v)}%`;
+              syncFrameBoxOutputs();
+              drawFramePreview();
+            };
+            el.onchange = () => persistFrameChanges();
+          };
+          bindB('#osfFrElW', 'widthPct', 1);
+          bindB('#osfFrElH', 'heightPct', 1);
+          bindB('#osfFrElY', 'cy', 100);
+          bindB('#osfFrElSc', 'scale', 100);
+        }
+      }
+      elEditor.querySelector('#osfFrElClose')?.addEventListener('click', () => {
+        selectedFrameEl = null;
+        score._lastFrameSelectedEl = null;
+        renderFrameElControls();
+        requestAnimationFrame(drawFramePreview);
+      });
+      if (pulseKey) pulseFramePill(pulseKey);
+    };
+    previewCol.querySelector('#osfFrInlineTitleBtn')?.addEventListener('click', () => {
+      selectedFrameEl = 'title';
+      score._lastFrameSelectedEl = 'title';
+      renderFrameElControls('title');
+      requestAnimationFrame(() => {
+        drawFramePreview();
+        const inp = elEditor.querySelector('#osfFrElTitleInp');
+        if (inp) { inp.focus(); inp.select(); }
+      });
+    });
 
     const drawRoundedBoxPath = (ctx, x, y, w, h, r) => {
       const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
@@ -1171,6 +1675,17 @@
         const sy = padTop + (availH - sh) / 2;
         lastOvRect = { x: sx, y: sy, w: sw, h: sh };
         drawProportionExampleCard(ctx, sx, sy, sw, sh, true, box.scoreOpacity ?? 1);
+        const freeAccent = rootCs?.getPropertyValue('--osf-accent')?.trim() || '#0071E3';
+        for (const [hx, hy] of [[sx, sy + sh * 0.5], [sx + sw, sy + sh * 0.5], [sx + sw * 0.5, sy], [sx + sw * 0.5, sy + sh]]) {
+          ctx.beginPath();
+          ctx.arc(hx, hy, 4.4, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+          ctx.strokeStyle = freeAccent;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+        drawInteractiveElementSlots(ctx, { x: 0, y: 0, w: cw, h: ch }, lastOvRect, isDarkUi);
 
         const label = `无固定框 · 透明底 · ${score.frameSetup.ratioMode === 'custom' ? '手动' : '最佳原比例'} ${stats.ratio.toFixed(2)}:1`;
         ctx.save();
@@ -1253,6 +1768,8 @@
       lastOvRect = { x: ovX, y: ovY, w: ovW, h: ovH };
 
       drawProportionExampleCard(ctx, ovX, ovY, ovW, ovH, false, box.scoreOpacity ?? 1);
+      const chipAboveStrip = lastOvRect.h < 82 || lastOvRect.w < 250;
+      drawInteractiveElementSlots(ctx, fr, lastOvRect, chipAboveStrip, true);
 
       if (snapLines.v) {
         ctx.strokeStyle = 'rgba(0, 113, 227, 0.85)';
@@ -1297,10 +1814,54 @@
     };
 
     cnv.addEventListener('pointerdown', (e) => {
-      if (isScoreOnly) return;
-      const rect = host.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
+      const pt = getCanvasLocalPt(e);
+      const mx = pt.x;
+      const my = pt.y;
+      dragMovedPx = 0;
+      const hitEl = hitTestFrameElement(mx, my);
+      if (hitEl) {
+        if (hitEl === 'title' || hitEl === 'chords' || hitEl === 'metronome') {
+          const st = getElStates();
+          dragMode = `el-${hitEl}`;
+          cnv.setPointerCapture?.(e.pointerId);
+          dragStart = {
+            x: e.clientX,
+            y: e.clientY,
+            elKey: hitEl,
+            offX: hitEl === 'title' ? (Number(st.se.titleOffsetX) || 0) : (hitEl === 'chords' ? (Number(st.se.chordOffsetX) || 0) : (Number(st.mv.offsetX) || 0)),
+            offY: hitEl === 'title' ? (Number(st.se.titleOffsetY) || 0) : (hitEl === 'chords' ? (Number(st.se.chordOffsetY) || 0) : (Number(st.mv.offsetY) || 0))
+          };
+          cnv.style.cursor = 'grabbing';
+          return;
+        }
+        selectedFrameEl = hitEl;
+        score._lastFrameSelectedEl = hitEl;
+        renderFrameElControls(hitEl);
+        requestAnimationFrame(drawFramePreview);
+        return;
+      }
+      if (isScoreOnly) {
+        if (lastOvRect) {
+          const nearE = Math.abs(mx - (lastOvRect.x + lastOvRect.w)) <= HANDLE_HIT_R && my >= lastOvRect.y && my <= lastOvRect.y + lastOvRect.h;
+          const nearW = Math.abs(mx - lastOvRect.x) <= HANDLE_HIT_R && my >= lastOvRect.y && my <= lastOvRect.y + lastOvRect.h;
+          const nearS = Math.abs(my - (lastOvRect.y + lastOvRect.h)) <= HANDLE_HIT_R && mx >= lastOvRect.x && mx <= lastOvRect.x + lastOvRect.w;
+          const nearN = Math.abs(my - lastOvRect.y) <= HANDLE_HIT_R && mx >= lastOvRect.x && mx <= lastOvRect.x + lastOvRect.w;
+          const fMode = nearE ? 'free-e' : (nearW ? 'free-w' : (nearS ? 'free-s' : (nearN ? 'free-n' : null)));
+          if (fMode) {
+            dragMode = fMode;
+            cnv.setPointerCapture?.(e.pointerId);
+            dragStart = { x: e.clientX, y: e.clientY, ratio: getFreeRatioStats().ratio, w: lastOvRect.w, h: lastOvRect.h };
+            return;
+          }
+          if (mx >= lastOvRect.x && mx <= lastOvRect.x + lastOvRect.w && my >= lastOvRect.y && my <= lastOvRect.y + lastOvRect.h) {
+            selectedFrameEl = 'score';
+            score._lastFrameSelectedEl = 'score';
+            renderFrameElControls('score');
+            requestAnimationFrame(drawFramePreview);
+          }
+        }
+        return;
+      }
       dragMode = hitTestOvHandle(mx, my, lastOvRect) || 'move';
       cnv.setPointerCapture?.(e.pointerId);
       dragStart = {
@@ -1314,19 +1875,63 @@
       cnv.style.cursor = dragMode === 'move' ? 'grabbing' : cursorForDragMode(dragMode);
     });
     cnv.addEventListener('pointermove', (e) => {
-      const rect = host.getBoundingClientRect();
+      const pt = getCanvasLocalPt(e);
       if (!dragMode || !dragStart) {
+        const hEl = hitTestFrameElement(pt.x, pt.y);
+        if (hEl) {
+          cnv.style.cursor = (hEl === 'title' || hEl === 'chords' || hEl === 'metronome') ? 'grab' : 'pointer';
+          return;
+        }
+        if (isScoreOnly && lastOvRect) {
+          const nearEW = (Math.abs(pt.x - lastOvRect.x) <= HANDLE_HIT_R || Math.abs(pt.x - (lastOvRect.x + lastOvRect.w)) <= HANDLE_HIT_R) && pt.y >= lastOvRect.y && pt.y <= lastOvRect.y + lastOvRect.h;
+          const nearNS = (Math.abs(pt.y - lastOvRect.y) <= HANDLE_HIT_R || Math.abs(pt.y - (lastOvRect.y + lastOvRect.h)) <= HANDLE_HIT_R) && pt.x >= lastOvRect.x && pt.x <= lastOvRect.x + lastOvRect.w;
+          cnv.style.cursor = nearEW ? 'ew-resize' : (nearNS ? 'ns-resize' : 'pointer');
+          return;
+        }
         if (!isScoreOnly && lastOvRect) {
-          const hover = hitTestOvHandle(e.clientX - rect.left, e.clientY - rect.top, lastOvRect);
+          const hover = hitTestOvHandle(pt.x, pt.y, lastOvRect);
           cnv.style.cursor = cursorForDragMode(hover);
         } else {
           cnv.style.cursor = 'default';
         }
         return;
       }
-      const fr = computeFrameRect(rect.width || 620, rect.height || 400);
-      const dxNorm = (e.clientX - dragStart.x) / Math.max(40, fr.w);
-      const dyNorm = (e.clientY - dragStart.y) / Math.max(40, fr.h);
+      const md = window.OsfViewport?.mapClientDelta ? window.OsfViewport.mapClientDelta(e.clientX - dragStart.x, e.clientY - dragStart.y) : { dx: e.clientX - dragStart.x, dy: e.clientY - dragStart.y };
+      dragMovedPx = Math.max(dragMovedPx, Math.hypot(md.dx, md.dy));
+      if (dragMode.startsWith('el-')) {
+        if (dragMovedPx < 4) return;
+        const st = getElStates();
+        const dxV = Math.round(md.dx * 3.2);
+        const dyV = Math.round(md.dy * 3.2);
+        if (dragStart.elKey === 'title') {
+          st.se.titleOffsetX = Math.max(-180, Math.min(180, dragStart.offX + dxV));
+          st.se.titleOffsetY = Math.max(-48, Math.min(80, dragStart.offY + dyV));
+        } else if (dragStart.elKey === 'chords') {
+          st.se.chordOffsetX = Math.max(-140, Math.min(140, dragStart.offX + dxV));
+          st.se.chordOffsetY = Math.max(-60, Math.min(60, dragStart.offY + dyV));
+        } else if (dragStart.elKey === 'metronome') {
+          st.mv.offsetX = Math.max(-200, Math.min(200, dragStart.offX + dxV));
+          st.mv.offsetY = Math.max(-140, Math.min(140, dragStart.offY + dyV));
+        }
+        drawFramePreview();
+        return;
+      }
+      if (dragMode.startsWith('free-')) {
+        let nw = dragStart.w;
+        let nh = dragStart.h;
+        if (dragMode === 'free-e') nw = Math.max(80, dragStart.w + md.dx * 2);
+        else if (dragMode === 'free-w') nw = Math.max(80, dragStart.w - md.dx * 2);
+        else if (dragMode === 'free-s') nh = Math.max(40, dragStart.h + md.dy * 2);
+        else if (dragMode === 'free-n') nh = Math.max(40, dragStart.h - md.dy * 2);
+        score.frameSetup.ratioMode = 'custom';
+        score.frameSetup.customAspect = +Math.max(0.80, Math.min(4.50, nw / Math.max(30, nh))).toFixed(2);
+        updateFreeRatioReadouts();
+        drawFramePreview();
+        return;
+      }
+      const fr = computeFrameRect(pt.w || 620, pt.h || 400);
+      const dxNorm = md.dx / Math.max(40, fr.w);
+      const dyNorm = md.dy / Math.max(40, fr.h);
       if (dragMode === 'move') {
         let ncx = Math.max(0.08, Math.min(0.92, dragStart.cx + dxNorm));
         let ncy = Math.max(0.08, Math.min(0.92, dragStart.cy + dyNorm));
@@ -1365,12 +1970,40 @@
     });
     const endDrag = () => {
       if (!dragMode) return;
+      const finishedMode = dragMode;
+      const finishedStart = dragStart;
+      const wasClick = dragMovedPx < 5;
       dragMode = null;
       dragStart = null;
       snapLines = { v: false, h: false };
       cnv.style.cursor = 'grab';
-      persistFrameChanges();
-      drawFramePreview();
+      if (finishedMode.startsWith('el-') && finishedStart?.elKey) {
+        selectedFrameEl = finishedStart.elKey;
+        score._lastFrameSelectedEl = selectedFrameEl;
+        if (!wasClick) syncElToLayout();
+        renderFrameElControls(selectedFrameEl);
+        if (wasClick && selectedFrameEl === 'title') {
+          requestAnimationFrame(() => {
+            const inp = elEditor.querySelector('#osfFrElTitleInp');
+            if (inp) { inp.focus(); inp.select(); }
+          });
+        }
+      } else if (finishedMode.startsWith('free-')) {
+        selectedFrameEl = 'score';
+        score._lastFrameSelectedEl = 'score';
+        persistFrameChanges();
+        renderFrameElControls();
+      } else {
+        if (wasClick) {
+          selectedFrameEl = 'score';
+          score._lastFrameSelectedEl = 'score';
+          renderFrameElControls('score');
+        } else {
+          persistFrameChanges();
+          if (selectedFrameEl === 'score') renderFrameElControls();
+        }
+      }
+      requestAnimationFrame(drawFramePreview);
     };
     cnv.addEventListener('pointerup', endDrag);
     cnv.addEventListener('pointercancel', endDrag);
@@ -1541,26 +2174,29 @@
     if (titleInp) {
       titleInp.onchange = () => {
         const v = titleInp.value.trim();
-        if (!v) return;
         score.title = v;
-        score.badge = v;
-        const strong = previewCol.querySelector('.osf-frame-bar-info strong');
-        if (strong) strong.textContent = v;
-        persistScoreToBrowserCache?.(score);
-        window.WorkbenchShell?.updateLcd?.(score, state?.currentTimeSec || 0);
+        score.badge = v || '未命名曲谱';
+        score.hasAuthoredTitle = Boolean(v);
+        ensureSe().visibility.showTitle = Boolean(v);
+        syncElToLayout({ explicitTitle: true });
+        syncHeaderAndAccordion();
+        renderFrameElControls();
+        drawFramePreview();
       };
     }
     const bpmInp = ctrlCol.querySelector('#osfCfBpm');
     if (bpmInp) {
       bpmInp.onchange = () => {
-        const v = Math.max(36, Math.min(240, Math.round(Number(bpmInp.value) || 96)));
+        const raw = Number(bpmInp.value) || 96;
+        const v = Math.max(30, Math.min(240, typeof formatBpmDisplay === 'function' ? formatBpmDisplay(raw) : Math.round(raw)));
         bpmInp.value = String(v);
         score.confirmMeta.bpmSource = 'manual';
         if (typeof applyUnifiedScoreBpm === 'function') applyUnifiedScoreBpm(v);
         else score.bpm = v;
         persistScoreToBrowserCache?.(score);
-        const sum = ctrlCol.querySelector('.osf-cf-accordion-sum small');
-        if (sum) sum.textContent = `${v} BPM · ${score.beatsPerBar || 4}/${score.beatUnit || 4} · ${score.measures?.length || 0} 小节`;
+        syncHeaderAndAccordion();
+        renderFrameElControls();
+        drawFramePreview();
       };
     }
     const tapBtn = ctrlCol.querySelector('#osfCfTapBpm');
@@ -1641,6 +2277,7 @@
       };
     }
 
+    renderFrameElControls();
     requestAnimationFrame(() => {
       drawFramePreview();
     });
