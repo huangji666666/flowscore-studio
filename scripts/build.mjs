@@ -20,7 +20,7 @@ const workerSource = read('src/render/matte_worker.js').replace(/<\/script/gi, '
 modules.unshift(read('src/ui/local_jobs.js'));
 const mixWorkerSource = read('src/audio/mix_master_engine.js').replace(/<\/script/gi, '<\\/script');
 const workerAssets = `<script type="text/plain" id="matteWorkerSource">${workerSource}</script><script type="text/plain" id="mixWorkerSource">${mixWorkerSource}</script>`;
-const licenses = fs.readdirSync(vendor,{recursive:true}).filter(p=>/license/i.test(p)).map(p=>p+'\n'+read(vendor+p)).join('\n\n');
+const licenses = fs.readdirSync(vendor,{recursive:true}).map(p=>String(p).replace(/\\/g,'/')).filter(p=>/license/i.test(p)).sort().map(p=>p+'\n'+read(vendor+p)).join('\n\n');
 const fonts = [['Inter','inter-latin-wght-normal.woff2','100 900'],['EB Garamond','eb-garamond-latin-500-normal.woff2','500'],['OpenScoreFlow CJK','osf-cjk.woff2','400'],['OpenScoreFlow Music','osf-music.woff2','400']].map(([family,file,weight])=>`@font-face{font-family:'${family}';font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${fs.readFileSync(vendor+file).toString('base64')}) format('woff2')}`).join('\n');
 const cmap = read(vendor+'export-font-cmap.json').replace(/</g,'\\u003c');
 const changelogEntries = (() => {

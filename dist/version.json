@@ -3,8 +3,8 @@
   "slug": "flowscore-studio",
   "version": "29.5.0",
   "buildDate": "2026-12-07",
-  "buildHash": "e876e30b6befd9196d7e49981dbad6714913439cfadcd0ea9b95006d7e873bed",
+  "buildHash": "7f1a000f51933eb22519b3f180c240d8949f13241c51eb84adcf1a4723181361",
   "entry": "index.html",
   "sizeBytes": 15492893,
-  "sha256": "a8ae3e8ca06f821f5f542922f16b1c423bf70b5b10e429639fd25e8da54527f4"
+  "sha256": "fac9ef5f634d2affc61718e688f09fa01c9843ba125d1d6eb1ef3e9e8ec94971"
 }
