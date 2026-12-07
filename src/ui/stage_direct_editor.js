@@ -697,7 +697,7 @@
         se.chordOffsetY = Math.max(-80, Math.min(120, Math.round(startOffY + md.dy * pxToVirtY)));
       } else if (dragEl === 'metronome' && typeof MotionFxEngine !== 'undefined') {
         const mv = MotionFxEngine.ensureScoreMetronomeVisual(sc);
-        const mScale = Math.max(0.45, Math.min(1.6, (Number(mv.scale) || 1) * Math.min(cnv.width, cnv.height) / 560));
+        const mScale = Math.max(0.65, Math.min(1.7, Number(mv.scale) || 1.0)) * Math.max(0.48, Math.min(1.45, Math.min(cnv.width, cnv.height) / 560));
         const pxX = (cnv.width / Math.max(1, r.width)) / mScale;
         const pxY = (cnv.height / Math.max(1, r.height)) / mScale;
         mv.offsetX = Math.max(-260, Math.min(260, Math.round(startOffX + md.dx * pxX)));
@@ -1619,8 +1619,8 @@
           <div class="osf-dl-dock-row">
             <label class="osf-dl-range"><span>尺寸</span><input type="range" id="osfDlMvSc" min="65" max="155" step="5" value="${Math.round((mv.scale || 1) * 100)}"><b>${Math.round((mv.scale || 1) * 100)}%</b></label>
             <label class="osf-dl-range"><span>透明度</span><input type="range" id="osfDlMvOp" min="25" max="100" step="5" value="${Math.round((mv.opacity ?? 0.92) * 100)}"><b>${Math.round((mv.opacity ?? 0.92) * 100)}%</b></label>
-            <label class="osf-dl-range"><span>水平 X</span><input type="range" id="osfDlMvX" min="-200" max="200" step="4" value="${Math.round(mv.offsetX || 0)}"><b>${Math.round(mv.offsetX || 0)}px</b></label>
-            <label class="osf-dl-range"><span>垂直 Y</span><input type="range" id="osfDlMvY" min="-140" max="140" step="4" value="${Math.round(mv.offsetY || 0)}"><b>${Math.round(mv.offsetY || 0)}px</b></label>
+            <label class="osf-dl-range"><span>水平 X</span><input type="range" id="osfDlMvX" min="-260" max="260" step="4" value="${Math.round(mv.offsetX || 0)}"><b>${Math.round(mv.offsetX || 0)}px</b></label>
+            <label class="osf-dl-range"><span>垂直 Y</span><input type="range" id="osfDlMvY" min="-200" max="200" step="4" value="${Math.round(mv.offsetY || 0)}"><b>${Math.round(mv.offsetY || 0)}px</b></label>
             <button type="button" class="osf-dl-btn-soft" id="osfDlMvResetPos">归位</button>
           </div>
         </div>
@@ -2243,15 +2243,18 @@
       titleInp.onchange = () => {
         const v = titleInp.value.trim();
         if (!v) {
+          score.title = '';
+          score.badge = '未命名曲谱';
           se.visibility.showTitle = false;
           score.hasAuthoredTitle = false;
         } else {
           score.title = v;
           score.badge = v;
-          score.hasAuthoredTitle = typeof isRealAuthoredTitle === 'function' ? isRealAuthoredTitle(v) : true;
+          score.hasAuthoredTitle = true;
           se.visibility.showTitle = true;
         }
         syncElementVisibilityToLayout(score, { explicitTitle: true });
+        if (typeof updateLcd === 'function') updateLcd(score, state.currentTimeSec || 0);
         redrawStageNow(score);
         renderDirectOverlay();
       };
@@ -2260,8 +2263,15 @@
     if (hideTitleBtn) {
       hideTitleBtn.onclick = () => {
         const cur = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score).showTitle : true;
-        se.visibility.showTitle = !cur;
+        const next = !(cur && score.title);
+        if (next && !score.title) {
+          score.title = '未命名曲谱';
+          score.badge = '未命名曲谱';
+          score.hasAuthoredTitle = true;
+        }
+        se.visibility.showTitle = next;
         syncElementVisibilityToLayout(score, { explicitTitle: true });
+        if (typeof updateLcd === 'function') updateLcd(score, state.currentTimeSec || 0);
         redrawStageNow(score);
         renderDirectOverlay();
       };

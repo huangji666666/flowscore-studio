@@ -1057,8 +1057,15 @@
           syncElToLayout();
         };
         elEditor.querySelector('#osfFrElTitleTog').onclick = () => {
-          st.se.visibility.showTitle = !st.titleOn;
+          const next = !st.titleOn;
+          if (next && !score.title) {
+            score.title = '未命名曲谱';
+            score.badge = '未命名曲谱';
+            score.hasAuthoredTitle = true;
+          }
+          st.se.visibility.showTitle = next;
           syncElToLayout({ explicitTitle: true });
+          syncHeaderAndAccordion();
           renderFrameElControls();
           drawFramePreview();
         };

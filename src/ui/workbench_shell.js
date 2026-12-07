@@ -3793,6 +3793,11 @@
           const k = b.dataset.sqbEl;
           if (k === 'title') {
             const next = !isTitleOn;
+            if (next && !score.title) {
+              score.title = '未命名曲谱';
+              score.badge = '未命名曲谱';
+              score.hasAuthoredTitle = true;
+            }
             se.visibility.showTitle = next;
             if (lc?.modules?.titleCaption) { lc.modules.titleCaption.visible = next; lc.modules.titleCaption.explicit = true; }
             if (state.overlayShowFlags) state.overlayShowFlags.songTitle = next;
@@ -3828,6 +3833,8 @@
         sqbTitle.onchange = () => {
           const v = sqbTitle.value.trim();
           if (!v) {
+            score.title = '';
+            score.badge = '未命名曲谱';
             score.hasAuthoredTitle = false;
             se.visibility.showTitle = false;
             if (lc?.modules?.titleCaption) { lc.modules.titleCaption.visible = false; lc.modules.titleCaption.explicit = true; }

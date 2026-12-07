@@ -3423,10 +3423,12 @@
       }
       const fb = mainCanvas._fretboardRect;
       if (fb && pt.cx >= fb.x0 && pt.cx <= fb.x1 && pt.cy >= fb.y0 && pt.cy <= fb.y1) {
+       if (sde && typeof sde.focusCanvasElement === 'function') sde.focusCanvasElement('fretboard');
        return;
       }
       const hitChord = (mainCanvas._hitChords || []).find(h => pt.cx >= h.x0 && pt.cx <= h.x1 && pt.cy >= h.y0 && pt.cy <= h.y1);
       if (hitChord && !state.isPlaying) {
+       if (sde && typeof sde.pulseToolbarElement === 'function') sde.pulseToolbarElement('chords');
        openFloatingChordEditor(hitChord.mIdx);
        return;
       }

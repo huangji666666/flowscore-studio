@@ -3477,6 +3477,46 @@
      }
      c.restore();return info;
     }
+    function drawActiveStageElementOutline(ctx, realW, realH, stageHits) {
+     const isVectorExport = typeof ScoreSvgContext !== 'undefined' && ctx instanceof ScoreSvgContext;
+     if (isVectorExport || !state._activeStageElement || !stageHits) return;
+     const selKey = state._activeStageElement;
+     const hr = stageHits[selKey];
+     const selLabels = { title: '曲名 · 可拖动', tempo: '速度 BPM', chords: '和弦图 · 可拖动', metronome: '节拍器 · 可拖动', fretboard: '底部指板' };
+     if (!hr || !(hr.w > 4 && hr.h > 4) || !selLabels[selKey]) return;
+     const pad = 4;
+     const rx = Math.max(2, hr.x - pad);
+     const ry = Math.max(2, hr.y - pad);
+     const rw = Math.min(realW - rx - 2, hr.w + pad * 2);
+     const rh = Math.min(realH - ry - 2, hr.h + pad * 2);
+     ctx.save();
+     ctx.fillStyle = hr.active === false ? 'rgba(0, 113, 227, 0.06)' : 'rgba(0, 113, 227, 0.10)';
+     ctx.strokeStyle = '#0071E3';
+     ctx.lineWidth = 1.75;
+     ctx.setLineDash(hr.active === false ? [5, 4] : [6, 3]);
+     ctx.beginPath();
+     if (ctx.roundRect) ctx.roundRect(rx, ry, rw, rh, 8);
+     else ctx.rect(rx, ry, rw, rh);
+     ctx.fill();
+     ctx.stroke();
+     ctx.setLineDash([]);
+     const tagTxt = hr.active === false ? `${selLabels[selKey].split(' · ')[0]} (已隐藏)` : selLabels[selKey];
+     ctx.font = '600 10.5px "Inter", "OpenScoreFlow CJK", sans-serif';
+     const tw = Math.min(realW - 12, scoreMeasureText(ctx, tagTxt).width + 12);
+     const th = 18;
+     const tx = Math.max(4, Math.min(realW - tw - 4, rx));
+     const ty = ry >= th + 4 ? ry - th - 3 : Math.min(realH - th - 4, ry + rh + 3);
+     ctx.fillStyle = '#0071E3';
+     ctx.beginPath();
+     if (ctx.roundRect) ctx.roundRect(tx, ty, tw, th, 9);
+     else ctx.rect(tx, ty, tw, th);
+     ctx.fill();
+     ctx.fillStyle = '#FFFFFF';
+     ctx.textAlign = 'left';
+     ctx.textBaseline = 'middle';
+     scoreFillText(ctx, tagTxt, tx + 6, ty + th * 0.5 + 0.5);
+     ctx.restore();
+    }
     function drawScoreFrame(timeSec, targetCanvas, targetCtx, foreground) {
      const cnv = targetCanvas || mainCanvas;
      const c = targetCtx || mainCtx;
@@ -3560,6 +3600,7 @@
        fretboard: { x: realW * 0.08, y: realH - 72, w: realW * 0.84, h: 62, active: false },
        activeBar: rawGeom ? { bar: activeM?.bar || 1, x: rawGeom.barLeft, y: rawGeom.my0, w: Math.max(24, rawGeom.barRight - rawGeom.barLeft), h: Math.max(24, rawGeom.my1 - rawGeom.my0) } : null
       };
+      drawActiveStageElementOutline(foreground || c, realW, realH, mainCanvas._stageHitBoxes);
      }
       return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
      }
@@ -4232,7 +4273,7 @@
       renderMiniFretboard(c, sidePad, virtH - fretH - 10 + fretOffY, virtW - sidePad * 2, fretH, activeM, beatInBar, score, pal);
      c.restore();
      if (stageHits) {
-     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - fretH - 10) * vScale, w: (virtW - sidePad * 2) * vScale, h: fretH * vScale, active: true };
+     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - fretH - 10 + fretOffY) * vScale, w: (virtW - sidePad * 2) * vScale, h: fretH * vScale, active: true };
      }
     } else if (stageHits && !isDrumTrack(score)) {
     stageHits.fretboard = { x: sidePad * vScale, y: (virtH - 72) * vScale, w: (virtW - sidePad * 2) * vScale, h: 60 * vScale, active: false };
@@ -4267,45 +4308,8 @@
     if (stageHits && metroDrawInfo && metroDrawInfo.cornerRect) {
      stageHits.metronome = metroDrawInfo.cornerRect;
     }
-    const isVectorExport = typeof ScoreSvgContext !== 'undefined' && c instanceof ScoreSvgContext;
-    if (cnv === mainCanvas && !state.isExporting && !isVectorExport && state._activeStageElement && stageHits) {
-     const selKey = state._activeStageElement;
-     const hr = stageHits[selKey];
-     const selLabels = { title: '曲名 · 可拖动', tempo: '速度 BPM', chords: '和弦图 · 可拖动', metronome: '节拍器 · 可拖动', fretboard: '底部指板' };
-     if (hr && hr.w > 4 && hr.h > 4 && selLabels[selKey]) {
-      const pad = 4;
-      const rx = Math.max(2, hr.x - pad);
-      const ry = Math.max(2, hr.y - pad);
-      const rw = Math.min(realW - rx - 2, hr.w + pad * 2);
-      const rh = Math.min(realH - ry - 2, hr.h + pad * 2);
-      c.save();
-      c.fillStyle = hr.active === false ? 'rgba(0, 113, 227, 0.06)' : 'rgba(0, 113, 227, 0.10)';
-      c.strokeStyle = '#0071E3';
-      c.lineWidth = 1.75;
-      c.setLineDash(hr.active === false ? [5, 4] : [6, 3]);
-      c.beginPath();
-      if (c.roundRect) c.roundRect(rx, ry, rw, rh, 8);
-      else c.rect(rx, ry, rw, rh);
-      c.fill();
-      c.stroke();
-      c.setLineDash([]);
-      const tagTxt = hr.active === false ? `${selLabels[selKey].split(' · ')[0]} (已隐藏)` : selLabels[selKey];
-      c.font = '600 10.5px "Inter", "OpenScoreFlow CJK", sans-serif';
-      const tw = Math.min(realW - 12, scoreMeasureText(c, tagTxt).width + 12);
-      const th = 18;
-      const tx = Math.max(4, Math.min(realW - tw - 4, rx));
-      const ty = ry >= th + 4 ? ry - th - 3 : Math.min(realH - th - 4, ry + rh + 3);
-      c.fillStyle = '#0071E3';
-      c.beginPath();
-      if (c.roundRect) c.roundRect(tx, ty, tw, th, 9);
-      else c.rect(tx, ty, tw, th);
-      c.fill();
-      c.fillStyle = '#FFFFFF';
-      c.textAlign = 'left';
-      c.textBaseline = 'middle';
-      scoreFillText(c, tagTxt, tx + 6, ty + th * 0.5 + 0.5);
-      c.restore();
-     }
+    if (cnv === mainCanvas && !state.isExporting && stageHits) {
+     drawActiveStageElementOutline(c, realW, realH, stageHits);
     }
      return { barIdx, beatInBar, isCountIn, activeMeasure: activeM };
     }
