@@ -9,7 +9,7 @@
   <title>流动谱面工作箱 v29.6.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
   <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
   <meta name="theme-color" content="#F3F4F7" />
-  <meta name="osf-build-hash" content="cf79d34b6bdf75b5b4575b973feeee6b817bb22e096ea95b37ecb92fdc7a22fe" />
+  <meta name="osf-build-hash" content="8db7a3aff35174e77ebc1e37ed079f3dea086222e0b6b14ba8684557ccca8225" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="流动谱面工作箱 · 开源离线动态曲谱、音画对轨与混音工作站" />
   <meta property="og:description" content="纯浏览器端零上传离线运行：曲谱透明抠图、视频叠谱对轨、矢量鼓组落点、Pro-Q3 黑洞陷波多轨混音、无版权风险 SIL OFL 字体商用安全导出。" />
@@ -15094,6 +15094,13 @@ html[data-ui-scheme="dark"] .osf-guide-btn.is-seen {
   border-color: var(--osf-accent);
   color: var(--osf-on-accent);
 }
+.osf-dl-chip-row button.osf-dl-btn-accent {
+  flex: 0 0 auto;
+  background: var(--osf-accent);
+  border-color: var(--osf-accent);
+  color: var(--osf-on-accent);
+  font-weight: 700;
+}
 .osf-dl-clean-toggle {
   display: flex;
   justify-content: flex-end;
@@ -22017,8 +22024,8 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   cursor: pointer;
 }
 .osf-tempo-detect-card {
-  margin-top: 8px;
-  padding: 9px 11px;
+  margin-top: 6px;
+  padding: 6px 10px;
   border-radius: 11px;
   border: 1px solid var(--osf-border, rgba(15, 23, 42, 0.12));
   background: var(--osf-bg-soft, rgba(15, 23, 42, 0.03));
@@ -22054,9 +22061,11 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 [data-ui-scheme="dark"] .osf-tempo-status-pill.is-ok { color: #86EFAC; }
 .osf-tempo-readout {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 5px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-top: 3px;
   font-size: 12px;
 }
 .osf-tempo-readout small { font-size: 10.5px; color: var(--osf-ink-sub, #6E6E73); }
