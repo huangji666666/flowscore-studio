@@ -6,7 +6,7 @@
   <meta name="renderer" content="webkit" />
   <meta name="force-rendering" content="webkit" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
-  <title>流动谱面工作箱 v29.6.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
+  <title>流动谱面工作箱 v29.7.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
   <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
   <meta name="theme-color" content="#F3F4F7" />
   <meta name="osf-build-hash" content="__OSF_BUILD_HASH__" />
@@ -60,7 +60,7 @@
        </svg>
       </div>
       <div class="hidden xl:flex flex-col leading-none mr-0.5">
-            <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">流动谱面工作箱 <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v29.6.0</span></span>
+            <span class="font-semibold text-[13px] tracking-tight text-[#1D1D1F]">流动谱面工作箱 <span class="font-mono text-[10.5px] font-semibold text-[#0071E3]">v29.7.0</span></span>
        <span class="text-[9.5px] text-[#6E6E73] mt-0.5">动态曲谱 · 音画对轨 · 多轨混音工作站</span>
       </div>
       <button id="btnImportScore" type="button" class="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-[#1D1D1F] hover:bg-black/80 active:scale-95 text-white text-[11.5px] font-semibold flex items-center gap-1 shadow-sm apple-transition shrink-0" title="无限制导入任意曲谱文件：PDF / GP3-GP8 / GPX / MusicXML / MXL / MIDI / ZIP压缩包 / 全格式图片">
@@ -476,16 +476,29 @@
            <option value="1" selected>1.0x</option>
            <option value="1.25">1.25x</option>
           </select>
-          <button id="btnAudioToggle" type="button" class="w-7 h-7 rounded-lg bg-black/[0.05] hover:bg-black/[0.09] flex items-center justify-center text-[#1D1D1F] apple-transition" title="原声合成试听开关">
-           <svg id="iconAudioOn" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button id="btnAudioToggle" type="button" class="osf-audio-pill is-on h-7 px-2 rounded-lg bg-[#0071E3]/12 text-[#0071E3] text-[10px] font-semibold flex items-center gap-1 apple-transition" aria-pressed="true" title="开关谱面合成与内嵌伴奏声音">
+           <svg id="iconAudioOn" class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
            </svg>
-           <svg id="iconAudioOff" class="w-3.5 h-3.5 text-[#86868B] hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+           <svg id="iconAudioOff" class="w-3 h-3 shrink-0 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <line x1="23" y1="9" x2="17" y2="15"></line>
             <line x1="17" y1="9" x2="23" y2="15"></line>
            </svg>
+           <span id="audioToggleLabel" class="osf-hide-xs">谱面音</span>
+          </button>
+          <button id="btnVideoAudioToggle" type="button" class="osf-audio-pill h-7 px-2 rounded-lg bg-black/[0.05] text-[#6E6E73] text-[10px] font-semibold flex items-center gap-1 apple-transition" aria-pressed="false" title="开关导入原视频声音" hidden>
+           <svg id="iconVidAudioOn" class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="5" width="13" height="14" rx="2"></rect>
+            <path d="M15 10l5-3v10l-5-3z"></path>
+           </svg>
+           <svg id="iconVidAudioOff" class="w-3 h-3 shrink-0 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="5" width="13" height="14" rx="2"></rect>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+           </svg>
+           <span id="vidAudioToggleLabel" class="osf-hide-xs">原片音</span>
           </button>
          </div>
         </div>
@@ -1283,6 +1296,7 @@
          </div>
         </div>
        </div>
+       <div id="osfJyHost" class="osf-jy-host" hidden></div>
        <div class="osf-region-dock clean-scroll z-10">
         <div id="vidTransportCard" class="w-full apple-glass apple-shadow rounded-2xl px-2.5 py-1.5 flex flex-col gap-1 border min-w-0">
          <div class="flex items-center gap-1.5 min-w-0">
@@ -1689,7 +1703,7 @@
       <div class="px-5 py-4 border-b border-black/[0.06] flex items-center justify-between">
        <div>
         <h2 class="text-[15.5px] font-semibold text-[#1D1D1F]">设备算力自适应诊断 · 云端版本与配额中心</h2>
-            <p class="text-[11.5px] text-[#6E6E73]">流动谱面工作箱 v29.6.0</p>
+            <p class="text-[11.5px] text-[#6E6E73]">流动谱面工作箱 v29.7.0</p>
        </div>
        <button id="btnCloseCacheModal" type="button" class="w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center">×</button>
       </div>
@@ -1697,7 +1711,7 @@
        <div class="p-3.5 rounded-2xl bg-[#F5F5F7] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
          <div>
-        <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v29.6.0</span></div>
+        <div class="text-[13px] font-bold text-[#1D1D1F]">当前运行版本：<span id="curAppVersionLabel" class="text-[#0071E3] font-mono">v29.7.0</span></div>
           <div id="modalVersionSub" class="text-[11.5px] text-[#6E6E73] mt-0.5">本地 IndexedDB 已缓存 <span id="cachedCountLabel">0</span> 首导入曲谱</div>
          </div>
          <button id="btnCheckUpdateNow" type="button" class="h-9 px-3.5 rounded-xl bg-[#0071E3] text-white text-[12px] font-semibold shadow-sm shrink-0">检索云端新版</button>

@@ -1204,9 +1204,17 @@ const BgmRuntime = {
       this.sourceNode.playbackRate.setTargetAtTime(Math.max(0.5, Math.min(1.5, Number(speed) || 1.0)), audioCtx.currentTime, 0.02);
     }
     if (state.vidElement && !state.vidUsingSynthetic4K) {
-      const gains = this.getEffectiveMixGains(score);
-      state.vidElement.volume = Math.min(1, gains.video);
-      state.vidElement.muted = gains.video <= 0.001;
+      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(score)) {
+        state.vidElement.muted = true;
+        TimelineClipEngine.syncVideoAudioLiveGain?.(score);
+      } else {
+        const gains = this.getEffectiveMixGains(score);
+        state.vidElement.volume = Math.min(1, gains.video);
+        state.vidElement.muted = gains.video <= 0.001;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.syncStageAudioToggleUI === 'function') {
+      window.syncStageAudioToggleUI(score);
     }
   },
 

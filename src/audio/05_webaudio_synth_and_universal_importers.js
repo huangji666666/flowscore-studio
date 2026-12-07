@@ -211,7 +211,8 @@
      } catch (_) {}
     }
     function playGuitarNotes(ev, score) {
-     if ((!state.audioEnabled && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
+     const _mixSynthMuted = Boolean(!scoreRecordingBus && score?.audioSync?.mix?.synthMuted);
+     if (((!state.audioEnabled || _mixSynthMuted) && !scoreRecordingBus) || (state.isExporting && !scoreRecordingBus) || ev.isRestEvent || !ev.notes || !ev.notes.length) return;
      if (typeof filterEventByVoiceSplitMute === 'function') {
       ev = filterEventByVoiceSplitMute(ev, score);
       if (!ev.notes || !ev.notes.length) return;
@@ -1628,12 +1629,11 @@
        try {
         setLiveImportBanner(true, 76, `正在解码 BGM 伴奏「${audios[0].name}」…`);
         const decoded = await BgmRuntime.decodeForScore(activeScore, audios[0], audios[0].name, true);
-        const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(activeScore) : null;
-        if (decoded && sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && decoded.firstOnsetSec > 0.02) {
-         if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
-          window.TimelineDock.autoAlignFirstNote(activeScore, true);
-         }
-        }
+       // v29.7.0 Lossless protocol: never silently shift downbeatSec or trim on import.
+       if (decoded && typeof syncVideoStudioDurationToActiveScore === 'function') {
+        syncVideoStudioDurationToActiveScore(false);
+       }
+       if (window.JianyingTimeline && typeof window.JianyingTimeline.refresh === 'function') window.JianyingTimeline.refresh();
         if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
        } catch (err) {
         failures.push(`${audios[0].name}（${err.message || '音频解码失败'}）`);
@@ -2523,42 +2523,85 @@
      syncTransportUI();
     }
     function syncStageBackdropVideoTime(score, scoreTimeSec, isPlayingNow) {
-     if (!state.stageVideoBackdrop || !state.vidElement || state.vidUsingSynthetic4K) return;
+     if (!state.vidElement || state.vidUsingSynthetic4K) return;
+     const wantAudio = !(score?.audioSync?.mix?.videoMuted);
+     if (!state.stageVideoBackdrop && !wantAudio) {
+      if (!state.vidElement.paused) { try { state.vidElement.pause(); } catch (_) {} }
+      state.vidElement.muted = true;
+      return;
+     }
      const v = state.vidElement;
      const dur = Number(v.duration);
      if (!Number.isFinite(dur) || dur <= 0.1) return;
      const rawMediaT = (typeof ScoreTimeMap !== 'undefined' && ScoreTimeMap?.scoreTimeToMediaTime)
       ? ScoreTimeMap.scoreTimeToMediaTime(score, Math.max(0, scoreTimeSec || 0))
       : (Math.max(0, scoreTimeSec || 0) + (Number(state.vidScoreOffsetSec) || 0));
-     const targetT = state.vidLoopBgToFullScore
-      ? (((rawMediaT % dur) + dur) % dur)
-      : Math.max(0, Math.min(dur - 0.02, rawMediaT));
+     const resolved = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+      ? TimelineClipEngine.resolveVideoFrameAt(score, rawMediaT, dur, Boolean(state.vidLoopBgToFullScore))
+      : null;
+     const targetT = resolved && resolved.active
+      ? resolved.srcTime
+      : (state.vidLoopBgToFullScore
+       ? (((rawMediaT % dur) + dur) % dur)
+       : Math.max(0, Math.min(dur - 0.02, rawMediaT)));
      const spd = Math.max(0.25, Math.min(2.5, Number(state.speed) || 1));
+     const usePcm = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(score));
+     const vidGain = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains)
+      ? Math.max(0, Math.min(1, Number(BgmRuntime.getEffectiveMixGains(score).video ?? 1)))
+      : 1;
      if (isPlayingNow) {
-      v.playbackRate = spd;
-      const hasBgmAudio = typeof BgmRuntime !== 'undefined' && BgmRuntime?.buffers?.has?.(score?.id);
-      v.muted = Boolean(hasBgmAudio);
+      const segSp = resolved?.speed || 1;
+      v.playbackRate = Math.max(0.25, Math.min(4, spd * segSp));
+      if (usePcm) {
+       v.muted = true;
+      } else {
+       v.volume = vidGain;
+       v.muted = vidGain <= 0.001 || Boolean(resolved && (!resolved.active || resolved.hold));
+      }
       if (Math.abs((v.currentTime || 0) - targetT) > 0.28) {
        try { v.currentTime = targetT; } catch (_) {}
       }
-      if (v.paused && scoreTimeSec >= 0) {
+      const shouldRunEl = scoreTimeSec >= 0 && (!resolved || (resolved.active && !resolved.hold));
+      if (shouldRunEl && v.paused) {
        try { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+      } else if (!shouldRunEl && !v.paused) {
+       try { v.pause(); } catch (_) {}
       }
      } else {
       if (!v.paused) {
        try { v.pause(); } catch (_) {}
+      }
+      if (usePcm) {
+       v.muted = true;
+      } else {
+       v.volume = vidGain;
+       v.muted = vidGain <= 0.001;
       }
       if (Math.abs((v.currentTime || 0) - targetT) > 0.04) {
        try { v.currentTime = targetT; } catch (_) {}
       }
      }
     }
+    function getPlaybackTotalScoreDuration(s) {
+     const scoreDur = getExactScoreDurationSec(s);
+     const step = window.WorkbenchShell?.getActiveStep?.();
+     const hasRealVid = Boolean(state.vidElement && !state.vidUsingSynthetic4K);
+     if (hasRealVid && (step === 'mix' || state.stageVideoBackdrop) && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.getTotalTimelineDuration) {
+      const tlDur = TimelineClipEngine.getTotalTimelineDuration(s);
+      const downbeat = Math.max(0, Number(s?.audioSync?.downbeatSec ?? state.vidScoreOffsetSec) || 0);
+      const baseBpm = Math.max(20, Number(s?.bpm) || 96);
+      const editBpm = Math.max(20, Number(s?.editBpm) || baseBpm);
+      const extraScoreDur = Math.max(0, tlDur - downbeat) * (editBpm / baseBpm);
+      return Math.max(scoreDur, extraScoreDur);
+     }
+     return scoreDur;
+    }
     function syncTransportUI(playbackFrame = false) {
      const _scSync = getActiveScore();
      if(document.readyState!=='loading'){
       if (!playbackFrame) syncNotationLayers();
       syncBacking(_scSync);
-      if (state.stageVideoBackdrop && window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+      if (state.vidElement && !state.vidUsingSynthetic4K && window.WorkbenchShell?.getActiveStep?.() === 'stage' && (state.stageVideoBackdrop || !(_scSync?.audioSync?.mix?.videoMuted))) {
        syncStageBackdropVideoTime(_scSync, state.currentTimeSec, Boolean(state.isPlaying));
       }
      }
@@ -2605,15 +2648,18 @@
      state.lastFrameTs = nowTs;
      if (!Number.isFinite(state.currentTimeSec)) state.currentTimeSec = 0;
      const s = getActiveScore();
-     const total = getExactScoreDurationSec(s);
+     const total = getPlaybackTotalScoreDuration(s);
+     const scoreDurOnly = getExactScoreDurationSec(s);
      const secPerBeat = getSecPerBeat(s);
      const prev = state.currentTimeSec;
      const syncCfg = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
      const hasBgm = typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(s.id);
+     const usePcmVid = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(s));
      let next = prev + dt;
-     if (hasBgm && prev < 0 && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
+     if (prev < 0 && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
       const startMedia = ScoreTimeMap.scoreTimeToMediaTime(s, 0);
-      BgmRuntime.start(s, startMedia, spd);
+      if (hasBgm) BgmRuntime.start(s, startMedia, spd);
+      if (usePcmVid) TimelineClipEngine.startVideoAudioPlayback(s, startMedia, spd);
      } else if (hasBgm && BgmRuntime.isPlaying && audioCtx && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
       const mediaNow = BgmRuntime.startedMediaSec + (audioCtx.currentTime - BgmRuntime.startedAtCtx) * spd;
       const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, mediaNow);
@@ -2627,6 +2673,7 @@
        state.triggeredKeys.clear();
        state.lastMetroBeat = -999;
        if (hasBgm) BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, loopA), spd);
+       if (usePcmVid) TimelineClipEngine.startVideoAudioPlayback(s, ScoreTimeMap.scoreTimeToMediaTime(s, loopA), spd);
       }
      }
      if (next >= total) {
@@ -2635,13 +2682,14 @@
        state.triggeredKeys.clear();
        state.lastMetroBeat = -999;
        if (hasBgm && typeof ScoreTimeMap !== 'undefined') BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, 0), spd);
+       if (usePcmVid && typeof ScoreTimeMap !== 'undefined') TimelineClipEngine.startVideoAudioPlayback(s, ScoreTimeMap.scoreTimeToMediaTime(s, 0), spd);
       } else {
        next = total;
        stopPlayback();
       }
      }
      const wholeBeat = Math.floor(next / secPerBeat);
-     if (wholeBeat !== state.lastMetroBeat) {
+     if (wholeBeat !== state.lastMetroBeat && next <= scoreDurOnly + 0.02) {
       state.lastMetroBeat = wholeBeat;
       let metroBeatIdx = ((wholeBeat % s.beatsPerBar) + s.beatsPerBar) % s.beatsPerBar;
       if (next >= 0 && typeof locateMeasureAtTotalBeats === 'function') {
@@ -2678,7 +2726,7 @@
      StudioSampler.prepare();
      if (state.rafId) cancelAnimationFrame(state.rafId);
      const s = getActiveScore();
-     const total = getExactScoreDurationSec(s);
+     const total = getPlaybackTotalScoreDuration(s);
      const syncCfg = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
      if (syncCfg && syncCfg.loopEnabled && typeof ScoreTimeMap !== 'undefined') {
       const loopA = ScoreTimeMap.getScoreBeatTimeSec(s, syncCfg.loopStartBar || 1, 0);
@@ -2698,9 +2746,32 @@
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(s.id) && state.currentTimeSec >= 0 && typeof ScoreTimeMap !== 'undefined') {
       BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, state.currentTimeSec), spd);
      }
+     const curStep = window.WorkbenchShell?.getActiveStep?.();
+     if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(s) && state.currentTimeSec >= 0 && (curStep === 'mix' || state.stageVideoBackdrop || curStep === 'stage')) {
+      const startMediaSec = typeof ScoreTimeMap !== 'undefined' ? ScoreTimeMap.scoreTimeToMediaTime(s, state.currentTimeSec) : Math.max(0, state.currentTimeSec);
+      TimelineClipEngine.startVideoAudioPlayback(s, startMediaSec, spd);
+     }
      state.isPlaying = true;
-     if (state.stageVideoBackdrop && window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+     if (curStep === 'stage' && state.vidElement && !state.vidUsingSynthetic4K && (state.stageVideoBackdrop || !(s?.audioSync?.mix?.videoMuted))) {
       syncStageBackdropVideoTime(s, state.currentTimeSec, true);
+     } else if (curStep === 'mix' && state.vidElement && !state.vidUsingSynthetic4K) {
+      // Step 5 Mix plays video audio through MixMasterEngine PCM bus (video element stays muted/paused unless undecoded)
+      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(s)) {
+       state.vidElement.muted = true;
+      } else {
+       const g = BgmRuntime?.getEffectiveMixGains ? BgmRuntime.getEffectiveMixGains(s).video : 1;
+       state.vidElement.volume = Math.max(0, Math.min(1, g));
+       state.vidElement.muted = g <= 0.001;
+       const startMediaSec = typeof ScoreTimeMap !== 'undefined' ? ScoreTimeMap.scoreTimeToMediaTime(s, Math.max(0, state.currentTimeSec)) : Math.max(0, state.currentTimeSec);
+       try {
+        if (state.vidElement.duration > 0.1 && startMediaSec < state.vidElement.duration) {
+         state.vidElement.currentTime = startMediaSec;
+         state.vidElement.playbackRate = spd;
+         const pr = state.vidElement.play();
+         if (pr && pr.catch) pr.catch(() => {});
+        }
+       } catch (_) {}
+      }
      }
      window.MixMasterEngine?.LiveMixBus.startLoop();
      state.lastFrameTs = 0;
@@ -2714,7 +2785,10 @@
     function stopPlayback() {
      document.getElementById('gpBackingAudio')?.pause();
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.stop === 'function') BgmRuntime.stop();
-     if (state.stageVideoBackdrop && state.vidElement && !state.vidUsingSynthetic4K && !state.vidElement.paused) {
+     if (typeof TimelineClipEngine !== 'undefined' && typeof TimelineClipEngine.stopVideoAudioPlayback === 'function') {
+      TimelineClipEngine.stopVideoAudioPlayback();
+     }
+     if (state.vidElement && !state.vidUsingSynthetic4K && !state.vidElement.paused && window.WorkbenchShell?.getActiveStep?.() !== 'sync') {
       try { state.vidElement.pause(); } catch (_) {}
      }
      state.isPlaying = false;
@@ -3508,11 +3582,95 @@
      syncTransportUI();
     });
     document.getElementById('speedSelect').addEventListener('change', e => { state.speed = Number(e.target.value) || 1; });
-    document.getElementById('btnAudioToggle').addEventListener('click', () => {
-     state.audioEnabled = !state.audioEnabled;
-     document.getElementById('iconAudioOn').classList.toggle('hidden', !state.audioEnabled);
-     document.getElementById('iconAudioOff').classList.toggle('hidden', state.audioEnabled);
-    });
+    function syncStageAudioToggleUI(targetScore = null) {
+     const sc = targetScore || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+     const sync = (sc && typeof ensureScoreAudioSync === 'function') ? ensureScoreAudioSync(sc) : null;
+     const synthMuted = sync?.mix ? Boolean(sync.mix.synthMuted) : !state.audioEnabled;
+     const synthOn = !synthMuted;
+     state.audioEnabled = synthOn;
+     const hasVid = Boolean(state.vidElement && !state.vidUsingSynthetic4K);
+     const vidMuted = sync?.mix ? Boolean(sync.mix.videoMuted) : false;
+     const vidOn = hasVid && !vidMuted;
+
+     const btnS = document.getElementById('btnAudioToggle');
+     if (btnS) {
+      btnS.setAttribute('aria-pressed', String(synthOn));
+      btnS.classList.toggle('is-on', synthOn);
+      btnS.classList.toggle('is-muted', !synthOn);
+      btnS.title = synthOn ? '谱面音：已开启（点击静音）' : '谱面音：已静音（点击开启）';
+     }
+     document.getElementById('iconAudioOn')?.classList.toggle('hidden', !synthOn);
+     document.getElementById('iconAudioOff')?.classList.toggle('hidden', synthOn);
+
+     const btnV = document.getElementById('btnVideoAudioToggle');
+     if (btnV) {
+      btnV.hidden = !hasVid;
+      btnV.setAttribute('aria-pressed', String(vidOn));
+      btnV.classList.toggle('is-on', vidOn);
+      btnV.classList.toggle('is-muted', !vidOn);
+      btnV.title = vidOn ? '原视频音：已开启（点击静音）' : '原视频音：已静音（点击开启）';
+     }
+     document.getElementById('iconVidAudioOn')?.classList.toggle('hidden', !vidOn);
+     document.getElementById('iconVidAudioOff')?.classList.toggle('hidden', vidOn);
+
+     const mobS = document.getElementById('osfMobSynthAudio');
+     if (mobS) {
+      mobS.setAttribute('aria-pressed', String(synthOn));
+      mobS.classList.toggle('is-on', synthOn);
+      mobS.classList.toggle('is-muted', !synthOn);
+      mobS.title = synthOn ? '谱面音：开' : '谱面音：关';
+     }
+     const mobV = document.getElementById('osfMobVideoAudio');
+     if (mobV) {
+      mobV.hidden = !hasVid;
+      mobV.setAttribute('aria-pressed', String(vidOn));
+      mobV.classList.toggle('is-on', vidOn);
+      mobV.classList.toggle('is-muted', !vidOn);
+      mobV.title = vidOn ? '原片音：开' : '原片音：关';
+     }
+     if (window.JianyingTimeline?.syncAudioPills) window.JianyingTimeline.syncAudioPills(sc);
+    }
+    function toggleStageSynthAudio() {
+     const sc = typeof getActiveScore === 'function' ? getActiveScore() : null;
+     if (sc && typeof ensureScoreAudioSync === 'function') {
+      const sync = ensureScoreAudioSync(sc);
+      sync.mix.synthMuted = !Boolean(sync.mix.synthMuted);
+      state.audioEnabled = !sync.mix.synthMuted;
+      if (!sc.isPublicDemo && typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(sc);
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime?.updateLiveMix) BgmRuntime.updateLiveMix(sc, Number(state.speed) || 1);
+      if (typeof syncBacking === 'function') syncBacking(sc);
+     } else {
+      state.audioEnabled = !state.audioEnabled;
+     }
+     syncStageAudioToggleUI(sc);
+     if (typeof showToast === 'function') showToast(state.audioEnabled ? '谱面音已开启' : '谱面音已静音');
+    }
+    function toggleStageVideoAudio() {
+     const sc = typeof getActiveScore === 'function' ? getActiveScore() : null;
+     if (!state.vidElement || state.vidUsingSynthetic4K) {
+      if (typeof showToast === 'function') showToast('请先导入实拍视频');
+      return;
+     }
+     if (sc && typeof ensureScoreAudioSync === 'function') {
+      const sync = ensureScoreAudioSync(sc);
+      sync.mix.videoMuted = !Boolean(sync.mix.videoMuted);
+      if (!sc.isPublicDemo && typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(sc);
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime?.updateLiveMix) BgmRuntime.updateLiveMix(sc, Number(state.speed) || 1);
+      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.syncVideoAudioLiveGain) {
+       TimelineClipEngine.syncVideoAudioLiveGain(sc);
+      }
+      if (window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+       syncStageBackdropVideoTime(sc, state.currentTimeSec, Boolean(state.isPlaying));
+      }
+      if (typeof showToast === 'function') showToast(sync.mix.videoMuted ? '原视频音已静音' : '原视频音已开启');
+     }
+     syncStageAudioToggleUI(sc);
+    }
+    window.syncStageAudioToggleUI = syncStageAudioToggleUI;
+    window.toggleStageSynthAudio = toggleStageSynthAudio;
+    window.toggleStageVideoAudio = toggleStageVideoAudio;
+    document.getElementById('btnAudioToggle')?.addEventListener('click', toggleStageSynthAudio);
+    document.getElementById('btnVideoAudioToggle')?.addEventListener('click', toggleStageVideoAudio);
     document.querySelectorAll('.export-preset-btn').forEach((b) => {
      b.addEventListener('click', () => {
       state.exportPreset = b.dataset.export;

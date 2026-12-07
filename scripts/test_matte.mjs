@@ -1381,14 +1381,14 @@ console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic
   const clMatch = distHtml.match(/<script type="application\/json" id="osfChangelogData">([\s\S]*?)<\/script>/);
   assert(clMatch, 'dist/index.html must embed #osfChangelogData parsed from CHANGELOG.md');
   const clArr = JSON.parse(clMatch[1]);
-  assert(Array.isArray(clArr) && clArr.length >= 4 && clArr[0].version === 'v29.6.0', 'Embedded changelog must start with v29.6.0');
+  assert(Array.isArray(clArr) && clArr.length >= 5 && clArr[0].version === 'v29.7.0', 'Embedded changelog must start with v29.7.0');
   assert(distHtml.includes('applyVideoBackgroundBlurPass') && distHtml.includes('drawStageVideoBackdrop'), 'dist/index.html must include video blur pass & live stage video backdrop');
   assert(distHtml.includes('osf-force-landscape') && distHtml.includes('osfBtnExitLandscape') && distHtml.includes('osfWizardSyncBar'), 'dist/index.html must include forced landscape & mobile 4-button sync bar');
   assert(read('src/ui/workspaces.js').includes('isScoreTimeInsideClipTrim'), 'monitorMix must mute synth outside clipScoreTrim');
   assert(read('src/video/alpha_export.js').includes('isScoreTimeInsideClipTrim'), 'alpha_export addClipAudio must skip synth notes outside clipScoreTrim');
   assert(read('src/ui/stage_direct_editor.js').includes('data-dl-vsrc'), 'forced landscape voice split panel must provide inline source/mode chips');
   const verJson = JSON.parse(read('dist/version.json'));
-  assert.equal(verJson.version, '29.6.0', 'dist/version.json version must be 29.6.0');
+  assert.equal(verJson.version, '29.7.0', 'dist/version.json version must be 29.7.0');
 }
 console.log('[PASS] v29.5.0 4-Mode 3D Game Engine, Multi-Select Metronome, Dynamic Color, Adaptive Checker, Blur & Changelog Guardrail');
 
@@ -1460,3 +1460,153 @@ console.log('[PASS] v29.5.0 4-Mode 3D Game Engine, Multi-Select Metronome, Dynam
   assert(read('src/ui/window_controller.js').includes("key: 'tempoTime'") && read('src/ui/window_controller.js').includes("key: 'metronome'"), 'Clip inspector must include independent tempoTime and metronome module toggles');
 }
 console.log('[PASS] v29.6.0 Upright Advanced Portrait Mode, Harmonic Audio/Video BPM Matching & Direct Canvas Element Guardrail');
+
+// 23. v29.7.0 Jianying Always-On Multi-Track Timeline, Bound Video-Audio Detach, Lossless BPM Sync, Dual Audio Toggles & Vector Overlays
+{
+  // 23a. Zero silent autoAlignFirstNote(..., true) across entire src/
+  for (const rel of [
+    'src/audio/05_webaudio_synth_and_universal_importers.js',
+    'src/video/06_webgl2_lanczos_overlay_studio.js',
+    'src/ui/timeline_dock.js',
+    'src/ui/stage_direct_editor.js'
+  ]) {
+    const src = read(rel);
+    assert(!/autoAlignFirstNote\s*\([^)]*,\s*true\s*\)/.test(src), `${rel} must NOT call autoAlignFirstNote(..., true) silently`);
+  }
+  assert(read('src/ui/03_state_vault_and_pitch_reconciler.js').includes('vidLoopBgToFullScore: false'), 'vidLoopBgToFullScore must default to false');
+  assert(!read('src/audio/05_webaudio_synth_and_universal_importers.js').includes('v.muted = Boolean(hasBgmAudio)'), 'syncStageBackdropVideoTime must not hardcode v.muted = Boolean(hasBgmAudio)');
+  assert(read('src/video/alpha_export.js').includes('videoLeft:') && read('src/video/alpha_export.js').includes('synthLeft:'), 'alpha_export must pass videoLeft and synthLeft into MixMasterEngine');
+  assert(read('src/ui/mix_studio_page.js').includes('osf-daw-bound-pill'), 'Step 5 Mix must display bound detached audio badge on video lane without adding extra tracks');
+  assert(read('src/audio/bgm_sync_engine.js').includes('shouldUsePcmVideoAudio'), 'BgmRuntime.updateLiveMix must preserve muted <video> when PCM video scheduler is active');
+
+  // 23b. TimelineClipEngine unit verification
+  const sr = 1000;
+  const fakePcm = new Float32Array(sr * 10);
+  for (let i = 0; i < fakePcm.length; i++) fakePcm[i] = 0.5;
+  const fakeBuf = { sampleRate: sr, duration: 10, numberOfChannels: 1, getChannelData: () => fakePcm };
+  const vidBufMap = new Map();
+  const undoStack = [];
+  const tceCtx = vm.createContext({
+    console, Math, Date, JSON, Map, Set, Float32Array, Number, Array, Boolean, String,
+    state: { vidElement: { duration: 10 }, vidUsingSynthetic4K: false, vidLoopBgToFullScore: false, _lastVideoSkippedDecode: false, speed: 1, vidScoreOffsetSec: 0 },
+    BgmRuntime: { videoTrackBuffers: vidBufMap, buffers: new Map(), getEffectiveMixGains: () => ({ video: 1, bgm: 1, synth: 1, metro: 0 }) },
+    CommandHistory: { push(label, undo, redo) { undoStack.push({ label, undo, redo }); } },
+    getExactScoreDurationSec: () => 24,
+    ensureScoreAudioSync: (sc) => (sc.audioSync ||= { downbeatSec: 0, anchors: [], mix: { videoVol: 1, videoMuted: false, synthVol: 0.72, synthMuted: false, bgmOffsetMs: 0 } })
+  });
+  tceCtx.window = tceCtx;
+  vm.runInContext(read('src/video/timeline_clip_engine.js'), tceCtx);
+  const TCE = tceCtx.TimelineClipEngine;
+  const sc = { id: 'sc_test', bpm: 96, editBpm: 96, isPublicDemo: true };
+  TCE.initForVideoDuration(sc, 10, true);
+  assert.equal(TCE.getTotalTimelineDuration(sc), 24, 'Short 10s video + 24s score must preserve full 24s timeline duration');
+  assert.equal(TCE.resolveVideoFrameAt(sc, 15, 10, false).hold, true, 'Default hold mode must freeze last frame past 10s');
+  TCE.setVideoEndMode(sc, 'blank');
+  assert.equal(TCE.resolveVideoFrameAt(sc, 15, 10, false).active, false, 'Blank end mode must deactivate video past 10s');
+
+  // >220MB undecoded detach refusal
+  tceCtx.state._lastVideoSkippedDecode = true;
+  assert.equal(TCE.detachVideoAudio(sc).reason, 'large_undecoded', '>220MB video without decoded PCM must report large_undecoded');
+  tceCtx.state._lastVideoSkippedDecode = false;
+
+  // With decoded PCM: detach stays bound to 'video' channel
+  vidBufMap.set(sc.id, { buffer: fakeBuf, durationSec: 10, peaks: new Float32Array(64) });
+  assert.equal(TCE.detachVideoAudio(sc).ok, true, 'detachVideoAudio must succeed when PCM buffer exists');
+  assert.equal(sc.timelineClip.audioDetached, true);
+  assert.equal(sc.timelineClip.audioChannel, 'video', 'Detached audio must stay bound to video mix channel');
+  assert.equal(TCE.shouldUsePcmVideoAudio(sc), true);
+  const splitRes = TCE.splitSegmentAt(sc, 'audio', 4);
+  assert.equal(splitRes.ok, true, 'splitSegmentAt must split detached audio segment');
+  assert.equal(sc.timelineClip.audioSegments.length, 2);
+  assert.equal(sc.timelineClip.videoSegments.length, 1, 'Splitting detached audio must not alter video segment');
+  TCE.nudgeAudioMs(sc, 500, splitRes.rightId);
+  assert.equal(sc.timelineClip.audioSegments[1].timelineStart, 4.5, 'nudgeAudioMs must shift second detached audio segment by +0.5s');
+
+  // Offline render preserves silence in the 4.0..4.5s gap
+  const off = TCE.renderVideoAudioTrackOffline(sc, 0, 6, sr);
+  assert(Math.abs(off.left[2000] - 0.5) < 0.01, 'Audio before split gap must render PCM');
+  assert.equal(off.left[4250], 0, 'Audio inside shifted gap 4.0..4.5s must be silent');
+  assert(Math.abs(off.left[5000] - 0.5) < 0.01, 'Audio after shifted start 4.5s must resume PCM');
+
+  // Deleting all video segments returns 0 track end (does not resurrect raw duration)
+  TCE.deleteSegment(sc, 'video', sc.timelineClip.videoSegments[0].id);
+  assert.equal(TCE.getVideoTrackEnd(sc), 0, 'Deleting all video segments must report 0s video end');
+  assert(undoStack.length >= 4, 'Timeline clip mutations must record CommandHistory undo entries');
+
+  // 23c. OverlayLayersEngine unit + OFL cmap + ScoreSvgContext verification
+  const cmapRaw = JSON.parse(read('src/vendor/export-font-cmap.json'));
+  const cmapSet = new Set(Object.values(cmapRaw).join(''));
+  let olFillCount = 0;
+  const oleCtx = vm.createContext({
+    console, Math, Date, JSON, Map, Set, WeakMap, Number, Array, Boolean, String,
+    scoreFontCoverage: cmapSet,
+    scoreFillText(_c, txt) { if (txt) olFillCount++; },
+    scoreMeasureText(_c, txt) { return { width: String(txt || '').length * 14 }; },
+    state: {
+      vidOvBox: { cx: 0.5, cy: 0.8, widthPct: 94, heightPct: 26, style: 'pure-alpha', alpha: 0, vidAdjust: { cropTop: 5, cropBottom: 4, cropLeft: 3, cropRight: 2, fitMode: 'contain' } }
+    },
+    CommandHistory: { push() {} }
+  });
+  oleCtx.window = oleCtx;
+  vm.runInContext(read('src/video/overlay_layers_engine.js'), oleCtx);
+  const OLE = oleCtx.OverlayLayersEngine;
+
+  // Verify all default sticker & template strings are 100% covered by embedded SIL OFL font cmap
+  for (const sdef of OLE.STICKER_DEFS) {
+    const miss = Array.from(OLE.getMissingExportChars(sdef.defaultText));
+    assert.equal(miss.length, 0, `Sticker default text "${sdef.defaultText}" has uncovered OFL glyph: ${miss.join('')}`);
+  }
+  for (const tdef of OLE.TEMPLATE_DEFS) {
+    if (tdef.addTitle?.text) {
+      const miss = Array.from(OLE.getMissingExportChars(tdef.addTitle.text));
+      assert.equal(miss.length, 0, `Template title "${tdef.addTitle.text}" has uncovered OFL glyph: ${miss.join('')}`);
+    }
+    if (tdef.addSticker?.text) {
+      const miss = Array.from(OLE.getMissingExportChars(tdef.addSticker.text));
+      assert.equal(miss.length, 0, `Template sticker "${tdef.addSticker.text}" has uncovered OFL glyph: ${miss.join('')}`);
+    }
+  }
+
+  // SRT & LRC parsers
+  const srtCues = OLE.parseSrt('1\n00:00:01,250 --> 00:00:03,500\n前奏开始\n\n2\n00:00:04.000 --> 00:00:06.200\n主歌\n');
+  assert.equal(srtCues.length, 2);
+  assert.equal(srtCues[0].startSec, 1.25);
+  assert.equal(srtCues[0].text, '前奏开始');
+  const lrcCues = OLE.parseLrc('[00:02.50][00:10.00]副歌\n[00:05.00]尾奏\n', 30);
+  assert.equal(lrcCues.length, 3);
+  assert.equal(lrcCues[0].startSec, 2.5);
+  assert.equal(lrcCues[2].startSec, 10);
+
+  const olScore = { id: 'ol_1', bpm: 100, capo: 2, isPublicDemo: true };
+  const txtIt = OLE.addTextItem(olScore, 0.5);
+  const stkIt = OLE.addStickerItem(olScore, 'star_focus', 0.5);
+  OLE.importSubtitles(olScore, '1\n00:00:00,200 --> 00:00:04,000\n演奏示范\n', true);
+  assert(OLE.exportSrt(olScore).includes('00:00:00,200 --> 00:00:04,000'), 'exportSrt must round-trip timestamps');
+  const splitOvId = OLE.splitItemAt(olScore, txtIt.id, 2.0);
+  assert(Boolean(splitOvId), 'splitItemAt must split overlay item');
+
+  // Apply template preserves user manual crop!
+  OLE.applyTemplate(olScore, 'cinema_blur', true);
+  assert.equal(oleCtx.state.vidOvBox.vidAdjust.cropTop, 5, 'applyTemplate must preserve user cropTop');
+  assert.equal(oleCtx.state.vidOvBox.vidAdjust.cropRight, 2, 'applyTemplate must preserve user cropRight');
+  assert.equal(oleCtx.state.vidOvBox.customInkActive, true, 'cinema_blur template must enable custom ink color');
+
+  // Render through mock Canvas2D & hitTest
+  const fakeCanvasEl = {};
+  const mockCtx = {
+    font: '700 24px Inter', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineJoin: 'miter',
+    save() {}, restore() {}, translate() {}, rotate() {}, scale() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, arc() {}, fill() {}, stroke() {}, strokeRect() {}, setLineDash() {}, roundRect() {}
+  };
+  const drawnRects = OLE.drawAll(mockCtx, 1280, 720, 1.0, olScore, { canvasEl: fakeCanvasEl, selectedId: stkIt.id });
+  assert(drawnRects.length >= 3, 'drawAll must render active text, sticker & subtitle layers');
+  assert(olFillCount >= 3, 'OverlayLayersEngine must route typography through scoreFillText');
+  const hit = OLE.hitTest(fakeCanvasEl, stkIt.cx, stkIt.cy);
+  assert(Boolean(hit), 'hitTest must find visible overlay item at its center');
+
+  // Dist HTML markers
+  const distHtml = read('dist/index.html');
+  for (const marker of ['btnVideoAudioToggle', 'osfMobSynthAudio', 'osfMobVideoAudio', 'osfJyHost', 'JianyingTimeline', 'TimelineClipEngine', 'OverlayLayersEngine', 'osfTabTargetMode']) {
+    assert(distHtml.includes(marker), `dist/index.html missing v29.7.0 marker: ${marker}`);
+  }
+}
+console.log('[PASS] v29.7.0 Jianying Always-On Multi-Track Timeline, Bound Video-Audio Detach, Lossless BPM Sync & Vector Overlays Guardrail');

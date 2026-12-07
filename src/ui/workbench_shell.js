@@ -296,8 +296,8 @@
         updateLcd(score, carryScoreSec);
       }
       if (isDesktop()) {
-        bottomOpen = true;
-        rightOpen = true;
+        bottomOpen = false;
+        rightOpen = Boolean(opts.openInspector);
       }
       rightTab = opts.tab || 'window';
       mobileSheetKind = opts.sheet || 'sync';
@@ -361,8 +361,9 @@
 
   function updateWizardBar() {
     if (!els.wizardBar) return;
-    if (activeStep === 'export' || activeStep === 'mix') {
+    if (activeStep === 'export' || activeStep === 'mix' || activeStep === 'sync') {
       els.wizardBar.hidden = true;
+      if (els.wizardSyncBar) els.wizardSyncBar.hidden = true;
       return;
     }
     els.wizardBar.hidden = false;
@@ -406,7 +407,7 @@
       els.wizardMobNotation.textContent = '谱式/乐器';
     }
     if (els.wizardSyncBar) {
-      els.wizardSyncBar.hidden = !isMobile() || activeStep !== 'sync';
+      els.wizardSyncBar.hidden = true;
     }
   }
 
@@ -514,14 +515,19 @@
     if (els.stepMixView) els.stepMixView.hidden = activeStep !== 'mix';
     if (els.stepExportView) els.stepExportView.hidden = activeStep !== 'export';
     if (els.mainEl) els.mainEl.hidden = fullStep;
-    if (els.mobTransport) els.mobTransport.hidden = fullStep;
-    if (els.stageCompareBar) els.stageCompareBar.hidden = fullStep;
+    const isSyncStep = activeStep === 'sync';
+    if (els.mobTransport) els.mobTransport.hidden = fullStep || isSyncStep;
+    if (els.stageCompareBar) els.stageCompareBar.hidden = fullStep || isSyncStep;
     if (els.topOverviewStrip) els.topOverviewStrip.hidden = fullStep || !overviewOpen;
     els.shell.classList.toggle('osf-overview-open', !fullStep && overviewOpen);
 
     if (els.leftSidebar) els.leftSidebar.hidden = mobile || fullStep || !leftOpen;
     if (els.rightInspector) els.rightInspector.hidden = mobile || fullStep || !rightOpen;
-    if (els.bottomDock) els.bottomDock.hidden = mobile || fullStep || !bottomOpen;
+    if (els.bottomDock) els.bottomDock.hidden = mobile || fullStep || isSyncStep || !bottomOpen;
+    els.shell.classList.toggle('osf-jy-active', isSyncStep);
+    if (window.JianyingTimeline && typeof window.JianyingTimeline.setVisible === 'function') {
+      window.JianyingTimeline.setVisible(isSyncStep);
+    }
 
     if (els.btnToggleLeft) els.btnToggleLeft.setAttribute('aria-pressed', String(leftOpen && !mobile && !fullStep));
     if (els.btnToggleRight) els.btnToggleRight.setAttribute('aria-pressed', String(rightOpen && !mobile && !fullStep));
@@ -2545,6 +2551,12 @@
     if (window.StageDirectEditor?.renderDirectOverlay) {
       window.StageDirectEditor.renderDirectOverlay();
     }
+    if (activeStep === 'sync' && window.JianyingTimeline?.refresh) {
+      window.JianyingTimeline.refresh();
+    }
+    if (typeof window.syncStageAudioToggleUI === 'function') {
+      window.syncStageAudioToggleUI(score);
+    }
   }
 
   function install() {
@@ -2569,7 +2581,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-          <span class="osf-brand-name">流动谱面工作箱 <small>v29.6.0</small></span>
+          <span class="osf-brand-name">流动谱面工作箱 <small>v29.7.0</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -2765,6 +2777,14 @@
       <button type="button" id="osfMobRewind" class="osf-icon-btn" aria-label="回到开头">${svgEl(ICONS.rewind)}</button>
       <button type="button" id="osfMobPlay" class="osf-play-btn" aria-label="播放或暂停">${svgEl(ICONS.play)}</button>
       <span id="osfMobTransportInfo" class="osf-mob-tinfo">M01:1 · 96 BPM</span>
+      <button type="button" id="osfMobSynthAudio" class="osf-mob-aud-pill is-on" aria-pressed="true" aria-label="开关谱面合成音" title="谱面音：开">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <span>谱</span>
+      </button>
+      <button type="button" id="osfMobVideoAudio" class="osf-mob-aud-pill" aria-pressed="false" aria-label="开关原视频音" title="原片音" hidden>
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="M15 10l5-3v10l-5-3z"/></svg>
+        <span>片</span>
+      </button>
       <button type="button" id="osfMobUndo" class="osf-icon-btn" aria-label="撤销" disabled>${svgEl(ICONS.undo)}</button>
     `;
 
@@ -3560,6 +3580,9 @@
     els.btnUndo.onclick = () => window.CommandHistory?.undo();
     els.btnRedo.onclick = () => window.CommandHistory?.redo();
     els.mobBtnUndo.onclick = () => window.CommandHistory?.undo();
+    document.getElementById('osfMobSynthAudio')?.addEventListener('click', () => window.toggleStageSynthAudio?.());
+    document.getElementById('osfMobVideoAudio')?.addEventListener('click', () => window.toggleStageVideoAudio?.());
+    if (typeof window.syncStageAudioToggleUI === 'function') window.syncStageAudioToggleUI(getScore());
     if (window.CommandHistory) {
       window.CommandHistory.subscribe((st) => {
         els.btnUndo.disabled = !st.canUndo;

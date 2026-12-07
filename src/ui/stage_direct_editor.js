@@ -782,15 +782,29 @@
               <span>实测归算 <b>${cmp.normalizedBpm} BPM</b>${cmp.factor !== 1 ? ` <small>(原始 ${cmp.rawBpm} BPM)</small>` : ''}</span>
               <small>来源：${esc(String(info.sourceName || '').slice(0, 24))} · 置信度 ${confPct}% · ${esc(cmp.harmonicLabel)}</small>
             </div>
+            <div class="osf-tempo-target-box" data-tp-target-group style="margin-top:6px;">
+              <label class="osf-tempo-radio">
+                <input type="radio" name="${prefix}TpTarget" value="score" checked>
+                <span>调整曲谱速度（推荐）</span>
+              </label>
+              <label class="osf-tempo-radio">
+                <input type="radio" name="${prefix}TpTarget" value="edit">
+                <span>仅对轨变速（保留标注 BPM）</span>
+              </label>
+              <label class="osf-tempo-radio">
+                <input type="radio" name="${prefix}TpTarget" value="keep">
+                <span>保持原速，稍后手动对齐</span>
+              </label>
+              <p class="osf-dl-subnote" style="margin:3px 0 0;">仅改变曲谱节奏，完整保留视频与曲谱原始长度，不自动偏移起拍或裁剪画面。</p>
+            </div>
             <div class="osf-dl-chip-row" style="margin-top:6px;">
               ${isMismatch ? `
-                <button type="button" class="osf-dl-btn-accent" data-tp-apply-score="${cmp.normalizedBpm}">谱面同步至 ${cmp.normalizedBpm} BPM</button>
-                <button type="button" class="osf-dl-btn-soft" data-tp-apply-sync="${cmp.normalizedBpm}">同步并对齐首音</button>
+                <button type="button" class="osf-dl-btn-accent" data-tp-apply-selected="${cmp.normalizedBpm}">应用所选至 ${cmp.normalizedBpm} BPM</button>
                 <button type="button" class="osf-dl-btn-soft" data-tp-apply-edit="${cmp.normalizedBpm}">仅对轨变速 (${cmp.speedRatio.toFixed(2)}×)</button>
               ` : `
                 <button type="button" class="osf-dl-btn-soft" data-tp-apply-score="${cmp.normalizedBpm}">精确套用 ${cmp.normalizedBpm} BPM</button>
-                <button type="button" class="osf-dl-btn-soft" data-tp-apply-sync="${cmp.normalizedBpm}">对齐首音起声</button>
               `}
+              <button type="button" class="osf-dl-btn-soft" data-tp-align-only="1" title="仅调整曲谱起拍位置，不裁剪视频或谱面（可撤销）">手动首音对齐</button>
               <button type="button" class="osf-dl-btn-mini" id="${prefix}Reanalyze">重新测速</button>
             </div>
             ${cmp.candidates && cmp.candidates.length > 1 ? `
@@ -857,18 +871,39 @@
     root.querySelectorAll('[data-tp-apply-score]').forEach((b) => {
       b.onclick = () => {
         const v = Number(b.dataset.tpApplyScore);
-        if (v > 0) applyBase(v, `已将谱面速度同步为 ${fmtBpm(v)} BPM`);
+        if (v > 0) applyBase(v, `已将曲谱速度调整为 ${fmtBpm(v)} BPM（保留视频与曲谱完整原长）`);
       };
     });
-    root.querySelectorAll('[data-tp-apply-sync]').forEach((b) => {
+    root.querySelectorAll('[data-tp-apply-selected]').forEach((b) => {
       b.onclick = () => {
-        const v = Number(b.dataset.tpApplySync);
-        if (v > 0) applyBase(v);
-        if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
-          window.TimelineDock.autoAlignFirstNote(score, true);
+        const v = Number(b.dataset.tpApplySelected);
+        const mode = root.querySelector(`input[name="${prefix}TpTarget"]:checked`)?.value || 'score';
+        if (mode === 'keep') {
+          if (typeof showToast === 'function') showToast('已保持原速，未改动视频与曲谱；可在剪辑页手动对轨');
+          if (typeof onUpdated === 'function') onUpdated(score.bpm);
+          return;
         }
-        if (typeof showToast === 'function') showToast(`已同步至 ${fmtBpm(v)} BPM 并对齐首个有效音符`);
-        if (typeof onUpdated === 'function') onUpdated(v);
+        if (mode === 'edit') {
+          if (v > 0) {
+            if (typeof applyVideoSyncEditBpm === 'function') {
+              applyVideoSyncEditBpm(v, `已开启对轨变速 ${fmtBpm(v)} BPM（保留原谱标注 ${fmtBpm(score.bpm)} BPM，不裁剪）`);
+            } else {
+              score.editBpm = fmtBpm(v);
+            }
+            if (typeof onUpdated === 'function') onUpdated(score.bpm);
+          }
+          return;
+        }
+        if (v > 0) applyBase(v, `已调整曲谱速度为 ${fmtBpm(v)} BPM（保留视频与曲谱完整原长，不裁剪）`);
+      };
+    });
+    root.querySelectorAll('[data-tp-align-only]').forEach((b) => {
+      b.onclick = () => {
+        if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
+          window.TimelineDock.autoAlignFirstNote(score, false);
+        }
+        window.JianyingTimeline?.refresh?.();
+        if (typeof onUpdated === 'function') onUpdated(score.bpm);
       };
     });
     root.querySelectorAll('[data-tp-apply-edit]').forEach((b) => {
@@ -946,35 +981,51 @@
     tempoAlertEl.innerHTML = `
       <div class="osf-tab-msg">
         <span class="osf-tab-dot" aria-hidden="true"></span>
-        <span><strong>${srcLabel}实测 ${activeCmp.normalizedBpm} BPM</strong>${foldNote}，当前谱面 <b>${activeCmp.scoreBpm} BPM</b>（${signStr} BPM · ${activeCmp.speedRatio.toFixed(2)}×）。是否${actionVerb}谱面对轨？</span>
+        <span><strong>${srcLabel}实测 ${activeCmp.normalizedBpm} BPM</strong>${foldNote}，当前谱面 <b>${activeCmp.scoreBpm} BPM</b>（${signStr} BPM · ${activeCmp.speedRatio.toFixed(2)}×）· <em style="font-style:normal;opacity:.82;">默认调整曲谱速度，不裁剪视频与画面</em></span>
       </div>
       <div class="osf-tab-acts">
-        <button type="button" class="osf-tab-btn-primary" id="osfTabApplyScore">同步至 ${activeCmp.normalizedBpm} BPM</button>
-        <button type="button" class="osf-tab-btn-soft" id="osfTabApplyEdit">仅对轨变速</button>
+        <select id="osfTabTargetMode" class="osf-tab-select" aria-label="选择调整对象">
+          <option value="score" selected>调整曲谱速度（推荐）</option>
+          <option value="edit">仅对轨变速（保留标注 BPM）</option>
+          <option value="keep">保持原速，稍后手动对齐</option>
+        </select>
+        <button type="button" class="osf-tab-btn-primary" id="osfTabApplyScore">${actionVerb}曲谱至 ${activeCmp.normalizedBpm} BPM</button>
         <button type="button" class="osf-tab-btn-soft" id="osfTabOpenPop">调速…</button>
         <button type="button" class="osf-tab-close" id="osfTabDismiss" aria-label="忽略提示">×</button>
       </div>
     `;
+    const targetSel = tempoAlertEl.querySelector('#osfTabTargetMode');
+    const applyBtn = tempoAlertEl.querySelector('#osfTabApplyScore');
+    if (targetSel && applyBtn) {
+      targetSel.onchange = () => {
+        if (targetSel.value === 'edit') applyBtn.textContent = `对轨变速至 ${activeCmp.normalizedBpm} BPM`;
+        else if (targetSel.value === 'keep') applyBtn.textContent = '保持原速';
+        else applyBtn.textContent = `${actionVerb}曲谱至 ${activeCmp.normalizedBpm} BPM`;
+      };
+    }
     tempoAlertEl.querySelector('#osfTabApplyScore').onclick = () => {
-      if (typeof applyUnifiedScoreBpm === 'function') {
-        applyUnifiedScoreBpm(activeCmp.normalizedBpm, `已将谱面速度同步为 ${activeCmp.normalizedBpm} BPM`);
+      const mode = targetSel ? targetSel.value : 'score';
+      if (mode === 'keep') {
+        dismissedTempoKeys.add(dismissKey);
+        tempoAlertEl.hidden = true;
+        requestRefitStage();
+        if (typeof showToast === 'function') showToast('已保持原速，视频与曲谱均完整保留原长');
+        return;
+      }
+      if (mode === 'edit') {
+        if (typeof applyVideoSyncEditBpm === 'function') {
+          applyVideoSyncEditBpm(activeCmp.normalizedBpm, `已开启对轨变速 ${activeCmp.normalizedBpm} BPM（原谱保持 ${fmtBpm(score.bpm)} BPM，不裁剪）`);
+        } else {
+          score.editBpm = activeCmp.normalizedBpm;
+        }
+      } else if (typeof applyUnifiedScoreBpm === 'function') {
+        applyUnifiedScoreBpm(activeCmp.normalizedBpm, `已调整曲谱速度至 ${activeCmp.normalizedBpm} BPM（不偏移起拍、不裁剪视频）`);
       } else {
         score.bpm = activeCmp.normalizedBpm;
         score.editBpm = activeCmp.normalizedBpm;
       }
-      const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(score) : null;
-      if (sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && info.firstOnsetSec > 0.02) {
-        window.TimelineDock?.autoAlignFirstNote?.(score, true);
-      }
+      window.JianyingTimeline?.refresh?.();
       if (window.WorkbenchShell?.getActiveStep?.() === 'confirm') window.WorkbenchShell.refresh?.();
-      tempoAlertEl.hidden = true;
-    };
-    tempoAlertEl.querySelector('#osfTabApplyEdit').onclick = () => {
-      if (typeof applyVideoSyncEditBpm === 'function') {
-        applyVideoSyncEditBpm(activeCmp.normalizedBpm, `已开启对轨变速 ${activeCmp.normalizedBpm} BPM（原谱保持 ${fmtBpm(score.bpm)} BPM）`);
-      } else {
-        score.editBpm = activeCmp.normalizedBpm;
-      }
       tempoAlertEl.hidden = true;
     };
     tempoAlertEl.querySelector('#osfTabOpenPop').onclick = (e) => openGlobalTempoPopover(e.currentTarget);
@@ -3268,12 +3319,12 @@
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.6.0">
+        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.7.0">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.6.0 · 更新公告与模式选择</span>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v29.7.0 · 更新公告与模式选择</span>
                 <h2>三端离线动态曲谱工作站</h2>
               </div>
             </div>

@@ -547,15 +547,15 @@
           if (typeof setLiveImportBanner === 'function') setLiveImportBanner(true, 55, `正在解码 BGM「${file.name}」…`);
           const decoded = await BgmRuntime.decodeForScore(score, file, file.name, true);
           if (typeof setLiveImportBanner === 'function') setLiveImportBanner(false);
-          const sync = ensureScoreAudioSync(score);
-          if ((sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && decoded?.firstOnsetSec > 0.02) {
-            autoAlignFirstNote(score, true);
+          // v29.7.0 Lossless protocol: never silently shift downbeatSec or trim on BGM import.
+          if (typeof syncVideoStudioDurationToActiveScore === 'function') {
+            syncVideoStudioDurationToActiveScore(false);
           }
           refresh();
+          window.JianyingTimeline?.refresh?.();
           window.WorkbenchShell?.refresh?.();
           const bpmTip = decoded?.estimatedBpm ? ` · 估算 ${decoded.estimatedBpm} BPM` : '';
-          const onsetTip = decoded?.firstOnsetSec > 0.02 ? ` · 首音已对齐 ${decoded.firstOnsetSec.toFixed(2)}s` : '';
-          showToast(`已导入 BGM「${file.name}」(${decoded.durationSec.toFixed(1)}s${bpmTip}${onsetTip})`);
+          showToast(`已导入 BGM「${file.name}」(${decoded.durationSec.toFixed(1)}s${bpmTip} · 已保留完整原长，可在剪辑页手动对轨)`);
         } catch (err) {
           if (typeof setLiveImportBanner === 'function') setLiveImportBanner(false);
           showToast(`BGM 解码失败：${err.message || '不支持的音频格式'}`);

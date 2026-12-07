@@ -103,15 +103,29 @@ async function addClipAudio(mux, score, duration) {
     hasKey ? keyOffline.startRendering() : Promise.resolve(null)
   ]);
   if (state.vidCancelExport) return;
+  const vidAudioRendered = (typeof TimelineClipEngine !== 'undefined'
+    && TimelineClipEngine?.hasDecodedVideoAudio?.(score)
+    && mixGains.video > 0.001)
+    ? TimelineClipEngine.renderVideoAudioTrackOffline(score, start, duration, sr)
+    : null;
+  const hasVidAudio = Boolean(vidAudioRendered && vidAudioRendered.left && vidAudioRendered.left.length);
   let samples;
   if (typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.renderOfflineMixedAudio) {
+    const synthL = keyRendered ? keyRendered.getChannelData(0) : null;
+    const synthR = keyRendered ? keyRendered.getChannelData(Math.min(1, keyRendered.numberOfChannels - 1)) : null;
     const tracks = {
       sampleRate: sr,
+      videoLeft: hasVidAudio ? vidAudioRendered.left : null,
+      videoRight: hasVidAudio ? vidAudioRendered.right : null,
       bgmLeft: bgmRendered ? bgmRendered.getChannelData(0) : null,
       bgmRight: bgmRendered ? bgmRendered.getChannelData(Math.min(1, bgmRendered.numberOfChannels - 1)) : null,
-      keyLeft: keyRendered ? keyRendered.getChannelData(0) : null,
-      keyRight: keyRendered ? keyRendered.getChannelData(Math.min(1, keyRendered.numberOfChannels - 1)) : null,
-      gains: { bgm: mixGains.bgm, key: mixGains.synth, metro: 0 }
+      synthLeft: hasVidAudio ? synthL : null,
+      synthRight: hasVidAudio ? synthR : null,
+      keyLeft: hasVidAudio ? null : synthL,
+      keyRight: hasVidAudio ? null : synthR,
+      gains: hasVidAudio
+        ? { video: mixGains.video, bgm: mixGains.bgm, synth: mixGains.synth, metro: 0 }
+        : { bgm: mixGains.bgm, key: mixGains.synth, metro: 0 }
     };
     const source = `${document.getElementById('mixWorkerSource').textContent}\nonmessage = ({data}) => {
       const mixed = MixMasterEngine.renderOfflineMixedAudio(data.score, data.tracks);
@@ -138,8 +152,9 @@ async function addClipAudio(mux, score, duration) {
     samples = new Float32Array(totalSamples);
     const b0 = bgmRendered ? bgmRendered.getChannelData(0) : null;
     const k0 = keyRendered ? keyRendered.getChannelData(0) : null;
+    const v0 = hasVidAudio ? vidAudioRendered.left : null;
     for (let i = 0; i < totalSamples; i++) {
-      samples[i] = (b0 ? b0[i] * mixGains.bgm : 0) + (k0 ? k0[i] * mixGains.synth : 0);
+      samples[i] = (v0 ? v0[i] * mixGains.video : 0) + (b0 ? b0[i] * mixGains.bgm : 0) + (k0 ? k0[i] * mixGains.synth : 0);
     }
   }
   let failure;

@@ -338,6 +338,51 @@
 
     const midY = h * 0.54;
     const ampH = h * 0.36;
+    const tce = globalScope.TimelineClipEngine;
+    const vidClip = (trackId === 'video' && score && tce) ? tce.ensureScoreTimelineClip(score) : null;
+    const useVidSegs = Boolean(trackId === 'video' && vidClip && Array.isArray(vidClip.audioSegments) && (vidClip.audioDetached || (vidClip.initialized && tce.isVideoSegmentsEdited?.(score))));
+    const rawVidDur = useVidSegs ? (tce.getRawVideoDuration?.(score) || vidClip.sourceVideoDur || dur) : dur;
+    if (useVidSegs) {
+      const segs = vidClip.audioSegments;
+      if (!segs.length) {
+        ctx.fillStyle = isDarkUi ? 'rgba(182, 194, 214, 0.72)' : 'rgba(74, 85, 104, 0.72)';
+        ctx.font = '500 11px Inter, system-ui, sans-serif';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('原片音频片段已全部删除（可在第 4 步剪辑页恢复原长）', 12, midY);
+      } else {
+        for (const seg of segs) {
+          const sp = Math.max(0.25, Number(seg.speed) || 1);
+          const sDur = Math.max(0.05, (seg.srcOut - seg.srcIn) / sp);
+          const sx0 = ((seg.timelineStart - startSec) / visDur) * w;
+          const sw = (sDur / visDur) * w;
+          if (sx0 + sw < 0 || sx0 > w) continue;
+          ctx.fillStyle = seg.muted ? 'rgba(148,163,184,0.12)' : `${meta.color}1C`;
+          ctx.fillRect(Math.max(0, sx0), 12, Math.min(w, sx0 + sw) - Math.max(0, sx0), h - 16);
+          ctx.strokeStyle = seg.muted ? 'rgba(148,163,184,0.4)' : `${meta.color}78`;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(Math.max(0.5, sx0), 12.5, Math.max(2, Math.min(w - 1, sw)), h - 17);
+          if (peaks && peaks.length && rawVidDur > 0.05) {
+            const fi = clamp(Number(seg.fadeIn) || 0, 0, sDur * 0.5);
+            const fo = clamp(Number(seg.fadeOut) || 0, 0, sDur * 0.5);
+            const gain = seg.muted ? 0.22 : clamp(seg.gain !== undefined ? Number(seg.gain) : 1, 0, 1.5);
+            ctx.fillStyle = seg.muted ? 'rgba(148,163,184,0.48)' : `${meta.color}CC`;
+            const px0 = Math.max(0, Math.floor(sx0));
+            const px1 = Math.min(w, Math.ceil(sx0 + sw));
+            for (let px = px0; px < px1; px += 2) {
+              const localTl = ((px - sx0) / Math.max(1, sw)) * sDur;
+              const srcT = seg.srcIn + localTl * sp;
+              const idx = clamp(Math.floor((srcT / rawVidDur) * peaks.length), 0, peaks.length - 1);
+              let env = gain;
+              if (fi > 0.01 && localTl < fi) env *= localTl / fi;
+              if (fo > 0.01 && localTl > sDur - fo) env *= Math.max(0, (sDur - localTl) / fo);
+              const v = clamp(Math.abs(peaks[idx] || 0) * env, 0.04, 1);
+              const bh = Math.max(2, v * ampH * 2);
+              ctx.fillRect(px, midY - bh * 0.5, 1.5, bh);
+            }
+          }
+        }
+      }
+    } else {
     const clipX0 = ((offsetSec - startSec) / visDur) * w;
     const clipW = (dur / visDur) * w;
     ctx.fillStyle = hasMedia ? `${meta.color}16` : 'rgba(148,163,184,0.08)';
@@ -381,6 +426,7 @@
         ? '未导入实拍视频（可在第 1 步或第 4 步补传）'
         : '未导入 BGM 伴奏（点击左侧 +伴奏 导入或用合成轨试听）';
       ctx.fillText(hint, 12, midY);
+    }
     }
 
     ctx.strokeStyle = isDarkUi ? 'rgba(226, 232, 240, 0.14)' : 'rgba(15, 23, 42, 0.09)';
@@ -1393,6 +1439,7 @@
       const isDuck = cfg.duckTargetTrack === tid;
       const activeCnt = eng.getChannelActivePluginCount(score, tid);
       const thumbBottomPct = clamp((vol / 1.5) * 100, 0, 100);
+      const isDetachedBound = tid === 'video' && Boolean(score?.timelineClip?.audioDetached);
 
       return `
         <div class="osf-daw-ch ${isSel ? 'is-selected' : ''} ${muted ? 'is-muted' : ''}" style="--trk-color:${meta.color}" data-select-track="${tid}">
@@ -1400,6 +1447,7 @@
             <div class="osf-daw-ch-title">
               <span class="osf-daw-ch-dot" style="background:${meta.color}"></span>
               <strong>${esc(meta.short)}</strong>
+              ${isDetachedBound ? '<span class="osf-daw-bound-tag" title="已在剪辑页分离音频，仍强绑定此原片通道"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>' : ''}
               ${isFocus ? '<span class="osf-daw-role-tag is-focus" title="突出主音轨">★主</span>' : ''}
               ${isDuck ? '<span class="osf-daw-role-tag is-duck" title="被避让伴奏轨">避</span>' : ''}
             </div>
@@ -1488,6 +1536,7 @@
       const isSel = cfg.selectedTrack === tid;
       const isFocus = cfg.focusTrack === tid;
       const isDuck = cfg.duckTargetTrack === tid;
+      const isDetachedBound = tid === 'video' && Boolean(score?.timelineClip?.audioDetached);
       const offsetMs = Math.round(tid === 'bgm' ? (Number(sync.mix.bgmOffsetMs) || 0) : (Number(tc.offsetMs) || 0));
       const needsBgmBtn = tid === 'bgm' && !(typeof BgmRuntime !== 'undefined' && BgmRuntime.buffers.has(score?.id));
       const splitTags = isMobileMix();
@@ -1500,6 +1549,7 @@
           <div class="osf-daw-lane-head" style="border-left-color:${meta.color}">
             <div class="osf-daw-lane-row1">
               <span class="osf-daw-lane-name">${esc(meta.name)}</span>
+              ${isDetachedBound ? '<span class="osf-daw-bound-pill" title="已在第 4 步剪辑页分离独立编辑，仍绑定此原片混音轨"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>已分离·同轨</span></span>' : ''}
               ${isFocus ? '<span class="osf-daw-role-tag is-focus">★主</span>' : ''}
               ${isDuck ? '<span class="osf-daw-role-tag is-duck">避</span>' : ''}
               <span class="osf-daw-offset-badge" data-offset-label="${tid}">${offsetMs >= 0 ? '+' : ''}${offsetMs}ms</span>

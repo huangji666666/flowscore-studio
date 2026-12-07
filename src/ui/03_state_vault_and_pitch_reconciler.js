@@ -413,7 +413,7 @@
      vidTrimIn: 0,
      vidTrimOut: 15,
      _userManuallyTrimmedOut: false,
-     vidLoopBgToFullScore: true,
+    vidLoopBgToFullScore: false,
      vidAspectMode: 'sync_stage',
      vidScoreOffsetSec: 0,
      vidOvBox: {
@@ -746,6 +746,13 @@
       state.voiceDisplayMode = 'merged';
      }
      state._stageCropEditing = false;
+    if (typeof ensureScoreAudioSync === 'function') {
+     const _synMix = ensureScoreAudioSync(s)?.mix;
+     if (_synMix) state.audioEnabled = !_synMix.synthMuted;
+    }
+    if (typeof window !== 'undefined' && typeof window.syncStageAudioToggleUI === 'function') {
+     window.syncStageAudioToggleUI(s);
+    }
      const backing=document.getElementById('gpBackingAudio');
      if(s.backing&&s.backing.data)backing.src=s.backing.data;else backing.removeAttribute('src');
      document.getElementById('gpBackingControl').hidden=!s.backing;

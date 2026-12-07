@@ -402,10 +402,14 @@
     }
     function getVideoStudioTotalTimelineDuration() {
      const s = getActiveScore();
+     if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.getTotalTimelineDuration) {
+      const engineDur = TimelineClipEngine.getTotalTimelineDuration(s);
+      return Math.max(2, engineDur, state._userManuallyTrimmedOut ? (state.vidTrimOut || 0) : engineDur);
+     }
      const scoreDur = Math.max(4, +getExactScoreDurationSec(s).toFixed(1));
      if (state.vidElement && !state.vidUsingSynthetic4K) {
       const rawVidDur = Math.max(1, +(state.vidElement.duration || 15).toFixed(2));
-      return state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur, state.vidTrimOut) : Math.max(rawVidDur, state.vidTrimOut);
+      return Math.max(rawVidDur, scoreDur, state.vidTrimOut || 0);
      }
      return Math.max(2, state.vidTrimOut || scoreDur);
     }
@@ -413,6 +417,9 @@
      const s = getActiveScore();
      if (!s) return;
      const fullScoreDur = Math.max(4, +getExactScoreDurationSec(s).toFixed(1));
+     const engineTotal = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.getTotalTimelineDuration)
+      ? Math.max(4, +TimelineClipEngine.getTotalTimelineDuration(s).toFixed(2))
+      : fullScoreDur;
      const vb = document.getElementById('vidBpmReadout');
      if (vb) vb.textContent = `${s.editBpm||s.bpm} BPM`;
      const badge = document.getElementById('vidFullScoreDurBadge');
@@ -422,11 +429,11 @@
      if (!hasExternalVid) {
       if (forceResetTrim || !state._userManuallyTrimmedOut) {
        state.vidTrimIn = 0;
-       state.vidTrimOut = fullScoreDur;
+       state.vidTrimOut = engineTotal;
       }
-     } else if (state.vidLoopBgToFullScore && (forceResetTrim || !state._userManuallyTrimmedOut)) {
-      const vidDur = +(state.vidElement.duration || 15).toFixed(1);
-      state.vidTrimOut = Math.max(vidDur, fullScoreDur);
+     } else if (forceResetTrim || !state._userManuallyTrimmedOut) {
+      const vidDur = +(state.vidElement.duration || 15).toFixed(2);
+      state.vidTrimOut = Math.max(engineTotal, fullScoreDur, (typeof TimelineClipEngine !== 'undefined' ? TimelineClipEngine.getVideoTrackEnd(s) : vidDur));
      }
      const durLbl = document.getElementById('vidDurTimeLabel');
      const outLbl = document.getElementById('trimOutReadout');
@@ -463,9 +470,6 @@
      renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
     }
     function getVideoStudioCurrentTime() {
-     if (state.vidElement && !state.vidUsingSynthetic4K && !state.vidLoopBgToFullScore) {
-      return state.vidElement.currentTime || 0;
-     }
      return state._synthVidTime || 0;
     }
     function renderVideoCompositeFrame(vidTimeSec, forceSupersample, outTargetCanvas = null) {
@@ -481,9 +485,14 @@
      const foreground = vector || ctx;
      let srcElem = null, srcW = cw, srcH = ch;
      if (bg==='video' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
-      srcElem = state.vidElement;
-      srcW = state.vidElement.videoWidth || 1920;
-      srcH = state.vidElement.videoHeight || 1080;
+      const frameRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+       ? TimelineClipEngine.resolveVideoFrameAt(score, vidTimeSec, state.vidElement.duration, Boolean(state.vidLoopBgToFullScore))
+       : { active: true };
+      if (frameRes.active) {
+       srcElem = state.vidElement;
+       srcW = state.vidElement.videoWidth || 1920;
+       srcH = state.vidElement.videoHeight || 1080;
+      }
      } else if (bg==='video' && state.clipDemo) {
       srcElem = getOrBuildSynthetic4KFrame(vidTimeSec, targetAspect);
       srcW = srcElem.width;
@@ -725,6 +734,13 @@
        skipBarlinePulse: true
       });
      }
+     if (typeof OverlayLayersEngine !== 'undefined' && OverlayLayersEngine && typeof OverlayLayersEngine.drawAll === 'function') {
+      OverlayLayersEngine.drawAll(foreground, cw, ch, vidTimeSec, score, {
+       isExport: Boolean(outTargetCanvas),
+       canvasEl: outTargetCanvas ? null : compCanvas,
+       selectedId: !outTargetCanvas ? (window.JianyingTimeline?.getSelectedOverlayId?.() || null) : null
+      });
+     }
      if (!outTargetCanvas) {
       vector.globalAlpha = 1;
       if (scoreModVis) {
@@ -774,34 +790,69 @@
      if (!state._lastVidRafTs) state._lastVidRafTs = ts;
      const dt = Math.min(0.06, (ts - state._lastVidRafTs) / 1000);
      state._lastVidRafTs = ts;
-     let tNow = state._synthVidTime || 0;
-     if (state.vidUsingSynthetic4K || state.vidLoopBgToFullScore) {
-      tNow += dt;
-      if (tNow >= state.vidTrimOut) {
-       tNow = state.vidTrimIn;
+     const curScore = getActiveScore();
+     const spd = Math.max(0.25, Math.min(2.5, Number(state.speed) || 1.0));
+     const trimIn = Math.max(0, Number(state.vidTrimIn) || 0);
+     const trimOut = Math.max(trimIn + 0.5, Number(state.vidTrimOut) || getVideoStudioTotalTimelineDuration());
+     let tNow = (state._synthVidTime || 0) + dt * spd;
+     let wrapped = false;
+     if (tNow >= trimOut) {
+      tNow = trimIn;
+      wrapped = true;
+      state.mixPreviousTime = null;
+     }
+     state._synthVidTime = tNow;
+     const hasRealVid = Boolean(state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.15);
+     const usePcmVid = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(curScore));
+     if (wrapped) {
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime?.buffers?.has?.(curScore?.id)) {
+       BgmRuntime.start(curScore, tNow, spd);
       }
-      state._synthVidTime = tNow;
-      if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.2) {
-       const loopedVidT = tNow % state.vidElement.duration;
-       if (Math.abs(state.vidElement.currentTime - loopedVidT) > 0.28) {
-        try { state.vidElement.currentTime = loopedVidT; } catch (_) {}
+      if (usePcmVid && typeof TimelineClipEngine !== 'undefined') {
+       TimelineClipEngine.startVideoAudioPlayback(curScore, tNow, spd);
+      }
+     }
+     if (hasRealVid) {
+      const v = state.vidElement;
+      const res = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+       ? TimelineClipEngine.resolveVideoFrameAt(curScore, tNow, v.duration, Boolean(state.vidLoopBgToFullScore))
+       : { active: tNow <= v.duration, srcTime: Math.min(v.duration - 0.02, tNow), hold: tNow > v.duration, speed: 1 };
+      const vidGain = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains)
+       ? Math.max(0, Math.min(1, Number(BgmRuntime.getEffectiveMixGains(curScore).video ?? 1)))
+       : 1;
+      if (usePcmVid) {
+       v.muted = true;
+      } else {
+       v.volume = vidGain;
+       v.muted = vidGain <= 0.001 || !res.active || res.hold;
+      }
+      if (res.active && !res.hold) {
+       const effRate = Math.max(0.25, Math.min(4, spd * (res.speed || 1)));
+       if (Math.abs((v.playbackRate || 1) - effRate) > 0.02) v.playbackRate = effRate;
+       if (Math.abs((v.currentTime || 0) - res.srcTime) > 0.24) {
+        try { v.currentTime = res.srcTime; } catch (_) {}
+       }
+       if (v.paused) {
+        try { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+       }
+      } else {
+       if (!v.paused) { try { v.pause(); } catch (_) {} }
+       if (res.active && res.hold && Math.abs((v.currentTime || 0) - res.srcTime) > 0.06) {
+        try { v.currentTime = res.srcTime; } catch (_) {}
        }
       }
-     } else if (state.vidElement) {
-      if (state.vidElement.currentTime >= state.vidTrimOut) {
-       state.vidElement.currentTime = state.vidTrimIn;
-      }
-      tNow = state.vidElement.currentTime;
-      state._synthVidTime = tNow;
      }
-     const dur = Math.max(1, state.vidTrimOut);
+     const dur = Math.max(1, trimOut);
      document.getElementById('vidCurTimeLabel').textContent = `${tNow.toFixed(1)}s`;
      document.getElementById('vidTimelineSlider').value = Math.round((tNow / dur) * 1000);
      renderVideoCompositeFrame(tNow, false);
      const alignedT = alignedScoreTime(tNow);
      monitorMix(alignedT);
      if (window.WorkbenchShell && typeof window.WorkbenchShell.updateLcd === 'function') {
-      window.WorkbenchShell.updateLcd(getActiveScore(), alignedT);
+      window.WorkbenchShell.updateLcd(curScore, alignedT);
+     }
+     if (window.JianyingTimeline && typeof window.JianyingTimeline.updatePlayhead === 'function') {
+      window.JianyingTimeline.updatePlayhead(tNow, true);
      }
      vidRafId = requestAnimationFrame(stepVideoStudioLoop);
     }
@@ -811,8 +862,13 @@
      if (vidRafId) { cancelAnimationFrame(vidRafId); vidRafId = null; }
      if (state.vidElement) { try { state.vidElement.pause(); } catch (_) {} }
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.stop === 'function') BgmRuntime.stop();
+     if (typeof TimelineClipEngine !== 'undefined' && typeof TimelineClipEngine.stopVideoAudioPlayback === 'function') {
+      TimelineClipEngine.stopVideoAudioPlayback();
+     }
      const p1 = document.getElementById('vidIconPlay'), p2 = document.getElementById('vidIconPause');
      if (p1 && p2) { p1.classList.remove('hidden'); p2.classList.add('hidden'); }
+     window.WorkbenchShell?.syncPlayButtons?.(false);
+     window.JianyingTimeline?.syncPlayState?.(false);
     }
     function syncVideoOverlayControlsUI() {
      const box = state.vidOvBox;
@@ -887,6 +943,7 @@
      const wave = document.getElementById('vidWave');
      const generation = (wave ? (wave.generation || 0) : 0) + 1;
      if (wave) { wave.generation = generation; wave.hidden = true; }
+     state._lastVideoSkippedDecode = f.size > 220 * 1024 * 1024;
      if (f.size <= 220 * 1024 * 1024) {
       ensureAudio();
       f.arrayBuffer().then(bytes => audioCtx.decodeAudioData(bytes)).then(audio => {
@@ -912,13 +969,14 @@
        }
        if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.registerVideoAudioBuffer === 'function') {
         const activeScore = getActiveScore();
-        const reg = BgmRuntime.registerVideoAudioBuffer(activeScore, audio, f.name || '实拍视频音轨');
-        const sync = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(activeScore) : null;
-        if (reg && sync && (sync.downbeatSec || 0) === 0 && (!sync.anchors || !sync.anchors.length) && reg.firstOnsetSec > 0.02) {
-         if (window.TimelineDock && typeof window.TimelineDock.autoAlignFirstNote === 'function') {
-          window.TimelineDock.autoAlignFirstNote(activeScore, true);
-         }
+        BgmRuntime.registerVideoAudioBuffer(activeScore, audio, f.name || '实拍视频音轨');
+        // v29.7.0 Lossless protocol: never silently shift downbeatSec or trim on video import.
+        if (typeof TimelineClipEngine !== 'undefined' && activeScore) {
+         TimelineClipEngine.ensureScoreTimelineClip(activeScore);
         }
+        syncVideoStudioDurationToActiveScore(false);
+        if (typeof window.syncStageAudioToggleUI === 'function') window.syncStageAudioToggleUI(activeScore);
+        if (window.JianyingTimeline && typeof window.JianyingTimeline.refresh === 'function') window.JianyingTimeline.refresh();
         if (window.TimelineDock && typeof window.TimelineDock.refresh === 'function') window.TimelineDock.refresh();
         if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
         if (window.WindowController && typeof window.WindowController.refresh === 'function') window.WindowController.refresh();
@@ -927,7 +985,7 @@
        if (typeof showToast === 'function') showToast('视频已载入（未检出可解码音轨，可点击 BPM 手动/Tap 测速）');
       });
      } else if (typeof showToast === 'function') {
-      showToast('视频体积超过 220MB，已跳过自动测速；可点击 BPM 按钮手动或 Tap 测速');
+      showToast('视频体积超过 220MB，已跳过音频解码与自动测速（暂不支持 PCM 片段分离，可手动/Tap 测速）');
      }
      v.src = url;
      v._blobUrl = url;
@@ -940,14 +998,28 @@
       state.vidTrimIn = 0;
       const scoreDur = Math.max(4, +getExactScoreDurationSec().toFixed(1));
       const rawVidDur = +(v.duration || 15).toFixed(2);
-      state.vidTrimOut = state.vidLoopBgToFullScore ? Math.max(rawVidDur, scoreDur) : rawVidDur;
+      state.vidTrimOut = Math.max(rawVidDur, scoreDur);
       state.clipDemo = false; state.vidOvBox.background = 'video';
+      if (!state.vidOvBox.vidAdjust || typeof state.vidOvBox.vidAdjust !== 'object') {
+       state.vidOvBox.vidAdjust = { brightness: 100, contrast: 100, saturate: 100, cropTop: 0, cropBottom: 0, cropLeft: 0, cropRight: 0, fitMode: 'contain' };
+      } else {
+       state.vidOvBox.vidAdjust.fitMode = 'contain';
+       state.vidOvBox.vidAdjust.cropTop = 0;
+       state.vidOvBox.vidAdjust.cropBottom = 0;
+       state.vidOvBox.vidAdjust.cropLeft = 0;
+       state.vidOvBox.vidAdjust.cropRight = 0;
+      }
       if (!state.vidAspectMode || state.vidAspectMode === 'score_only' || state.vidAspectMode === 'sync_stage') {
        state.vidAspectMode = 'native_vid';
       }
       const curScore = getActiveScore();
       if (curScore) {
        curScore.frameSetup = { ...(curScore.frameSetup || {}), mode: 'native_vid' };
+       if (typeof TimelineClipEngine !== 'undefined') {
+        TimelineClipEngine.clearThumbnailCache?.();
+        TimelineClipEngine.initForVideoDuration?.(curScore, rawVidDur, true);
+        TimelineClipEngine.ensureVideoThumbnails?.(v, () => window.JianyingTimeline?.scheduleDraw?.());
+       }
       }
       refreshClipControls();
       applyVideoStudioAspectRatioSync(state.vidAspectMode, false);
@@ -956,9 +1028,11 @@
       const is4K = vw >= 3000 || vh >= 2000;
       const resTag = document.getElementById('vidResTag');
       if (resTag) {
-       resTag.textContent = `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采已激活)' : ''} · 成片时长 ${state.vidTrimOut.toFixed(1)}s`;
+       resTag.textContent = `本地视频: ${vw}×${vh}${is4K ? ' (4K 原片超采)' : ''} · 原片 ${rawVidDur.toFixed(1)}s / 总轴 ${state.vidTrimOut.toFixed(1)}s`;
       }
       v.currentTime = 0;
+      if (typeof window.syncStageAudioToggleUI === 'function') window.syncStageAudioToggleUI(curScore);
+      if (window.JianyingTimeline && typeof window.JianyingTimeline.refresh === 'function') window.JianyingTimeline.refresh();
       if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
       if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(curScore);
       if (state._stageVideoPendingAuto) {
@@ -1258,6 +1332,46 @@
      syncVideoOverlayControlsUI();
      syncVideoStudioDurationToActiveScore(false);
     });
+    function seekVideoStudioTo(targetSec, opts = {}) {
+     const curScore = getActiveScore();
+     const totalDur = Math.max(0.5, getVideoStudioTotalTimelineDuration());
+     const t = Math.max(0, Math.min(totalDur, Number(targetSec) || 0));
+     state._synthVidTime = t;
+     state.mixPreviousTime = null;
+     const spd = Math.max(0.25, Math.min(2.5, Number(state.speed) || 1.0));
+     if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.15) {
+      const res = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+       ? TimelineClipEngine.resolveVideoFrameAt(curScore, t, state.vidElement.duration, Boolean(state.vidLoopBgToFullScore))
+       : { active: true, srcTime: Math.min(state.vidElement.duration - 0.02, t), hold: false };
+      if (res.active) {
+       try {
+        if (Math.abs((state.vidElement.currentTime || 0) - res.srcTime) > 0.02) {
+         state.vidElement.currentTime = res.srcTime;
+        }
+       } catch (_) {}
+      } else if (!state.vidElement.paused) {
+       try { state.vidElement.pause(); } catch (_) {}
+      }
+     }
+     renderVideoCompositeFrame(t, false);
+     const dur = Math.max(1, Number(state.vidTrimOut) || totalDur);
+     const lbl = document.getElementById('vidCurTimeLabel');
+     if (lbl) lbl.textContent = `${t.toFixed(1)}s`;
+     const sl = document.getElementById('vidTimelineSlider');
+     if (sl) sl.value = Math.round((t / dur) * 1000);
+     if (isVidPlaying && curScore) {
+      if (typeof BgmRuntime !== 'undefined' && BgmRuntime?.buffers?.has?.(curScore.id)) {
+       BgmRuntime.start(curScore, t, spd);
+      }
+      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(curScore)) {
+       TimelineClipEngine.startVideoAudioPlayback(curScore, t, spd);
+      }
+     }
+     window.WorkbenchShell?.updateLcd?.(curScore, alignedScoreTime(t));
+     if (!opts.skipJy) window.JianyingTimeline?.updatePlayhead?.(t, false);
+    }
+    window.seekVideoStudioTo = seekVideoStudioTo;
+    window.isVideoStudioPlaying = () => Boolean(isVidPlaying);
     document.getElementById('btnVidPlayPause').addEventListener('click', async () => {
      if (isVidPlaying) {
       pauseVideoStudioPlayback();
@@ -1265,23 +1379,45 @@
       isVidPlaying = true;
       window.MixMasterEngine?.LiveMixBus.startLoop();
       state._lastVidRafTs = 0;
+      state.mixPreviousTime = null;
       document.getElementById('vidIconPlay').classList.add('hidden');
       document.getElementById('vidIconPause').classList.remove('hidden');
+      window.WorkbenchShell?.syncPlayButtons?.(true);
+      window.JianyingTimeline?.syncPlayState?.(true);
       const curScore = getActiveScore();
       const curVidT = getVideoStudioCurrentTime();
+      const spd = Math.max(0.25, Math.min(2.5, Number(state.speed) || 1.0));
       if (typeof BgmRuntime !== 'undefined' && BgmRuntime) {
-       if (BgmRuntime.buffers.has(curScore.id)) BgmRuntime.start(curScore, curVidT, Number(state.speed) || 1.0);
-       BgmRuntime.updateLiveMix(curScore, Number(state.speed) || 1.0);
+       if (BgmRuntime.buffers.has(curScore.id)) BgmRuntime.start(curScore, curVidT, spd);
+       BgmRuntime.updateLiveMix(curScore, spd);
+      }
+      const usePcmVid = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(curScore));
+      if (usePcmVid) {
+       TimelineClipEngine.startVideoAudioPlayback(curScore, curVidT, spd);
       }
       if (state.vidElement && !state.vidUsingSynthetic4K) {
-      if (!state.isExporting && typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.LiveMixBus) {
-       try {
-        ensureAudio();
-        if (audioCtx) MixMasterEngine.LiveMixBus.attachVideoElement(audioCtx, state.vidElement, curScore);
-       } catch (_) {}
-      }
-       state.vidElement.loop = Boolean(state.vidLoopBgToFullScore);
-       try { await state.vidElement.play(); } catch (_) {}
+       if (usePcmVid) {
+        state.vidElement.muted = true;
+       } else if (!state.isExporting && typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.LiveMixBus) {
+        try {
+         ensureAudio();
+         if (audioCtx) MixMasterEngine.LiveMixBus.attachVideoElement(audioCtx, state.vidElement, curScore);
+        } catch (_) {}
+        const vg = BgmRuntime?.getEffectiveMixGains ? BgmRuntime.getEffectiveMixGains(curScore).video : 1;
+        state.vidElement.volume = Math.max(0, Math.min(1, vg));
+        state.vidElement.muted = vg <= 0.001;
+       }
+       state.vidElement.loop = false;
+       const res = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+        ? TimelineClipEngine.resolveVideoFrameAt(curScore, curVidT, state.vidElement.duration, Boolean(state.vidLoopBgToFullScore))
+        : { active: true, srcTime: curVidT, hold: false, speed: 1 };
+       if (res.active && !res.hold) {
+        try {
+         state.vidElement.currentTime = res.srcTime;
+         state.vidElement.playbackRate = Math.max(0.25, Math.min(4, spd * (res.speed || 1)));
+         await state.vidElement.play();
+        } catch (_) {}
+       }
       }
       vidRafId = requestAnimationFrame(stepVideoStudioLoop);
      }
@@ -1289,14 +1425,7 @@
     document.getElementById('vidTimelineSlider').addEventListener('input', (e) => {
      const dur = Math.max(1, state.vidTrimOut);
      const t = (Number(e.target.value) / 1000) * dur;
-     state._synthVidTime = t;
-     if (state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.duration > 0.2) {
-      state.vidElement.currentTime = state.vidLoopBgToFullScore ? (t % state.vidElement.duration) : Math.min(state.vidElement.duration, t);
-     } else {
-      renderVideoCompositeFrame(t, false);
-     }
-     document.getElementById('vidCurTimeLabel').textContent = `${t.toFixed(1)}s`;
-     window.WorkbenchShell?.updateLcd?.(getActiveScore(), alignedScoreTime(t));
+     seekVideoStudioTo(t);
     });
     document.getElementById('btnSetTrimIn').addEventListener('click', () => {
      const t = getVideoStudioCurrentTime();
@@ -1403,7 +1532,12 @@
      let downClientX = 0, downClientY = 0, maxMovePx = 0, startedInsideOv = false, startedOnMetro = false;
      let startPt = null, startBox = null;
      let startMetroOff = null;
+     let dragLayerId = null, startLayerPos = null, startLayersJson = null;
      const hitTestCompositeMode = (pt) => {
+      if (typeof OverlayLayersEngine !== 'undefined' && typeof OverlayLayersEngine.hitTest === 'function') {
+       const lh = OverlayLayersEngine.hitTest(vc, pt.nx, pt.ny);
+       if (lh) return { mode: 'layer', layerId: lh.id, insideOv: false, onMetro: false };
+      }
       const mr = vc._lastMetroRect;
       if (mr && mr.active && mr.cw > 0 && mr.ch > 0) {
        const mpx = pt.nx * mr.cw, mpy = pt.ny * mr.ch;
@@ -1466,6 +1600,21 @@
       dragMode = hit.mode;
       startedInsideOv = hit.insideOv;
       startedOnMetro = hit.onMetro;
+     dragLayerId = null;
+     startLayerPos = null;
+     startLayersJson = null;
+     if (dragMode === 'layer' && hit.layerId && curScore && typeof OverlayLayersEngine !== 'undefined') {
+      const ol = OverlayLayersEngine.ensureScoreOverlayLayers(curScore);
+      const it = ol.items.find((x) => x.id === hit.layerId);
+      if (it && !it.locked) {
+       dragLayerId = it.id;
+       startLayerPos = { cx: it.cx, cy: it.cy };
+       startLayersJson = JSON.stringify(ol);
+       window.JianyingTimeline?.selectOverlayItem?.(it.id, false);
+      } else {
+       dragMode = null;
+      }
+     }
       if (dragMode === 'metro' && typeof MotionFxEngine !== 'undefined' && curScore) {
        const mv = MotionFxEngine.ensureScoreMetronomeVisual(curScore);
        startMetroOff = { x: Number(mv.offsetX) || 0, y: Number(mv.offsetY) || 0 };
@@ -1475,7 +1624,7 @@
       if (!dragMode || !startPt || !startBox) {
        if (e.target === vc) {
         const h = hitTestCompositeMode(getPt(e));
-        vc.style.cursor = h.onMetro ? 'grab' : (h.insideOv ? cursorForMode(h.mode) : 'default');
+       vc.style.cursor = (h.onMetro || h.mode === 'layer') ? 'grab' : (h.insideOv ? cursorForMode(h.mode) : 'default');
        }
        return;
       }
@@ -1487,6 +1636,18 @@
       const pt = getPt(e);
       const dx = pt.nx - startPt.nx;
       const dy = pt.ny - startPt.ny;
+     if (dragMode === 'layer' && dragLayerId && startLayerPos && typeof OverlayLayersEngine !== 'undefined') {
+      const scL = getActiveScore();
+      if (scL) {
+       let ncx = Math.max(0.04, Math.min(0.96, startLayerPos.cx + dx));
+       let ncy = Math.max(0.04, Math.min(0.96, startLayerPos.cy + dy));
+       if (Math.abs(ncx - 0.5) < 0.015) ncx = 0.5;
+       if (Math.abs(ncy - 0.5) < 0.015) ncy = 0.5;
+       OverlayLayersEngine.updateItemLive(scL, dragLayerId, { cx: +ncx.toFixed(3), cy: +ncy.toFixed(3) });
+       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+      }
+      return;
+     }
       if (dragMode === 'metro' && startMetroOff && typeof MotionFxEngine !== 'undefined') {
        const scM = getActiveScore();
        if (scM) {
@@ -1538,6 +1699,19 @@
       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      };
      const onUp = () => {
+      if (dragMode === 'layer' && dragLayerId && typeof OverlayLayersEngine !== 'undefined') {
+       const scL = getActiveScore();
+       if (scL && startLayersJson && maxMovePx >= 5) {
+        OverlayLayersEngine.commitSnapshotUndo(scL, '移动图文图层', startLayersJson);
+       } else if (maxMovePx < 5) {
+        window.JianyingTimeline?.selectOverlayItem?.(dragLayerId, true);
+       }
+       dragMode = null;
+       dragLayerId = null;
+       startLayerPos = null;
+       startLayersJson = null;
+       return;
+      }
       const wasShortClick = Boolean(dragMode && maxMovePx < 5 && (startedInsideOv || startedOnMetro));
       const wasMetroClick = Boolean(startedOnMetro && maxMovePx < 5);
       const wasMetroDrag = Boolean(dragMode === 'metro' && maxMovePx >= 5);
@@ -1813,7 +1987,9 @@
       await loadScoreFonts();
       const totalFrames = Math.max(1, Math.ceil(trimDur * fps));
       if(clipBackground()==='alpha'){
-       const blob=await encodeAlphaClip(outCnv,paint,score,recordScore||hasBgmTrack,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
+       const _expGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains) ? BgmRuntime.getEffectiveMixGains(score) : { video: 0 };
+       const hasVidAudForAlpha = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (_expGains.video || 0) > 0.001 && score.mixSound !== false);
+       const blob=await encodeAlphaClip(outCnv,paint,score,recordScore||hasBgmTrack||hasVidAudForAlpha,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
        if(blob)triggerDownloadOrShare(blob,`${score.title}_${outW}x${outH}_透明.webm`,'video/webm');
        return;
       }
@@ -1841,7 +2017,11 @@
        });
        encoder.configure(chosenCfg);
        const seekVideoExact = (v, targetSec) => new Promise((res) => {
-        const effSec = (state.vidLoopBgToFullScore && v.duration > 0.2) ? (targetSec % v.duration) : Math.min(v.duration || targetSec, targetSec);
+        const fRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+         ? TimelineClipEngine.resolveVideoFrameAt(score, targetSec, v.duration, Boolean(state.vidLoopBgToFullScore))
+         : null;
+        if (fRes && !fRes.active) { res(); return; }
+        const effSec = fRes ? fRes.srcTime : ((state.vidLoopBgToFullScore && v.duration > 0.2) ? (targetSec % v.duration) : Math.min(v.duration || targetSec, targetSec));
         if (Math.abs(v.currentTime - effSec) < 0.008) { res(); return; }
         const done = () => { v.removeEventListener('seeked', done); res(); };
         v.addEventListener('seeked', done);
@@ -1887,17 +2067,39 @@
       } else {
        const stream = outputStream=outCnv.captureStream(fps);
        let bus;
-      if(source||recordScore||hasBgmTrack){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
+      const expMixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains)
+       ? BgmRuntime.getEffectiveMixGains(score)
+       : { video: 1, bgm: 1, synth: 1, metro: 0 };
+      const usePcmExportVid = Boolean(source && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (TimelineClipEngine.shouldUsePcmVideoAudio(score) || expMixGains.video <= 0.001));
+      const wantVidAudio = Boolean(source && (expMixGains.video ?? 1) > 0.001);
+      if(wantVidAudio||recordScore||hasBgmTrack){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
       if (hasBgmTrack && bus) {
        BgmRuntime.start(score, state.vidTrimIn, 1.0, bus);
       }
+      if (usePcmExportVid && wantVidAudio && bus && typeof TimelineClipEngine !== 'undefined') {
+       TimelineClipEngine.startVideoAudioPlayback(score, state.vidTrimIn, 1.0, bus);
+      }
        if(source){
         ensureAudio();await audioCtx.resume();
-        if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
-        source._studioAudio.connect(bus);source._recordBus=bus;source.loop=!!state.vidLoopBgToFullScore;
-        const t=isFinite(source.duration)?state.vidTrimIn%source.duration:state.vidTrimIn;
-        if(Math.abs(source.currentTime-t)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=t;});}
-        await source.play();
+        if (usePcmExportVid || !wantVidAudio) {
+         source.muted = true;
+        } else {
+         source.muted = false;
+         source.volume = Math.max(0, Math.min(1, expMixGains.video ?? 1));
+         if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
+         if (bus) { source._studioAudio.connect(bus); source._recordBus=bus; }
+        }
+        source.loop = false;
+        const initRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+         ? TimelineClipEngine.resolveVideoFrameAt(score, state.vidTrimIn, source.duration, Boolean(state.vidLoopBgToFullScore))
+         : { active: true, srcTime: isFinite(source.duration) ? Math.min(source.duration, state.vidTrimIn) : state.vidTrimIn, hold: false, speed: 1 };
+        if (initRes.active) {
+         if(Math.abs(source.currentTime-initRes.srcTime)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=initRes.srcTime;setTimeout(resolve,250);});}
+         if (!initRes.hold) {
+          source.playbackRate = Math.max(0.25, Math.min(4, initRes.speed || 1));
+          await source.play().catch(()=>{});
+         }
+        }
        }
        paint(state.vidTrimIn);
        const chunks = [];
@@ -1916,9 +2118,22 @@
          if (state.vidCancelExport || el >= trimDur) {
           clearInterval(iv); rec.stop(); return;
          }
-         try {paint(state.vidTrimIn + el);}
+         const curExpT = state.vidTrimIn + el;
+         if (source && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt) {
+          const fr = TimelineClipEngine.resolveVideoFrameAt(score, curExpT, source.duration, Boolean(state.vidLoopBgToFullScore));
+          if (fr.active && !fr.hold) {
+           const er = Math.max(0.25, Math.min(4, fr.speed || 1));
+           if (Math.abs((source.playbackRate || 1) - er) > 0.02) source.playbackRate = er;
+           if (Math.abs((source.currentTime || 0) - fr.srcTime) > 0.22) { try { source.currentTime = fr.srcTime; } catch (_) {} }
+           if (source.paused) { try { source.play().catch(()=>{}); } catch (_) {} }
+          } else {
+           if (!source.paused) { try { source.pause(); } catch (_) {} }
+           if (fr.active && fr.hold && Math.abs((source.currentTime || 0) - fr.srcTime) > 0.06) { try { source.currentTime = fr.srcTime; } catch (_) {} }
+          }
+         }
+         try {paint(curExpT);}
          catch (error) {clearInterval(iv);rec.stop();reject(error);return;}
-      const _stEl=alignedScoreTime(state.vidTrimIn+el);
+      const _stEl=alignedScoreTime(curExpT);
       if(recordScore)monitorMix(_stEl);
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
@@ -1930,6 +2145,7 @@
       }
      } catch(error){showToast(`导出失败：${error.message}`);} finally {
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime) BgmRuntime.stop();
+     if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.stopVideoAudioPlayback) TimelineClipEngine.stopVideoAudioPlayback();
       scoreRecordingBus=null;state.mixPreviousTime=null;
       if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;source.currentTime=oldTime;}
       outputStream?.getTracks().forEach(t=>t.stop());
