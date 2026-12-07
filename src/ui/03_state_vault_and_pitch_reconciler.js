@@ -376,7 +376,12 @@
      rowPadOffsets: { top: 4, bottom: 4 },
      ocrNeuralReady: false,
      matteCleanStrength: 42,
-     vidOverlayKind: 'ribbon',
+     vidOverlayKind: 'follow_stage',
+     stageVideoBackdrop: false,
+     stageVideoOpacity: 1.0,
+     _stageVideoPendingAuto: false,
+     _stageVideoBackdropActive: false,
+     checkerToneOverride: 'auto',
      showCompareSplit: false,
      origFollowRow: true,
      origShowLaser: false,
@@ -420,6 +425,8 @@
       style: 'frosted-light',
       alpha: 0.88,
       scoreOpacity: 1.0,
+      scoreContrast: 100,
+      scoreStroke: 0,
       inkColor: '#1D1D1F',
       accentColor: '#0071E3',
       customInkActive: false,
@@ -431,7 +438,18 @@
        cropBottom: 0,
        cropLeft: 0,
        cropRight: 0,
-       fitMode: 'contain'
+       fitMode: 'contain',
+       blur: {
+        mode: 'off',
+        radius: 14,
+        dim: 22,
+        feather: 22,
+        rectRadius: 14,
+        customX: 0,
+        customY: 66,
+        customW: 100,
+        customH: 34
+       }
       }
      },
      overlayShowFlags: {
@@ -476,6 +494,82 @@
       if (demoHit) return demoHit;
      }
      return PUBLIC_DOMAIN_DEMO_SCORE;
+    }
+    function isRealAuthoredTitle(rawTitle) {
+     const t = String(rawTitle || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+     if (!t) return false;
+     if (/^(untitled(\s*\d*)?|no\s*title|new\s*score|score(\s*\d*)?|song(\s*\d*)?|document(\s*\d*)?|track(\s*\d*)?|title|无标题(\s*\d*)?|未命名(曲谱)?(\s*\d*)?)$/i.test(t)) {
+      return false;
+     }
+     return true;
+    }
+    function getStageElementVisibility(score) {
+     const s = score || {};
+     const se = s.stageElements || {};
+     const v = (se.visibility && typeof se.visibility === 'object') ? se.visibility : {};
+     const defaultTitle = s.hasAuthoredTitle === true || Boolean(s.isPublicDemo);
+     const showTitle = typeof v.showTitle === 'boolean' ? v.showTitle : defaultTitle;
+     const showSubtitle = typeof v.showSubtitle === 'boolean' ? v.showSubtitle : Boolean(showTitle && s.subtitle && (s.isPublicDemo || s.hasAuthoredSubtitle === true));
+     return {
+      showTitle,
+      showSubtitle,
+      showTempoTime: v.showTempoTime !== false,
+      showTuning: v.showTuning !== false,
+      showBarNum: v.showBarNum !== false,
+      showChordName: v.showChordName !== false,
+      showChordDiagrams: v.showChordDiagrams !== false
+     };
+    }
+    function defaultStageLayers() {
+     return {
+      layout: 'stack', // 'stack' | 'pip'
+      customActive: false,
+      notation: { on: true, heightPct: 58, scale: 1.0, opacity: 1.0, offsetY: 0 },
+      miniFret: { on: false, heightPct: 18, scale: 1.0, opacity: 1.0, offsetY: 0 },
+      standingDual: { on: false, heightPct: 42, scale: 1.0, opacity: 1.0, offsetY: 0 },
+      pianoWaterfall: { on: false, heightPct: 42, scale: 1.0, opacity: 1.0, offsetY: 0 },
+      drumStage: { on: false, heightPct: 46, scale: 1.0, opacity: 1.0, offsetY: 0 },
+      game3d: { on: false, heightPct: 46, scale: 1.0, opacity: 1.0, offsetY: 0 }
+     };
+    }
+    function ensureScoreStageLayers(score) {
+     const def = defaultStageLayers();
+     if (!score || typeof score !== 'object') return def;
+     if (!score.stageLayers || typeof score.stageLayers !== 'object') {
+      score.stageLayers = def;
+      return score.stageLayers;
+     }
+     const sl = score.stageLayers;
+     if (sl.layout !== 'pip' && sl.layout !== 'stack') sl.layout = 'stack';
+     if (typeof sl.customActive !== 'boolean') sl.customActive = false;
+     for (const k of ['notation', 'miniFret', 'standingDual', 'pianoWaterfall', 'drumStage', 'game3d']) {
+      if (!sl[k] || typeof sl[k] !== 'object') sl[k] = { ...def[k] };
+      else {
+       if (typeof sl[k].on !== 'boolean') sl[k].on = def[k].on;
+       if (!Number.isFinite(Number(sl[k].heightPct))) sl[k].heightPct = def[k].heightPct;
+       if (!Number.isFinite(Number(sl[k].scale))) sl[k].scale = 1.0;
+       if (!Number.isFinite(Number(sl[k].opacity))) sl[k].opacity = 1.0;
+       if (!Number.isFinite(Number(sl[k].offsetY))) sl[k].offsetY = 0;
+      }
+     }
+     return sl;
+    }
+    function ensureScoreClipTrim(score) {
+     const def = { enabled: false, startBar: 1, endBar: Math.max(1, score?.measures?.length || 1), startSec: 0, endSec: 0, locked: false };
+     if (!score || typeof score !== 'object') return def;
+     if (!score.clipScoreTrim || typeof score.clipScoreTrim !== 'object') {
+      score.clipScoreTrim = def;
+      return score.clipScoreTrim;
+     }
+     const ct = score.clipScoreTrim;
+     const maxB = Math.max(1, score.measures?.length || 1);
+     ct.enabled = Boolean(ct.enabled);
+     ct.locked = Boolean(ct.locked);
+     ct.startBar = Math.max(1, Math.min(maxB, Math.round(Number(ct.startBar) || 1)));
+     ct.endBar = Math.max(ct.startBar, Math.min(maxB, Math.round(Number(ct.endBar) || maxB)));
+     ct.startSec = Math.max(0, Number(ct.startSec) || 0);
+     ct.endSec = Math.max(0, Number(ct.endSec) || 0);
+     return ct;
     }
     function getTuningMidiArray(score) {
      if (score && Array.isArray(score.customTuningMidi) && score.customTuningMidi.length >= 4) {

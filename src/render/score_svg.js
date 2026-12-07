@@ -236,14 +236,84 @@ function showScoreSvg(canvas, context) {
 }
 
 const stagePalettes = {
-  white: ['纯白', '#ffffff', '#626872', '#1d1d1f', '#0071e3'],
-  paper: ['暖纸', '#faf6ec', '#857668', '#31251d', '#91521e'],
-  dark: ['深灰', '#20232a', '#a4acb8', '#f3f5f7', '#80b8ff'],
-  gold: ['深灰暖金', '#222128', '#b0a58f', '#f3ebde', '#e1b870'],
   transparent: ['透明黑墨', null, '#626872', '#1d1d1f', '#0071e3'],
   transparentLight: ['透明白墨', null, '#b8c1cc', '#ffffff', '#83beff'],
+  white: ['纯白', '#ffffff', '#626872', '#1d1d1f', '#0071e3'],
+  dark: ['深灰', '#20232a', '#a4acb8', '#f3f5f7', '#80b8ff'],
+  gold: ['深灰暖金', '#222128', '#b0a58f', '#f3ebde', '#e1b870'],
+  paper: ['暖纸', '#faf6ec', '#857668', '#31251d', '#91521e'],
   green: ['绿幕', '#00ff00', '#474b48', '#131713', '#15286d']
 };
+
+function _hexToRgbTuple(hex) {
+  const m = String(hex || '').trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!m) return null;
+  const raw = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+  return [parseInt(raw.slice(0, 2), 16), parseInt(raw.slice(2, 4), 16), parseInt(raw.slice(4, 6), 16)];
+}
+
+function _relativeLuminance(rgb) {
+  const lin = rgb.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+function _wcagContrast(lumA, lumB) {
+  const hi = Math.max(lumA, lumB);
+  const lo = Math.min(lumA, lumB);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Compare effective ink WCAG contrast against light checker (#E8EBF0/#CFD5DF) vs dark checker (#1E2430/#2C3444)
+function computeCheckerToneForInk(inkHex, override = 'auto') {
+  if (override === 'light' || override === 'dark') return override;
+  const rgb = _hexToRgbTuple(inkHex);
+  if (!rgb) return 'light';
+  const inkL = _relativeLuminance(rgb);
+  const lightCheckerL = 0.745;
+  const darkCheckerL = 0.025;
+  const cLight = _wcagContrast(inkL, lightCheckerL);
+  const cDark = _wcagContrast(inkL, darkCheckerL);
+  return cDark > cLight ? 'dark' : 'light';
+}
+
+function resolveEffectiveInkForChecker(score) {
+  const s = score || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+  const pal = stagePalette(s);
+  if (pal?.ink) return pal.ink;
+  if (s?.matteOnly && typeof getEffectivePageMatte === 'function') {
+    const pm = getEffectivePageMatte(s, 0);
+    if (pm?.inkMode === 'white') return '#ffffff';
+    if (pm?.inkMode === 'custom' && /^#[0-9a-f]{6}$/i.test(pm.inkColor || '')) return pm.inkColor;
+  }
+  if (typeof state !== 'undefined') {
+    if (state.renderSource === 'raw_alpha_white' || state.theme === 'alpha-light' || state.theme === 'screen-black') return '#ffffff';
+    if (state.vidOvBox?.customInkActive && /^#[0-9a-f]{6}$/i.test(state.vidOvBox.inkColor || '')) return state.vidOvBox.inkColor;
+  }
+  return '#1d1d1f';
+}
+
+function syncAdaptiveCheckerTone(score) {
+  const s = score || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+  const override = s?.stageAppearance?.checkerTone || (typeof state !== 'undefined' ? state.checkerToneOverride : 'auto') || 'auto';
+  const stageInk = resolveEffectiveInkForChecker(s);
+  const stageTone = computeCheckerToneForInk(stageInk, override);
+  const vidInk = (typeof state !== 'undefined' && state.vidOvBox?.customInkActive && state.vidOvBox.inkColor)
+    ? state.vidOvBox.inkColor
+    : stageInk;
+  const vidTone = computeCheckerToneForInk(vidInk, override);
+  if (typeof document !== 'undefined') {
+    const cf = document.getElementById('canvasFrame');
+    if (cf) cf.dataset.checkerTone = stageTone;
+    const vf = document.getElementById('vidStageFrame');
+    if (vf) vf.dataset.checkerTone = vidTone;
+    const vc = document.getElementById('videoCompositeCanvas');
+    if (vc) vc.dataset.checkerTone = vidTone;
+  }
+  return stageTone;
+}
 
 function stagePalette(score) {
   const appearance = score?.stageAppearance;
@@ -258,42 +328,240 @@ function stagePalette(score) {
     cardBg: bg || 'transparent', cardBorder: hexToRgbaStr(ink, 0.17) };
 }
 
+function defaultDynamicColorConfig() {
+  return {
+    mode: 'off', // 'off' | 'bw_flash' | 'beat_cycle' | 'strong_pulse' | 'by_string' | 'dual_alt'
+    amount: 0.75,
+    smooth: 0.35,
+    rate: 'beat', // 'half' | 'beat' | 'bar' | '2bar'
+    colorA: '#0071E3',
+    colorB: '#F59E0B'
+  };
+}
+
+function ensureDynamicColorConfig(score) {
+  const def = defaultDynamicColorConfig();
+  if (!score || typeof score !== 'object') return def;
+  score.stageAppearance ||= { preset: 'transparent' };
+  if (!score.stageAppearance.dynamicColor || typeof score.stageAppearance.dynamicColor !== 'object') {
+    score.stageAppearance.dynamicColor = { ...def };
+  } else {
+    for (const k of Object.keys(def)) {
+      if (score.stageAppearance.dynamicColor[k] === undefined) score.stageAppearance.dynamicColor[k] = def[k];
+    }
+  }
+  return score.stageAppearance.dynamicColor;
+}
+
+function _lerpHex(hexA, hexB, t) {
+  const a = _hexToRgbTuple(hexA);
+  const b = _hexToRgbTuple(hexB);
+  if (!a || !b) return hexA || hexB || '#1d1d1f';
+  const k = Math.max(0, Math.min(1, Number(t) || 0));
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  return '#' + [r, g, bl].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+const _DYN_CYCLE_PALETTE = ['#0071E3', '#0EA5E9', '#10B981', '#F59E0B', '#F97316', '#EF4444'];
+const _DYN_STRING_COLORS = ['#0071E3', '#0EA5E9', '#10B981', '#F59E0B', '#F97316', '#EF4444', '#64748B'];
+
+function resolveDynamicStagePalette(basePal, score, barIdx, beatInBar, isCountIn = false) {
+  if (!basePal || !score || isCountIn) return basePal;
+  const dc = score.stageAppearance?.dynamicColor;
+  if (!dc || !dc.mode || dc.mode === 'off') return basePal;
+  const amount = Math.max(0.1, Math.min(1, Number(dc.amount ?? 0.75)));
+  const smooth = Math.max(0, Math.min(1, Number(dc.smooth ?? 0.35)));
+  const bpb = Math.max(1, Number(score.measures?.[barIdx]?.effectiveBeats || score.beatsPerBar) || 4);
+  const totalBeats = (Math.max(0, Number(barIdx) || 0) * bpb) + Math.max(0, Number(beatInBar) || 0);
+  let stepPos = totalBeats;
+  if (dc.rate === 'half') stepPos = totalBeats * 2;
+  else if (dc.rate === 'bar') stepPos = totalBeats / bpb;
+  else if (dc.rate === '2bar') stepPos = totalBeats / (bpb * 2);
+  const idx = Math.floor(stepPos);
+  const frac = stepPos - idx;
+  const blend = smooth > 0.02 ? Math.pow(frac, Math.max(0.35, 2.2 - smooth * 1.6)) * smooth : 0;
+  const baseInk = basePal.ink || '#1d1d1f';
+  const baseAcc = basePal.accent || '#0071E3';
+  let nextInk = baseInk;
+  let nextAcc = baseAcc;
+  let stringColors = null;
+
+  if (dc.mode === 'bw_flash') {
+    const target = idx % 2 === 0 ? '#111827' : '#FFFFFF';
+    const nextTarget = idx % 2 === 0 ? '#FFFFFF' : '#111827';
+    const col = _lerpHex(target, nextTarget, blend);
+    nextInk = _lerpHex(baseInk, col, amount);
+  } else if (dc.mode === 'beat_cycle') {
+    const c0 = _DYN_CYCLE_PALETTE[((idx % _DYN_CYCLE_PALETTE.length) + _DYN_CYCLE_PALETTE.length) % _DYN_CYCLE_PALETTE.length];
+    const c1 = _DYN_CYCLE_PALETTE[(((idx + 1) % _DYN_CYCLE_PALETTE.length) + _DYN_CYCLE_PALETTE.length) % _DYN_CYCLE_PALETTE.length];
+    const col = _lerpHex(c0, c1, blend);
+    nextAcc = col;
+    nextInk = _lerpHex(baseInk, col, amount * 0.72);
+  } else if (dc.mode === 'strong_pulse') {
+    const beatIdx = Math.max(0, Math.floor(beatInBar || 0));
+    const beatFrac = Math.max(0, (beatInBar || 0) - beatIdx);
+    const pulse = beatIdx === 0 ? Math.exp(-beatFrac * (5 + (1 - smooth) * 6)) : 0;
+    const colA = /^#[0-9a-f]{6}$/i.test(dc.colorA || '') ? dc.colorA : '#0071E3';
+    nextAcc = _lerpHex(baseAcc, colA, pulse * amount);
+    nextInk = _lerpHex(baseInk, colA, pulse * amount * 0.85);
+  } else if (dc.mode === 'by_string') {
+    stringColors = _DYN_STRING_COLORS.slice();
+    nextAcc = _DYN_STRING_COLORS[idx % _DYN_STRING_COLORS.length];
+  } else if (dc.mode === 'dual_alt') {
+    const cA = /^#[0-9a-f]{6}$/i.test(dc.colorA || '') ? dc.colorA : '#0071E3';
+    const cB = /^#[0-9a-f]{6}$/i.test(dc.colorB || '') ? dc.colorB : '#F59E0B';
+    const col = idx % 2 === 0 ? _lerpHex(cA, cB, blend) : _lerpHex(cB, cA, blend);
+    nextAcc = col;
+    nextInk = _lerpHex(baseInk, col, amount * 0.78);
+  }
+  return {
+    ...basePal,
+    ink: nextInk,
+    inkSub: hexToRgbaStr(nextInk, 0.78),
+    accent: nextAcc,
+    cursorFill: hexToRgbaStr(nextAcc, 0.12),
+    stringColors
+  };
+}
+
 function stageAppearanceControls(score) {
-  const selected = score.stageAppearance?.preset || 'white';
-  const palette = stagePalette(score) || { bg: '#ffffff', staffLine: '#626872', ink: '#1d1d1f', accent: '#0071e3' };
+  const preferAlpha = Boolean(typeof window !== 'undefined' && window.WorkbenchShell?.isStageTransparentPreferred?.());
+  const selected = score.stageAppearance?.preset || (preferAlpha ? 'transparent' : 'white');
+  const palette = stagePalette(score) || { bg: preferAlpha ? null : '#ffffff', staffLine: '#626872', ink: '#1d1d1f', accent: '#0071e3' };
+  const checkerTone = score.stageAppearance?.checkerTone || (typeof state !== 'undefined' ? state.checkerToneOverride : 'auto') || 'auto';
+  const autoResolved = computeCheckerToneForInk(palette.ink || '#1d1d1f', 'auto');
+  const dc = score.stageAppearance?.dynamicColor || defaultDynamicColorConfig();
+  const dynModes = [
+    ['off', '关闭'],
+    ['bw_flash', '黑白闪烁'],
+    ['beat_cycle', '按拍轮换'],
+    ['strong_pulse', '强拍脉冲'],
+    ['by_string', '按弦分色'],
+    ['dual_alt', '双色交替']
+  ];
   return `<div class="osf-dl-chip-row">${Object.entries(stagePalettes).map(([key, [label]]) =>
     `<button type="button" data-stage-palette="${key}" aria-pressed="${selected === key}">${label}</button>`).join('')}</div>
     <div class="osf-stage-color-fields">${[['bg', '画布'], ['staffLine', '谱线'], ['ink', '音符与文字'], ['accent', '演奏高亮']].map(([key, label]) =>
     `<label>${label}<input type="color" aria-label="${label}" data-stage-color="${key}" value="${palette[key] || '#ffffff'}" ${palette[key] === null ? 'disabled' : ''}></label>`).join('')}</div>
+    <div class="osf-dl-chip-row osf-checker-tone-row">
+      <span class="osf-dl-row-cap">透明棋盘</span>
+      ${[
+        ['auto', `自动反差 (${autoResolved === 'dark' ? '深格' : '浅格'})`],
+        ['light', '浅银灰格'],
+        ['dark', '深炭灰格']
+      ].map(([k, lbl]) => `<button type="button" data-checker-tone="${k}" aria-pressed="${checkerTone === k}">${lbl}</button>`).join('')}
+    </div>
+    <div class="osf-dl-chip-row osf-dyncolor-row">
+      <span class="osf-dl-row-cap">动态变色</span>
+      ${dynModes.map(([k, lbl]) => `<button type="button" data-dyncolor-mode="${k}" aria-pressed="${(dc.mode || 'off') === k}">${lbl}</button>`).join('')}
+    </div>
+    ${dc.mode && dc.mode !== 'off' ? `
+      <div class="osf-dl-dock-row osf-dyncolor-params">
+        <label class="osf-dl-range"><span>幅度</span><input type="range" data-dyncolor-range="amount" min="15" max="100" step="5" value="${Math.round((dc.amount ?? 0.75) * 100)}"><b>${Math.round((dc.amount ?? 0.75) * 100)}%</b></label>
+        <label class="osf-dl-range"><span>平滑</span><input type="range" data-dyncolor-range="smooth" min="0" max="100" step="5" value="${Math.round((dc.smooth ?? 0.35) * 100)}"><b>${Math.round((dc.smooth ?? 0.35) * 100)}%</b></label>
+        <div class="osf-dl-chip-row" style="margin:0;">
+          <span class="osf-dl-row-cap">频率</span>
+          ${[['half', '半拍'], ['beat', '每拍'], ['bar', '每小节'], ['2bar', '两小节']].map(([rk, rl]) => `<button type="button" data-dyncolor-rate="${rk}" aria-pressed="${(dc.rate || 'beat') === rk}">${rl}</button>`).join('')}
+        </div>
+        ${(dc.mode === 'dual_alt' || dc.mode === 'strong_pulse') ? `
+          <label class="osf-dl-color-mini"><span>主色 A</span><input type="color" data-dyncolor-hex="colorA" value="${dc.colorA || '#0071E3'}"></label>
+          ${dc.mode === 'dual_alt' ? `<label class="osf-dl-color-mini"><span>副色 B</span><input type="color" data-dyncolor-hex="colorB" value="${dc.colorB || '#F59E0B'}"></label>` : ''}
+        ` : ''}
+      </div>
+    ` : ''}
     <button type="button" class="osf-dl-btn-soft" data-stage-reset>还原纯净谱面</button>`;
 }
 
 function bindStageAppearanceControls(root, score, onChange) {
   for (const button of root.querySelectorAll('[data-stage-palette], [data-stage-reset]')) {
     button.onclick = () => {
-      score.stageAppearance = { preset: button.dataset.stagePalette || 'white' };
+      const prevTone = score.stageAppearance?.checkerTone || 'auto';
+      const prevDyn = score.stageAppearance?.dynamicColor;
+      const nextPreset = button.hasAttribute('data-stage-reset') ? 'transparent' : (button.dataset.stagePalette || 'transparent');
+      score.stageAppearance = { preset: nextPreset, checkerTone: button.hasAttribute('data-stage-reset') ? 'auto' : prevTone };
+      if (!button.hasAttribute('data-stage-reset') && prevDyn) score.stageAppearance.dynamicColor = prevDyn;
       if (button.hasAttribute('data-stage-reset')) {
         Object.assign(ensureScoreMotionConfig(score), {
           flowMode: score.matteOnly ? 'pointer_scroll' : 'cursor', transitionMode: 'none', playheadStyle: 'line',
-          playheadColor: '', backingPlate: 'none', edgeBlurMode: 'hard'
+          playheadColor: '', backingPlate: 'none', edgeBlurMode: 'hard',
+          playedFade: false, nextBarPrelight: false, noteHitPulse: false, barlineSweep: false, downbeatBreath: false
         });
-        Object.assign(MotionFxEngine.ensureScoreMetronomeVisual(score), { mode: 'off', barlineFlash: false });
+        if (typeof MotionFxEngine.setMetronomePresetMode === 'function') {
+          MotionFxEngine.setMetronomePresetMode(score, 'off');
+        } else {
+          Object.assign(MotionFxEngine.ensureScoreMetronomeVisual(score), { mode: 'off', barlineFlash: false });
+        }
         state.standingFxMode = 'off';
         state.stageFreePan = { x: 0, y: 0 };
         score.hitEffect = 'none';
         if (state.cameraMode === 'dof') state.cameraMode = 'page';
+        if (typeof state !== 'undefined') state.checkerToneOverride = 'auto';
+      }
+      if (score.matteOnly && typeof ensureScoreMatteConfig === 'function') {
+        const mc = ensureScoreMatteConfig(score);
+        const palNow = stagePalette(score);
+        const nextInkMode = nextPreset === 'transparentLight' || nextPreset === 'dark' || nextPreset === 'gold' ? 'white' : 'dark';
+        mc.defaultConfig.inkMode = nextInkMode;
+        mc.defaultConfig.inkColor = palNow?.ink || (nextInkMode === 'white' ? '#ffffff' : '#14171f');
       }
       const backdrops = { transparent: 'checker', transparentLight: 'checker', dark: 'dark', gold: 'dark', green: 'green' };
       window.WorkbenchShell?.applyStagePreviewBackdrop(backdrops[score.stageAppearance.preset] || 'white');
+      syncAdaptiveCheckerTone(score);
+      onChange();
+    };
+  }
+  for (const button of root.querySelectorAll('[data-checker-tone]')) {
+    button.onclick = () => {
+      const tone = button.dataset.checkerTone || 'auto';
+      score.stageAppearance ||= { preset: 'transparent' };
+      score.stageAppearance.checkerTone = tone;
+      if (typeof state !== 'undefined') state.checkerToneOverride = tone;
+      syncAdaptiveCheckerTone(score);
       onChange();
     };
   }
   for (const input of root.querySelectorAll('[data-stage-color]')) {
     input.onchange = () => {
-      score.stageAppearance ||= { preset: 'white' };
+      score.stageAppearance ||= { preset: 'transparent' };
       score.stageAppearance[input.dataset.stageColor] = input.value;
+      syncAdaptiveCheckerTone(score);
       onChange();
     };
+  }
+  for (const btn of root.querySelectorAll('[data-dyncolor-mode]')) {
+    btn.onclick = () => {
+      const dc = ensureDynamicColorConfig(score);
+      dc.mode = btn.dataset.dyncolorMode || 'off';
+      onChange();
+    };
+  }
+  for (const btn of root.querySelectorAll('[data-dyncolor-rate]')) {
+    btn.onclick = () => {
+      const dc = ensureDynamicColorConfig(score);
+      dc.rate = btn.dataset.dyncolorRate || 'beat';
+      onChange();
+    };
+  }
+  for (const inp of root.querySelectorAll('[data-dyncolor-range]')) {
+    inp.oninput = () => {
+      const dc = ensureDynamicColorConfig(score);
+      const v = Number(inp.value) || 0;
+      dc[inp.dataset.dyncolorRange] = Math.max(0, Math.min(1, v / 100));
+      const b = inp.parentElement?.querySelector('b');
+      if (b) b.textContent = `${v}%`;
+      if (typeof syncTransportUI === 'function') syncTransportUI();
+    };
+    inp.onchange = () => onChange();
+  }
+  for (const inp of root.querySelectorAll('[data-dyncolor-hex]')) {
+    inp.oninput = () => {
+      const dc = ensureDynamicColorConfig(score);
+      dc[inp.dataset.dyncolorHex] = inp.value;
+      if (typeof syncTransportUI === 'function') syncTransportUI();
+    };
+    inp.onchange = () => onChange();
   }
 }
 

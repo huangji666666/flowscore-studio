@@ -558,6 +558,9 @@
      const ovKind = state.vidOverlayKind || 'ribbon';
      const isStandingOv = ovKind === 'standing';
      const {x:ovX,y:ovY,width:ovW,height:ovH}=clipRect(cw,ch);
+     if (srcElem && va.blur && va.blur.mode && va.blur.mode !== 'off' && typeof applyVideoBackgroundBlurPass === 'function') {
+      applyVideoBackgroundBlurPass(ctx, cw, ch, va.blur, { x: ovX, y: ovY, w: ovW, h: ovH });
+     }
      const hasNeck=box.neck && !score.matteOnly && !isDrumTrack(score);
      const neckHeight=hasNeck?Math.round(ovH*.32):0, notationHeight=ovH-neckHeight;
      const ovSuper = outTargetCanvas ? 1 : Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
@@ -603,10 +606,7 @@
       cardBorder: hexToRgbaStr(chosenInk, 0.16)
      };
      const imgsForOv = loadedPageImagesMap.get(score.id) || [];
-     if (ovKind === 'standing') {
-      state.renderSource = 'engraved';
-      state.cameraMode = 'standing';
-     } else if (ovKind === 'orig_alpha' && imgsForOv.length > 0) {
+     if (ovKind === 'orig_alpha' && imgsForOv.length > 0) {
       const pageMatte = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(score, 0) : null;
       const useWhiteInk = wantWhiteDefault || (!box.customInkActive && pageMatte && pageMatte.inkMode === 'white');
       state.renderSource = useWhiteInk ? 'raw_alpha_white' : 'raw_alpha_dark';
@@ -618,12 +618,21 @@
        showFlags: state.overlayShowFlags
       };
       if (ovInkHex) state._rawOverlayMatteOpts.inkHex = ovInkHex;
-     } else {
+     } else if (ovKind === 'standing') {
+      state.renderSource = 'engraved';
+      state.cameraMode = 'standing';
+     } else if (ovKind === 'ribbon' && score.designOverlayExplicit === 'ribbon') {
       state.renderSource = 'engraved';
       state.cameraMode = 'ribbon';
+     } else {
+      // Default follow_stage: strictly preserve Step 3 layout (page / wipe / ribbon / dof / standing)
+      state.renderSource = 'engraved';
+      state.cameraMode = prevCam || score.designCamera || 'page';
      }
      const fade = clipFade(vidTimeSec);
-     ctx.globalAlpha = fade;
+     const scoreTrimFade = computeScoreClipTrimFade(score, scoreTimeSec);
+     const effScoreFade = fade * scoreTrimFade;
+     ctx.globalAlpha = effScoreFade;
      if (!isStandingOv && (bg!=='alpha' || box.alphaPlate) && box.alpha > 0.01 && box.style !== 'pure-white' && box.style !== 'pure-alpha') {
       ctx.save();
       ctx.fillStyle = box.style === 'frosted-dark'
@@ -646,17 +655,35 @@
      const frameInfo = renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx, scoreVector);
      state._suppressInnerMetronome = prevSuppressInnerMetro;
      const scoreModVis = score.layoutConfig?.modules?.scoreOverlay?.visible !== false;
-     if (scoreModVis) {
+     if (scoreModVis && effScoreFade > 0.005) {
      ctx.save();
      const scoreOpacity = Math.max(0, Math.min(1.0, Number(box.scoreOpacity ?? 1)));
+     const scoreContrast = Math.max(60, Math.min(200, Number(box.scoreContrast ?? 100)));
+     const scoreStroke = Math.max(0, Math.min(4, Number(box.scoreStroke ?? 0)));
+     const strokeHaloCol = (state.theme === 'alpha-light' || chosenInk.toUpperCase() === '#FFFFFF')
+      ? 'rgba(10,14,22,0.86)'
+      : 'rgba(255,255,255,0.90)';
+     const svgFilterParts = [];
+     if (Math.abs(scoreContrast - 100) > 1) svgFilterParts.push(`contrast(${Math.round(scoreContrast)}%)`);
+     if (scoreStroke > 0.05) {
+      const r = scoreStroke.toFixed(1);
+      svgFilterParts.push(`drop-shadow(0 0 ${r}px ${strokeHaloCol})`);
+      if (scoreStroke >= 1.5) svgFilterParts.push(`drop-shadow(0 0 ${(scoreStroke * 0.55).toFixed(1)}px ${strokeHaloCol})`);
+     }
+     const filterCssStr = svgFilterParts.join(' ');
      ctx.globalAlpha *= scoreOpacity;
      if (vector) {
-       vector.globalAlpha = fade * scoreOpacity;
-      vector.emit(`<svg x="${ovX}" y="${ovY}" width="${ovW}" height="${notationHeight}" viewBox="0 0 ${ovBackW} ${ovBackH}" overflow="hidden">${scoreVector.markup()}</svg>`);
-      } else if (typeof ImageSharpPdf !== 'undefined' && typeof ImageSharpPdf.drawCrispDownscaled === 'function') {
+       vector.globalAlpha = effScoreFade * scoreOpacity;
+      const fAttr = filterCssStr ? ` style="filter:${filterCssStr}"` : '';
+      vector.emit(`<svg x="${ovX}" y="${ovY}" width="${ovW}" height="${notationHeight}" viewBox="0 0 ${ovBackW} ${ovBackH}" overflow="hidden"${fAttr}>${scoreVector.markup()}</svg>`);
+      } else {
+      if (filterCssStr) ctx.filter = filterCssStr;
+      if (typeof ImageSharpPdf !== 'undefined' && typeof ImageSharpPdf.drawCrispDownscaled === 'function' && !filterCssStr) {
        ImageSharpPdf.drawCrispDownscaled(ctx, scoreOverlayCanvas, 0, 0, ovBackW, ovBackH, ovX, ovY, ovW, notationHeight, { crispAlpha: true });
       } else {
        ctx.drawImage(scoreOverlayCanvas, ovX, ovY, ovW, notationHeight);
+     }
+      if (filterCssStr) ctx.filter = 'none';
      }
      if (hasNeck) renderMiniFretboard(foreground, ovX, ovY + notationHeight, ovW, neckHeight, frameInfo.activeMeasure, frameInfo.beatInBar, score, getPalette());
      if (vector) vector.globalAlpha = fade;
@@ -889,11 +916,261 @@
       }
       v.currentTime = 0;
       if (window.WorkbenchShell && typeof window.WorkbenchShell.refresh === 'function') window.WorkbenchShell.refresh();
+      if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(curScore);
+      if (state._stageVideoPendingAuto) {
+       state._stageVideoPendingAuto = false;
+       state.stageVideoBackdrop = true;
+       if (typeof showToast === 'function') showToast('已载入视频并开启谱面页实时视频叠加');
+      }
+      if (state.stageVideoBackdrop) {
+       if (typeof syncTransportUI === 'function') syncTransportUI();
+       window.StageDirectEditor?.renderDirectOverlay?.();
+      }
      });
-     v.addEventListener('loadeddata', () => { if (state.vidElement === v) renderVideoCompositeFrame(getVideoStudioCurrentTime(), false); });
+     v.addEventListener('loadeddata', () => {
+      if (state.vidElement === v) {
+       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+       if (state.stageVideoBackdrop && typeof syncTransportUI === 'function') syncTransportUI();
+      }
+     });
      v.addEventListener('seeked', () => {
       if (!isVidPlaying) renderVideoCompositeFrame(state._synthVidTime || v.currentTime, false);
+      if (state.stageVideoBackdrop && !state.isPlaying && typeof renderFrameDeterministic === 'function' && window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+       renderFrameDeterministic(state.currentTimeSec);
+      }
      });
+    }
+    function drawStageVideoBackdrop(targetCtx, cw, ch, opts = {}) {
+     const v = state.vidElement;
+     if (!v || state.vidUsingSynthetic4K || v.readyState < 2) return false;
+     const srcW = v.videoWidth || 1920;
+     const srcH = v.videoHeight || 1080;
+     const va = (state.vidOvBox && state.vidOvBox.vidAdjust) || {};
+     const vaBright = Math.max(50, Math.min(160, Number(va.brightness ?? 100)));
+     const vaContrast = Math.max(50, Math.min(170, Number(va.contrast ?? 100)));
+     const vaSat = Math.max(0, Math.min(200, Number(va.saturate ?? 100)));
+     const cropL = Math.max(0, Math.min(35, Number(va.cropLeft || 0))) / 100;
+     const cropR = Math.max(0, Math.min(35, Number(va.cropRight || 0))) / 100;
+     const cropT = Math.max(0, Math.min(35, Number(va.cropTop || 0))) / 100;
+     const cropB = Math.max(0, Math.min(35, Number(va.cropBottom || 0))) / 100;
+     const sx = Math.round(srcW * cropL);
+     const sy = Math.round(srcH * cropT);
+     const sw = Math.max(16, Math.round(srcW * Math.max(0.2, 1 - cropL - cropR)));
+     const sh = Math.max(16, Math.round(srcH * Math.max(0.2, 1 - cropT - cropB)));
+     const fitMode = opts.fitMode || (va.fitMode === 'cover' ? 'cover' : 'contain');
+     const fit = fitMode === 'cover'
+      ? Math.max(cw / Math.max(1, sw), ch / Math.max(1, sh))
+      : Math.min(cw / Math.max(1, sw), ch / Math.max(1, sh));
+     const dw = sw * fit, dh = sh * fit;
+     const dx = (cw - dw) * 0.5, dy = (ch - dh) * 0.5;
+     const opacity = Math.max(0.1, Math.min(1, Number(opts.opacity ?? state.stageVideoOpacity ?? 1)));
+     targetCtx.save();
+     targetCtx.fillStyle = '#0B0D12';
+     targetCtx.fillRect(0, 0, cw, ch);
+     targetCtx.globalAlpha = opacity;
+     const hasFilter = Math.abs(vaBright - 100) > 0.5 || Math.abs(vaContrast - 100) > 0.5 || Math.abs(vaSat - 100) > 0.5;
+     if (hasFilter) targetCtx.filter = `brightness(${vaBright}%) contrast(${vaContrast}%) saturate(${vaSat}%)`;
+     targetCtx.drawImage(v, sx, sy, sw, sh, dx, dy, dw, dh);
+     targetCtx.restore();
+     if (typeof window.applyVideoBackgroundBlurPass === 'function' && va.blur && va.blur.mode && va.blur.mode !== 'off') {
+      window.applyVideoBackgroundBlurPass(targetCtx, cw, ch, va.blur, opts.scoreRect || null);
+     }
+     return true;
+    }
+    if (typeof window !== 'undefined') window.drawStageVideoBackdrop = drawStageVideoBackdrop;
+    let _vidBlurScratch = null;
+    let _vidBlurOut = null;
+    let _vidMaskScratch = null;
+    function _traceRoundRectPath(c, x, y, w, h, r) {
+     const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+     c.beginPath();
+     if (c.roundRect) c.roundRect(x, y, w, h, rr);
+     else c.rect(x, y, w, h);
+    }
+    function applyVideoBackgroundBlurPass(targetCtx, cw, ch, blurCfg, scoreRect = null) {
+     if (!targetCtx || !blurCfg || !blurCfg.mode || blurCfg.mode === 'off' || cw < 16 || ch < 16) return;
+     const mode = blurCfg.mode;
+     const radius = Math.max(0, Math.min(32, Number(blurCfg.radius ?? 14)));
+     const dim = Math.max(0, Math.min(65, Number(blurCfg.dim ?? 22))) / 100;
+     const feather = Math.max(0, Math.min(60, Number(blurCfg.feather ?? 22)));
+     const rectR = Math.max(0, Math.min(36, Number(blurCfg.rectRadius ?? 14)));
+     if (radius <= 0.2 && dim <= 0.005) return;
+     const srcCanvas = targetCtx.canvas;
+     if (!srcCanvas) return;
+
+     // Downsample to <= 640px wide with edge-clamped pad to prevent dark border halos and keep 60fps
+     const scale = Math.min(1, 640 / Math.max(1, cw));
+     const dw = Math.max(32, Math.round(cw * scale));
+     const dh = Math.max(32, Math.round(ch * scale));
+     const scaledR = Math.max(0, radius * scale);
+     const pad = Math.min(48, Math.ceil(scaledR * 1.8) + 2);
+
+     if (radius > 0.2) {
+      if (!_vidBlurScratch) _vidBlurScratch = document.createElement('canvas');
+      if (_vidBlurScratch.width !== dw + pad * 2 || _vidBlurScratch.height !== dh + pad * 2) {
+       _vidBlurScratch.width = dw + pad * 2;
+       _vidBlurScratch.height = dh + pad * 2;
+      }
+      const sctx = _vidBlurScratch.getContext('2d');
+      sctx.clearRect(0, 0, dw + pad * 2, dh + pad * 2);
+      sctx.drawImage(srcCanvas, 0, 0, cw, ch, pad, pad, dw, dh);
+      sctx.drawImage(srcCanvas, 0, 0, cw, 2, pad, 0, dw, pad);
+      sctx.drawImage(srcCanvas, 0, Math.max(0, ch - 2), cw, 2, pad, pad + dh, dw, pad);
+      sctx.drawImage(srcCanvas, 0, 0, 2, ch, 0, pad, pad, dh);
+      sctx.drawImage(srcCanvas, Math.max(0, cw - 2), 0, 2, ch, pad + dw, pad, pad, dh);
+
+      if (!_vidBlurOut) _vidBlurOut = document.createElement('canvas');
+      if (_vidBlurOut.width !== dw || _vidBlurOut.height !== dh) {
+       _vidBlurOut.width = dw;
+       _vidBlurOut.height = dh;
+      }
+      const octx = _vidBlurOut.getContext('2d');
+      octx.save();
+      octx.clearRect(0, 0, dw, dh);
+      octx.filter = `blur(${scaledR.toFixed(2)}px)`;
+      octx.drawImage(_vidBlurScratch, pad, pad, dw, dh, 0, 0, dw, dh);
+      octx.restore();
+     }
+
+     const drawRegionBlur = (rx, ry, rw, rh, useGlassStroke) => {
+      if (rw < 8 || rh < 8) return;
+      if (feather <= 1 || radius <= 0.2) {
+       targetCtx.save();
+       _traceRoundRectPath(targetCtx, rx, ry, rw, rh, rectR);
+       targetCtx.clip();
+       if (radius > 0.2 && _vidBlurOut) targetCtx.drawImage(_vidBlurOut, 0, 0, dw, dh, 0, 0, cw, ch);
+       if (dim > 0.005) {
+        targetCtx.fillStyle = `rgba(8,11,18,${dim.toFixed(3)})`;
+        targetCtx.fillRect(rx, ry, rw, rh);
+       }
+       targetCtx.restore();
+      } else {
+       if (!_vidMaskScratch) _vidMaskScratch = document.createElement('canvas');
+       if (_vidMaskScratch.width !== dw || _vidMaskScratch.height !== dh) {
+        _vidMaskScratch.width = dw;
+        _vidMaskScratch.height = dh;
+       }
+       const mctx = _vidMaskScratch.getContext('2d');
+       mctx.save();
+       mctx.clearRect(0, 0, dw, dh);
+       mctx.filter = `blur(${Math.max(1, feather * scale * 0.65).toFixed(1)}px)`;
+       mctx.fillStyle = '#FFFFFF';
+       _traceRoundRectPath(mctx, rx * scale, ry * scale, rw * scale, rh * scale, rectR * scale);
+       mctx.fill();
+       mctx.filter = 'none';
+       mctx.globalCompositeOperation = 'source-in';
+       if (_vidBlurOut) mctx.drawImage(_vidBlurOut, 0, 0);
+       if (dim > 0.005) {
+        mctx.fillStyle = `rgba(8,11,18,${dim.toFixed(3)})`;
+        mctx.fillRect(0, 0, dw, dh);
+       }
+       mctx.restore();
+       targetCtx.save();
+       targetCtx.drawImage(_vidMaskScratch, 0, 0, dw, dh, 0, 0, cw, ch);
+       targetCtx.restore();
+      }
+      if (useGlassStroke) {
+       targetCtx.save();
+       _traceRoundRectPath(targetCtx, rx, ry, rw, rh, rectR);
+       targetCtx.strokeStyle = 'rgba(255,255,255,0.16)';
+       targetCtx.lineWidth = Math.max(1, cw / 960);
+       targetCtx.stroke();
+       targetCtx.restore();
+      }
+     };
+
+     if (mode === 'full') {
+      targetCtx.save();
+      if (radius > 0.2 && _vidBlurOut) targetCtx.drawImage(_vidBlurOut, 0, 0, dw, dh, 0, 0, cw, ch);
+      if (dim > 0.005) {
+       targetCtx.fillStyle = `rgba(8,11,18,${dim.toFixed(3)})`;
+       targetCtx.fillRect(0, 0, cw, ch);
+      }
+      targetCtx.restore();
+     } else if (mode === 'score_glass') {
+      const sr = scoreRect || { x: cw * 0.04, y: ch * 0.66, w: cw * 0.92, h: ch * 0.28 };
+      drawRegionBlur(sr.x, sr.y, sr.w, sr.h, true);
+     } else if (mode === 'vignette_tb') {
+      const bandH = Math.round(ch * 0.30);
+      if (!_vidMaskScratch) _vidMaskScratch = document.createElement('canvas');
+      if (_vidMaskScratch.width !== dw || _vidMaskScratch.height !== dh) {
+       _vidMaskScratch.width = dw;
+       _vidMaskScratch.height = dh;
+      }
+      const mctx = _vidMaskScratch.getContext('2d');
+      const db = Math.max(8, Math.round(bandH * scale));
+      const df = Math.max(6, Math.round((feather + 24) * scale));
+      mctx.save();
+      mctx.clearRect(0, 0, dw, dh);
+      const gTop = mctx.createLinearGradient(0, 0, 0, Math.min(dh, db + df));
+      gTop.addColorStop(0, 'rgba(255,255,255,1)');
+      gTop.addColorStop(db / Math.max(1, db + df), 'rgba(255,255,255,0.85)');
+      gTop.addColorStop(1, 'rgba(255,255,255,0)');
+      mctx.fillStyle = gTop;
+      mctx.fillRect(0, 0, dw, Math.min(dh, db + df));
+      const gBot = mctx.createLinearGradient(0, dh, 0, Math.max(0, dh - db - df));
+      gBot.addColorStop(0, 'rgba(255,255,255,1)');
+      gBot.addColorStop(db / Math.max(1, db + df), 'rgba(255,255,255,0.85)');
+      gBot.addColorStop(1, 'rgba(255,255,255,0)');
+      mctx.fillStyle = gBot;
+      mctx.fillRect(0, Math.max(0, dh - db - df), dw, Math.min(dh, db + df));
+      mctx.globalCompositeOperation = 'source-in';
+      if (radius > 0.2 && _vidBlurOut) mctx.drawImage(_vidBlurOut, 0, 0);
+      if (dim > 0.005) {
+       mctx.fillStyle = `rgba(8,11,18,${dim.toFixed(3)})`;
+       mctx.fillRect(0, 0, dw, dh);
+      }
+      mctx.restore();
+      targetCtx.save();
+      targetCtx.drawImage(_vidMaskScratch, 0, 0, dw, dh, 0, 0, cw, ch);
+      targetCtx.restore();
+     } else if (mode === 'custom_rect') {
+      const rx = cw * (Math.max(0, Math.min(95, Number(blurCfg.customX ?? 0))) / 100);
+      const ry = ch * (Math.max(0, Math.min(95, Number(blurCfg.customY ?? 66))) / 100);
+      const rw = cw * (Math.max(5, Math.min(100, Number(blurCfg.customW ?? 100))) / 100);
+      const rh = ch * (Math.max(5, Math.min(100, Number(blurCfg.customH ?? 34))) / 100);
+      drawRegionBlur(rx, ry, rw, rh, false);
+     }
+    }
+    function getScoreClipTrimBoundsSec(score) {
+     if (!score || !score.clipScoreTrim || !score.clipScoreTrim.enabled) return null;
+     const ct = typeof ensureScoreClipTrim === 'function' ? ensureScoreClipTrim(score) : score.clipScoreTrim;
+     const spb = typeof getSecPerBeat === 'function' ? getSecPerBeat(score) : (60 / Math.max(30, score.bpm || 96));
+     const nBars = Math.max(1, score.measures?.length || 1);
+     const startB = Math.max(1, Math.min(nBars, Math.round(Number(ct.startBar) || 1)));
+     const endB = Math.max(startB, Math.min(nBars, Math.round(Number(ct.endBar) || nBars)));
+     let bStart = 0;
+     let bEnd = 0;
+     let acc = 0;
+     const defBpb = Math.max(1, Number(score.beatsPerBar) || 4);
+     for (let i = 0; i < nBars; i++) {
+      if (i === startB - 1) bStart = acc;
+      const eb = Number(score.measures?.[i]?.effectiveBeats);
+      acc += (Number.isFinite(eb) && eb > 0) ? eb : defBpb;
+      if (i === endB - 1) bEnd = acc;
+     }
+     const sSec = ct.startSec > 0 ? ct.startSec : bStart * spb;
+     const eSec = ct.endSec > sSec ? ct.endSec : Math.max(sSec + 0.1, bEnd * spb);
+     return { startSec: sSec, endSec: eSec, startBar: startB, endBar: endB };
+    }
+    function computeScoreClipTrimFade(score, scoreTimeSec) {
+     const b = getScoreClipTrimBoundsSec(score);
+     if (!b) return 1;
+     const fadeW = 0.18;
+     if (scoreTimeSec < b.startSec - fadeW || scoreTimeSec > b.endSec + fadeW) return 0;
+     if (scoreTimeSec < b.startSec) return Math.max(0, (scoreTimeSec - (b.startSec - fadeW)) / fadeW);
+     if (scoreTimeSec > b.endSec) return Math.max(0, ((b.endSec + fadeW) - scoreTimeSec) / fadeW);
+     return 1;
+    }
+    function isScoreTimeInsideClipTrim(score, scoreTimeSec) {
+     const b = getScoreClipTrimBoundsSec(score);
+     if (!b) return true;
+     return scoreTimeSec >= b.startSec && scoreTimeSec <= b.endSec;
+    }
+    if (typeof window !== 'undefined') {
+     window.applyVideoBackgroundBlurPass = applyVideoBackgroundBlurPass;
+     window.getScoreClipTrimBoundsSec = getScoreClipTrimBoundsSec;
+     window.isScoreTimeInsideClipTrim = isScoreTimeInsideClipTrim;
     }
     if (typeof window !== 'undefined') window.loadLocalVideoFile = loadLocalVideoFile;
     document.getElementById('btnPickLocalVideo').addEventListener('click', () => document.getElementById('fileInputLocalVideo').click());
@@ -1068,12 +1345,17 @@
     (() => {
      const vc = document.getElementById('videoCompositeCanvas');
      let dragMode = null; // 'move' | 'resize-w' | 'resize-h' | 'resize-wh'
+     let downClientX = 0, downClientY = 0, maxMovePx = 0, startedInsideOv = false;
      let startPt = null, startBox = null;
      const getPt = (e) => {
-      const r = vc.getBoundingClientRect();
       const touch = e.touches && e.touches[0];
       const clientX = touch ? touch.clientX : e.clientX;
       const clientY = touch ? touch.clientY : e.clientY;
+      if (window.OsfViewport && typeof window.OsfViewport.mapClientPoint === 'function') {
+       const mp = window.OsfViewport.mapClientPoint(clientX, clientY, vc);
+       return { nx: mp.nx, ny: mp.ny };
+      }
+      const r = vc.getBoundingClientRect();
       return {
        nx: (clientX - r.left) / Math.max(1, r.width),
        ny: (clientY - r.top) / Math.max(1, r.height)
@@ -1082,12 +1364,17 @@
      const onDown = (e) => {
       const curScore = getActiveScore();
       if (curScore?.layoutConfig?.modules?.scoreOverlay?.locked) return;
+      const srcEv = e.touches && e.touches[0] ? e.touches[0] : e;
+      downClientX = srcEv.clientX || 0;
+      downClientY = srcEv.clientY || 0;
+      maxMovePx = 0;
       const pt = getPt(e);
       startPt = pt;
       startBox = { ...state.vidOvBox };
       const lr = vc._lastOverlayRect;
       if (lr && lr.cw > 0 && lr.ch > 0) {
        const px = pt.nx * lr.cw, py = pt.ny * lr.ch;
+       startedInsideOv = px >= lr.ovX - 6 && px <= lr.ovX + lr.ovW + 6 && py >= lr.ovY - 6 && py <= lr.ovY + lr.ovH + 6;
        const nearRight = Math.abs(px - (lr.ovX + lr.ovW)) <= Math.max(18, lr.cw * 0.035) && py >= lr.ovY - 12 && py <= lr.ovY + lr.ovH + 12;
        const nearBottom = Math.abs(py - (lr.ovY + lr.ovH)) <= Math.max(18, lr.ch * 0.035) && px >= lr.ovX - 12 && px <= lr.ovX + lr.ovW + 12;
        if (nearRight && nearBottom) dragMode = 'resize-wh';
@@ -1095,11 +1382,16 @@
        else if (nearBottom) dragMode = 'resize-h';
        else dragMode = 'move';
       } else {
+       startedInsideOv = true;
        dragMode = 'move';
       }
      };
      const onMove = (e) => {
       if (!dragMode || !startPt || !startBox) return;
+      const srcEv = e.touches && e.touches[0] ? e.touches[0] : e;
+      const mvDist = Math.hypot((srcEv.clientX || 0) - downClientX, (srcEv.clientY || 0) - downClientY);
+      if (mvDist > maxMovePx) maxMovePx = mvDist;
+      if (mvDist < 5 && maxMovePx < 5) return;
       if (e.cancelable) e.preventDefault();
       const pt = getPt(e);
       const dx = pt.nx - startPt.nx;
@@ -1127,10 +1419,11 @@
       renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
      };
      const onUp = () => {
+      const wasShortClick = Boolean(dragMode && maxMovePx < 5 && startedInsideOv);
       if (dragMode && startBox) {
        const prevBox = { ...startBox };
        const nextBox = { ...state.vidOvBox };
-       saveClipPlacement();
+       if (!wasShortClick) saveClipPlacement();
        if (window.WindowController && typeof window.WindowController.clearSnapGuides === 'function') {
         window.WindowController.clearSnapGuides();
         renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
@@ -1142,9 +1435,12 @@
          () => { Object.assign(state.vidOvBox, nextBox); saveClipPlacement(); syncVideoOverlayControlsUI(); window.WindowController?.refresh?.(); renderVideoCompositeFrame(getVideoStudioCurrentTime(), false); }
         );
        }
-       window.WindowController?.refresh?.();
+       if (!wasShortClick) window.WindowController?.refresh?.();
       }
       dragMode = null;
+      if (wasShortClick && window.WorkbenchShell?.toggleSyncOverlayQuickBar) {
+       window.WorkbenchShell.toggleSyncOverlayQuickBar(vc._lastOverlayRect || null);
+      }
      };
      vc.addEventListener('mousedown', onDown);
      window.addEventListener('mousemove', onMove);
@@ -1486,7 +1782,8 @@
         rec.onstop = resolve;
         rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
-        if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn)+.0001);
+      const _stIn=alignedScoreTime(state.vidTrimIn)+.0001;
+      if(recordScore && isScoreTimeInsideClipTrim(score,_stIn))monitorMix(_stIn);
         const t0 = performance.now();
         const iv = setInterval(() => {
          const el = (performance.now() - t0) / 1000;
@@ -1495,7 +1792,8 @@
          }
          try {paint(state.vidTrimIn + el);}
          catch (error) {clearInterval(iv);rec.stop();reject(error);return;}
-         if(recordScore)monitorMix(alignedScoreTime(state.vidTrimIn+el));
+      const _stEl=alignedScoreTime(state.vidTrimIn+el);
+      if(recordScore && isScoreTimeInsideClipTrim(score,_stEl))monitorMix(_stEl);
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
         }, 33);

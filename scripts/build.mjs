@@ -11,7 +11,7 @@ const v27Packs = [
   ['osf-asset-soundbank', 'studio_soundbank_v27.bin'],
   ['osf-asset-omr', 'omr_templates_v27.bin']
 ].map(([id, file]) => `<script type="application/octet-stream" id="${id}">${fs.readFileSync(vendor + file).toString('base64')}</script>`).join('\n');
-const modules = [read('src/render/image_sharp_and_pdf.js'),read('src/render/drum_stage.js'),read('src/render/guitar_segments.js'),read('src/omr/printed_tab.js'), ...['omr/02','ui/03','render/04','audio/05','video/06','ocr/07','ui/08'].map(prefix => {
+const modules = [read('src/render/image_sharp_and_pdf.js'),read('src/render/drum_stage.js'),read('src/render/guitar_game_3d.js'),read('src/render/guitar_segments.js'),read('src/omr/printed_tab.js'), ...['omr/02','ui/03','render/04','audio/05','video/06','ocr/07','ui/08'].map(prefix => {
   const [dir, stem] = prefix.split('/');
   return read(`src/${dir}/${fs.readdirSync(`src/${dir}`).find(n => n.startsWith(stem+'_'))}`);
 }),read('src/audio/score_exporter.js'),read('src/video/clip_controls.js'),read('src/video/alpha_export.js'),read('src/ui/review.js'),read('src/ui/workspaces.js'),read('src/ui/timeline_dock.js'),read('src/ui/window_controller.js'),read('src/ui/stage_direct_editor.js'),read('src/ui/workflow_pages.js'),read('src/ui/mix_studio_page.js'),read('src/ui/workbench_shell.js')];
@@ -23,7 +23,30 @@ const workerAssets = `<script type="text/plain" id="matteWorkerSource">${workerS
 const licenses = fs.readdirSync(vendor,{recursive:true}).filter(p=>/license/i.test(p)).map(p=>p+'\n'+read(vendor+p)).join('\n\n');
 const fonts = [['Inter','inter-latin-wght-normal.woff2','100 900'],['EB Garamond','eb-garamond-latin-500-normal.woff2','500'],['OpenScoreFlow CJK','osf-cjk.woff2','400'],['OpenScoreFlow Music','osf-music.woff2','400']].map(([family,file,weight])=>`@font-face{font-family:'${family}';font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${fs.readFileSync(vendor+file).toString('base64')}) format('woff2')}`).join('\n');
 const cmap = read(vendor+'export-font-cmap.json').replace(/</g,'\\u003c');
-const resources = `<style>${fonts}\n${read(vendor+'utilities.css')}</style><script type="application/json" id="exportFontCoverage">${cmap}</script>` + libs.map(path=>`<script>${read(vendor+path).replace(/<\/script/gi,'<\\/script')}</script>`).join('\n') + pdf.map((data,i)=>`<script type="application/octet-stream" id="osf-pdf-${i}">${data}</script>`).join('\n') + '\n' + v27Packs + `<script type="text/plain" id="openSourceLicenses">${licenses.replace(/<\/script/gi,'<\\/script')}</script>`;
+const changelogEntries = (() => {
+  const entries = [];
+  let cur = null;
+  for (const rawLine of read('CHANGELOG.md').split('\n')) {
+    const line = rawLine.trim();
+    if (line.startsWith('## ')) {
+      const heading = line.slice(3).trim();
+      const m = heading.match(/^(\d{4}-\d{2}-\d{2})\s*[·\-–]\s*(v[\d.]+)\s*(.*)$/);
+      cur = {
+        heading,
+        date: m ? m[1] : '',
+        version: m ? m[2] : heading.split(/\s+/)[0],
+        title: m ? m[3].trim() : heading,
+        items: []
+      };
+      entries.push(cur);
+    } else if (cur && line.startsWith('- ')) {
+      cur.items.push(line.slice(2).trim());
+    }
+  }
+  return entries;
+})();
+const changelogJson = JSON.stringify(changelogEntries).replace(/</g, '\\u003c').replace(/<\/script/gi, '<\\/script');
+const resources = `<style>${fonts}\n${read(vendor+'utilities.css')}</style><script type="application/json" id="exportFontCoverage">${cmap}</script><script type="application/json" id="osfChangelogData">${changelogJson}</script>` + libs.map(path=>`<script>${read(vendor+path).replace(/<\/script/gi,'<\\/script')}</script>`).join('\n') + pdf.map((data,i)=>`<script type="application/octet-stream" id="osf-pdf-${i}">${data}</script>`).join('\n') + '\n' + v27Packs + `<script type="text/plain" id="openSourceLicenses">${licenses.replace(/<\/script/gi,'<\\/script')}</script>`;
 const rawOut = html.replace('<!-- OSF_LOCAL_DEPS -->',()=>`<style id="osfEmbeddedScoreFonts">${fonts}</style>`+resources.replace(fonts, '')+workerAssets).replace('/* {{OSF_STYLES_CSS}} */',()=>read('src/styles/studio_responsive_v19.css')+'\n'+read('src/styles/apple_studio.css')+'\n'+read('src/styles/workbench_v25.css')).replace('/* {{OSF_BUNDLE_JS}} */',()=>modules.join('\n').replace(/<\/script/gi,'<\\/script'));
 const buildHash = createHash('sha256').update(rawOut).digest('hex');
 const out = rawOut.replaceAll('__OSF_BUILD_HASH__', buildHash);

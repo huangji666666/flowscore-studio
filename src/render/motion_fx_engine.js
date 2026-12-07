@@ -57,9 +57,14 @@
       edgeBlurMode: 'feather', // 'hard' | 'feather' | 'cinema_blur'
       edgeFeatherPx: 26,
       dissolveStrength: 0.85,
-      conveyorAnchorX: 0.30,
+      conveyorAnchorX: 0.08,
       backingPlate: 'none', // 'none' | 'frosted_light' | 'frosted_dark' | 'soft_card'
-      backingAlpha: 0.82
+      backingAlpha: 0.82,
+      playedFade: false, // 已弹渐隐
+      nextBarPrelight: false, // 下小节预亮
+      noteHitPulse: false, // 逐音符脉冲
+      barlineSweep: false, // 小节线扫光
+      downbeatBreath: false // 重拍微呼吸
     };
   }
 
@@ -82,7 +87,21 @@
       barlineFlash: false,
       corner: 'top-right', // 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left'
       scale: 1.0,
-      opacity: 0.92
+      opacity: 0.92,
+      layers: {
+        barlineFlash: false,
+        playheadFlash: false,
+        cornerDots: false,
+        pendulum: false,
+        conducting: false
+      },
+      _multiActive: false,
+      strongColor: '#FF3B30',
+      weakColor: '',
+      barlineColor: '',
+      playheadColor: '',
+      offsetX: 0,
+      offsetY: 0
     };
   }
 
@@ -93,10 +112,91 @@
       score.metronomeVisual = base;
     } else {
       for (const k of Object.keys(base)) {
-        if (score.metronomeVisual[k] === undefined) score.metronomeVisual[k] = base[k];
+        if (score.metronomeVisual[k] === undefined) {
+          score.metronomeVisual[k] = k === 'layers' ? { ...base.layers } : base[k];
+        }
+      }
+      if (!score.metronomeVisual.layers || typeof score.metronomeVisual.layers !== 'object') {
+        score.metronomeVisual.layers = { ...base.layers };
+      } else {
+        for (const lk of Object.keys(base.layers)) {
+          if (typeof score.metronomeVisual.layers[lk] !== 'boolean') {
+            score.metronomeVisual.layers[lk] = false;
+          }
+        }
       }
     }
     return score.metronomeVisual;
+  }
+
+  function resolveMetronomeLayers(mv) {
+    if (!mv) return { barlineFlash: false, playheadFlash: false, cornerDots: false, pendulum: false, conducting: false };
+    if (mv._multiActive && mv.layers && typeof mv.layers === 'object') {
+      return {
+        barlineFlash: Boolean(mv.layers.barlineFlash),
+        playheadFlash: Boolean(mv.layers.playheadFlash),
+        cornerDots: Boolean(mv.layers.cornerDots),
+        pendulum: Boolean(mv.layers.pendulum),
+        conducting: Boolean(mv.layers.conducting)
+      };
+    }
+    const m = mv.mode || 'off';
+    if (m === 'off') {
+      return {
+        barlineFlash: Boolean(mv.barlineFlash),
+        playheadFlash: Boolean(mv.layers?.playheadFlash),
+        cornerDots: false,
+        pendulum: false,
+        conducting: false
+      };
+    }
+    return {
+      barlineFlash: m === 'barline_pulse' || m === 'both' || Boolean(mv.barlineFlash),
+      playheadFlash: Boolean(mv.layers?.playheadFlash),
+      cornerDots: m === 'corner_dots',
+      pendulum: m === 'corner_pendulum' || m === 'both',
+      conducting: m === 'conducting'
+    };
+  }
+
+  function syncMetronomeModeFromLayers(mv) {
+    if (!mv || !mv.layers) return 'off';
+    const l = mv.layers;
+    mv.barlineFlash = Boolean(l.barlineFlash);
+    if (l.barlineFlash && l.pendulum && !l.cornerDots && !l.conducting) mv.mode = 'both';
+    else if (l.pendulum) mv.mode = 'corner_pendulum';
+    else if (l.cornerDots) mv.mode = 'corner_dots';
+    else if (l.conducting) mv.mode = 'conducting';
+    else if (l.barlineFlash || l.playheadFlash) mv.mode = 'barline_pulse';
+    else mv.mode = 'off';
+    return mv.mode;
+  }
+
+  function setMetronomeLayer(score, key, enabled) {
+    const mv = ensureScoreMetronomeVisual(score);
+    if (!mv._multiActive) {
+      const cur = resolveMetronomeLayers(mv);
+      Object.assign(mv.layers, cur);
+      mv._multiActive = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(mv.layers, key)) {
+      mv.layers[key] = Boolean(enabled);
+    }
+    syncMetronomeModeFromLayers(mv);
+    return mv;
+  }
+
+  function setMetronomePresetMode(score, mode) {
+    const mv = ensureScoreMetronomeVisual(score);
+    mv._multiActive = false;
+    mv.mode = mode || 'off';
+    mv.barlineFlash = mode === 'barline_pulse' || mode === 'both';
+    mv.layers.barlineFlash = mv.barlineFlash;
+    mv.layers.playheadFlash = mode === 'barline_pulse' || mode === 'both';
+    mv.layers.cornerDots = mode === 'corner_dots';
+    mv.layers.pendulum = mode === 'corner_pendulum' || mode === 'both';
+    mv.layers.conducting = mode === 'conducting';
+    return mv;
   }
 
   function hash01(seed) {
@@ -1648,50 +1748,103 @@
   function drawGraphicalMetronomeOverlay(c, cw, ch, score, barIdx, beatInBar, isCountIn, opts = {}) {
     if (!score) return;
     const mv = ensureScoreMetronomeVisual(score);
-    if (!mv || mv.mode === 'off') return;
+    const layers = resolveMetronomeLayers(mv);
+    const anyOn = layers.barlineFlash || layers.playheadFlash || layers.cornerDots || layers.pendulum || layers.conducting;
+    if (!mv || !anyOn) return;
 
     const beatsPerBar = Math.max(1, Math.round(Number(score.measures?.[barIdx]?.effectiveBeats || score.beatsPerBar) || 4));
     const beatIdx = Math.max(0, Math.floor(beatInBar));
     const beatFrac = Math.max(0, beatInBar - beatIdx);
     const isStrong = beatIdx === 0;
     const pulse = Math.exp(-beatFrac * (isStrong ? 7.5 : 10.5));
-    const accHex = opts.accentHex || '#0071E3';
-    const strongHex = '#FF3B30';
+    const validHex = (h) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)) ? h : '';
+    const accHex = validHex(mv.weakColor) || opts.accentHex || '#0071E3';
+    const strongHex = validHex(mv.strongColor) || '#FF3B30';
+    const barlineHex = validHex(mv.barlineColor) || (isStrong ? strongHex : accHex);
+    const playheadHex = validHex(mv.playheadColor) || (isStrong ? strongHex : accHex);
     const isDark = Boolean(opts.isDarkBg);
     const opacity = Math.max(0.25, Math.min(1, Number(mv.opacity) || 0.92));
     const scale = Math.max(0.65, Math.min(1.7, Number(mv.scale) || 1.0)) * Math.max(0.48, Math.min(1.45, Math.min(cw, ch) / 560));
-    const wantBarlineFlash = mv.mode === 'barline_pulse' || mv.mode === 'both' || Boolean(mv.barlineFlash);
+    const offX = (Number(mv.offsetX) || 0) * scale;
+    const offY = (Number(mv.offsetY) || 0) * scale;
 
     c.save();
     c.globalAlpha *= opacity;
 
     // 1. Barline pulse flash
-    if (!opts.skipBarlinePulse && wantBarlineFlash && opts.barGeom) {
+    if (!opts.skipBarlinePulse && layers.barlineFlash && opts.barGeom) {
       const { barLeft, barRight, my0, my1 } = opts.barGeom;
       if (barLeft != null && barRight != null && my0 != null && my1 != null && pulse > 0.04) {
         c.save();
-        c.strokeStyle = accHex;
-        c.globalAlpha *= pulse * (isStrong ? 0.85 : 0.55);
-        c.lineWidth = Math.max(1, (isStrong ? 2.5 : 1.5) * scale);
+        c.strokeStyle = barlineHex;
+        c.globalAlpha *= pulse * (isStrong ? 0.92 : 0.62);
+        c.lineWidth = Math.max(1.4, (isStrong ? 3.2 : 2.0) * scale);
         c.beginPath();
         c.moveTo(barLeft, my0);
         c.lineTo(barLeft, my1);
+        c.stroke();
+        if (isStrong) {
+          c.strokeStyle = parseColorRgba(barlineHex, 0.34);
+          c.lineWidth = Math.max(4, 7.5 * scale);
+          c.beginPath();
+          c.moveTo(barLeft, my0);
+          c.lineTo(barLeft, my1);
+          c.stroke();
+        }
+        c.restore();
+      }
+    }
+
+    // 1b. Playhead flash pulse overlay
+    if (!opts.skipBarlinePulse && layers.playheadFlash && opts.barGeom && pulse > 0.04) {
+      const { barLeft, barRight, my0, my1, playheadX } = opts.barGeom;
+      const px = playheadX != null ? playheadX : (barLeft != null && barRight != null ? barLeft + (barRight - barLeft) * Math.max(0, Math.min(1, beatInBar / Math.max(1, beatsPerBar))) : null);
+      if (px != null && my0 != null && my1 != null) {
+        c.save();
+        c.strokeStyle = parseColorRgba(playheadHex, pulse * (isStrong ? 0.42 : 0.26));
+        c.lineWidth = Math.max(5, (isStrong ? 12 : 8) * scale);
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(px, my0 - 6 * scale);
+        c.lineTo(px, my1 + 6 * scale);
+        c.stroke();
+        c.strokeStyle = playheadHex;
+        c.globalAlpha *= pulse * (isStrong ? 0.95 : 0.72);
+        c.lineWidth = Math.max(1.8, (isStrong ? 3.2 : 2.4) * scale);
+        c.beginPath();
+        c.moveTo(px, my0 - 8 * scale);
+        c.lineTo(px, my1 + 8 * scale);
         c.stroke();
         c.restore();
       }
     }
 
-    // 2. Corner graphical metronome widget
-    if (!opts.skipCorner && (mv.mode === 'corner_pendulum' || mv.mode === 'corner_dots' || mv.mode === 'conducting' || mv.mode === 'both')) {
+    // 2. Corner graphical metronome widgets (supports multi-select stacking)
+    const cornerWidgets = [];
+    if (!opts.skipCorner) {
+      if (layers.cornerDots) cornerWidgets.push('corner_dots');
+      if (layers.pendulum) cornerWidgets.push('corner_pendulum');
+      if (layers.conducting) cornerWidgets.push('conducting');
+    }
+    if (cornerWidgets.length > 0) {
       const margin = Math.round(14 * scale);
+      const stackGap = Math.round(8 * scale);
       const isLeft = mv.corner === 'top-left' || mv.corner === 'bottom-left';
       const isBottom = mv.corner === 'bottom-left' || mv.corner === 'bottom-right';
-      const resolveCornerXY = (boxW, boxH) => ({
-        x: isLeft ? margin : cw - boxW - margin,
-        y: isBottom ? Math.max(margin, ch - boxH - margin) : margin
-      });
-
-      if (mv.mode === 'conducting') {
+      let stackOffset = 0;
+      const resolveCornerXY = (boxW, boxH) => {
+        const baseX = isLeft ? margin : cw - boxW - margin;
+        const baseY = isBottom
+          ? Math.max(margin, ch - boxH - margin - stackOffset)
+          : margin + stackOffset;
+        stackOffset += boxH + stackGap;
+        return {
+          x: Math.max(4, Math.min(cw - boxW - 4, baseX + offX)),
+          y: Math.max(4, Math.min(ch - boxH - 4, baseY + offY))
+        };
+      };
+      for (const wKind of cornerWidgets) {
+      if (wKind === 'conducting') {
         const boxW = Math.round(132 * scale);
         const boxH = Math.round(74 * scale);
         const { x, y } = resolveCornerXY(boxW, boxH);
@@ -1769,7 +1922,7 @@
         c.fillStyle = parseColorRgba(curCol, 0.85);
         c.font = `600 ${Math.round(9 * scale)}px Inter, "OpenScoreFlow CJK"`;
         drawMetroText(beatsPerBar === 3 ? '指挥·三角' : '指挥拍图', tx, y + 51 * scale);
-      } else if (mv.mode === 'corner_pendulum' || mv.mode === 'both') {
+      } else if (wKind === 'corner_pendulum') {
         const boxW = Math.round(118 * scale);
         const boxH = Math.round(64 * scale);
         const { x, y } = resolveCornerXY(boxW, boxH);
@@ -1899,6 +2052,7 @@
         c.textBaseline = 'middle';
         drawMetroText(`${Math.round(score.bpm || 96)}`, x + boxW - 10 * scale, y + boxH * 0.44);
       }
+      }
     }
     c.restore();
   }
@@ -1907,11 +2061,18 @@
   globalScope.ensureScoreMotionConfig = ensureScoreMotionConfig;
   globalScope.defaultMetronomeVisual = defaultMetronomeVisual;
   globalScope.ensureScoreMetronomeVisual = ensureScoreMetronomeVisual;
+  globalScope.resolveMetronomeLayers = resolveMetronomeLayers;
+  globalScope.setMetronomeLayer = setMetronomeLayer;
+  globalScope.setMetronomePresetMode = setMetronomePresetMode;
   globalScope.MotionFxEngine = {
     defaultMotionConfig,
     ensureScoreMotionConfig,
     defaultMetronomeVisual,
     ensureScoreMetronomeVisual,
+    resolveMetronomeLayers,
+    syncMetronomeModeFromLayers,
+    setMetronomeLayer,
+    setMetronomePresetMode,
     computeCumulativeBeats,
     resolveSegmentBars,
     getConductingNodes,

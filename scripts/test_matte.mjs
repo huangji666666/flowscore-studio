@@ -1261,3 +1261,130 @@ console.log('[PASS] 6-Theme System (pure/dark/paper/slate/mint/obsidian) & Expor
   assert.equal(verJson.product, '流动谱面工作箱', 'dist/version.json must record product name');
 }
 console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic Vector Icon / PWA Assets Guardrail');
+
+// 21. v29.5.0 Multi-Mode 3D Game Engine, Multi-Select Metronome, Dynamic Color, Adaptive Checker, Blur & Changelog Guardrail
+{
+  // 21a. 4-mode 3D Game Engine deterministic render on both Canvas2D mock and ScoreSvgContext (zero raw fillText)
+  let g3TextCalls = 0;
+  const g3Ctx = vm.createContext({
+    console,
+    Math,
+    scoreFillText(_c, txt) { if (txt) g3TextCalls++; },
+    hexToRgbaStr: (hex, a) => `rgba(0,113,227,${a})`,
+    getTuningMidiArray: () => [64, 59, 55, 50, 45, 40]
+  });
+  g3Ctx.window = g3Ctx;
+  g3Ctx.globalThis = g3Ctx;
+  vm.runInContext(read('src/render/guitar_game_3d.js'), g3Ctx);
+  const G3 = g3Ctx.GuitarGame3DEngine;
+  assert(G3 && Object.keys(G3.MODES).length === 4, 'guitar_game_3d.js must expose all 4 3D modes');
+  assert(Object.keys(G3.PRESETS).length === 4, 'guitar_game_3d.js must expose 4 presets');
+  assert(Object.keys(G3.PALETTES).length >= 5, 'guitar_game_3d.js must expose >=5 palettes');
+  const mockScore = {
+    id: 'g3test', title: 'Test', bpm: 120, beatsPerBar: 4, beatUnit: 4, capo: 0,
+    measures: [
+      { bar: 1, effectiveBeats: 4, events: [
+        { beat: 0, dur: 1, tech: 'slide', notes: [{ str: 6, fret: 3 }, { str: 3, fret: 0 }] },
+        { beat: 1, dur: 0.5, tech: 'hammer', notes: [{ str: 6, fret: 5 }] },
+        { beat: 2, dur: 1, tech: 'bend_full', notes: [{ str: 2, fret: 8 }] },
+        { beat: 3, dur: 0.5, notes: [{ str: 1, fret: 12, tech: 'harmonic', harmonicFret: 12 }] }
+      ] },
+      { bar: 2, effectiveBeats: 4, events: [
+        { beat: 0, dur: 1, notes: [{ str: 4, fret: 5, isDead: true }] }
+      ] }
+    ]
+  };
+  const refA = G3.ensureConfig(mockScore);
+  const refB = G3.ensureConfig(mockScore);
+  assert.strictEqual(refA, refB, 'ensureScoreGame3DConfig must preserve object reference');
+  let drawCalls = 0;
+  const noopGrad = () => ({ addColorStop() {} });
+  const mock2d = {
+    globalAlpha: 1, fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'butt', font: '', textAlign: 'left', textBaseline: 'top',
+    save() {}, restore() {}, translate() {}, scale() {}, rotate() {}, setLineDash() {},
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
+    rect() {}, roundRect() {}, arc() {}, ellipse() {}, clip() {},
+    fill() { drawCalls++; }, stroke() { drawCalls++; }, fillRect() { drawCalls++; }, strokeRect() { drawCalls++; },
+    createLinearGradient: noopGrad, createRadialGradient: noopGrad
+  };
+  for (const mode of Object.keys(G3.MODES)) {
+    mockScore.game3dConfig.mode = mode;
+    const before = drawCalls;
+    G3.draw(mock2d, mockScore, 0, 0.25, 0.125, 0, 0, 800, 360, { accent: '#0071E3', ink: '#FFFFFF' }, 1, { isDarkBg: true });
+    assert(drawCalls > before + 5, `3D game mode "${mode}" must issue vector draw calls`);
+  }
+  assert(g3TextCalls > 0, '3D game engine must route labels through scoreFillText');
+  // Drum & piano auto-lane adaptation
+  const drumMock = { onlyDrums: true, beatsPerBar: 4, measures: [{ bar: 1, events: [{ beat: 0, dur: 1, notes: [{ drumRole: 'kick' }, { drumRole: 'hihat_closed' }] }] }] };
+  G3.draw(mock2d, drumMock, 0, 0, 0, 0, 0, 640, 300, { accent: '#0071E3' }, 1, {});
+  const pianoMock = { notationKind: 'jianpu_grand', beatsPerBar: 4, measures: [{ bar: 1, events: [{ beat: 0, dur: 1, notes: [{ midi: 60 }, { midi: 64 }] }], lhEvents: [{ beat: 0, dur: 2, notes: [{ midi: 48 }] }] }] };
+  G3.draw(mock2d, pianoMock, 0, 0, 0, 0, 0, 640, 300, { accent: '#0071E3' }, 1, {});
+  for (const pk of Object.keys(G3.PRESETS)) {
+    G3.applyPreset(mockScore, pk);
+    assert.equal(mockScore.game3dConfig.preset, pk, `applyGame3DPreset(${pk}) should record preset key`);
+  }
+
+  // 21b. Multi-select metronome & 5 new motion FX preserve referential identity
+  const scM = { id: 'm295', bpm: 100, beatsPerBar: 4, measures: [{ bar: 1, effectiveBeats: 4 }] };
+  const mc1 = MFX.ensureScoreMotionConfig(scM);
+  assert.equal(mc1.conveyorAnchorX, 0.08, 'conveyorAnchorX default must be 0.08');
+  for (const fk of ['playedFade', 'nextBarPrelight', 'noteHitPulse', 'barlineSweep', 'downbeatBreath']) {
+    assert.equal(mc1[fk], false, `new motion flag ${fk} must default to false`);
+  }
+  assert.strictEqual(MFX.ensureScoreMotionConfig(scM), mc1, 'ensureScoreMotionConfig must mutate in place');
+  const mv1 = MFX.ensureScoreMetronomeVisual(scM);
+  MFX.setMetronomeLayer(scM, 'barlineFlash', true);
+  MFX.setMetronomeLayer(scM, 'playheadFlash', true);
+  MFX.setMetronomeLayer(scM, 'cornerDots', true);
+  MFX.setMetronomeLayer(scM, 'pendulum', true);
+  assert.strictEqual(MFX.ensureScoreMetronomeVisual(scM), mv1, 'ensureScoreMetronomeVisual must preserve reference after multi-layer updates');
+  const resolvedL = MFX.resolveMetronomeLayers(mv1);
+  assert(resolvedL.barlineFlash && resolvedL.playheadFlash && resolvedL.cornerDots && resolvedL.pendulum, 'All toggled metronome layers must stay active simultaneously');
+
+  // 21c. WCAG adaptive checkerboard & dynamic palette off-by-default
+  const svgUtilCtx = vm.createContext({
+    console, Math,
+    hexToRgbaStr: (hex, a) => `rgba(0,0,0,${a})`
+  });
+  vm.runInContext(read('src/render/score_svg.js'), svgUtilCtx);
+  assert.equal(svgUtilCtx.computeCheckerToneForInk('#FFFFFF', 'auto'), 'dark', 'White ink must select dark checkerboard');
+  assert.equal(svgUtilCtx.computeCheckerToneForInk('#1D1D1F', 'auto'), 'light', 'Black ink must select light checkerboard');
+  assert.equal(svgUtilCtx.computeCheckerToneForInk('#FFFFFF', 'light'), 'light', 'Manual light override must be respected');
+  const palKeys = vm.runInContext('Object.keys(stagePalettes)', svgUtilCtx);
+  assert.deepEqual([palKeys[0], palKeys[1]], ['transparent', 'transparentLight'], 'transparent and transparentLight must sit first in stagePalettes');
+  const basePal = { bg: null, ink: '#1D1D1F', staffLine: '#626872', accent: '#0071E3' };
+  assert.strictEqual(svgUtilCtx.resolveDynamicStagePalette(basePal, { stageAppearance: {} }, 0, 0.5), basePal, 'Dynamic color must be no-op when off');
+  const dynScore = { beatsPerBar: 4, stageAppearance: { preset: 'transparent', dynamicColor: { mode: 'bw_flash', amount: 1, smooth: 0, rate: 'beat' } } };
+  const palBeat0 = svgUtilCtx.resolveDynamicStagePalette(basePal, dynScore, 0, 0.1);
+  const palBeat1 = svgUtilCtx.resolveDynamicStagePalette(basePal, dynScore, 0, 1.1);
+  assert.notEqual(palBeat0.ink, palBeat1.ink, 'bw_flash dynamic color must alternate ink across beats');
+
+  // 21c-2. ScoreSvgContext integration for guitar_game_3d (zero fillText error, emits <path> and gradients)
+  g3Ctx.DOMMatrix = class FakeMatrix {
+    constructor(init) { this.s = typeof init === 'string' ? init : 'matrix(1, 0, 0, 1, 0, 0)'; }
+    toString() { return this.s; }
+    translateSelf() {} scaleSelf() {} rotateSelf() {}
+    inverse() { return this; }
+    multiply() { return this; }
+  };
+  vm.runInContext(read('src/render/score_svg.js'), g3Ctx);
+  const ScoreSvgCtor = vm.runInContext('ScoreSvgContext', g3Ctx);
+  const fakeCanvas = { width: 800, height: 360 };
+  const g3Svg = new ScoreSvgCtor(fakeCanvas, 'g3-test');
+  mockScore.game3dConfig.mode = 'curved_tunnel';
+  G3.draw(g3Svg, mockScore, 0, 0.05, 0.02, 0, 0, 800, 360, { accent: '#0071E3', ink: '#FFFFFF' }, 1, { isDarkBg: true });
+  const g3Markup = g3Svg.markup();
+  assert(g3Markup.includes('<path') && g3Markup.includes('<linearGradient'), '3D game stage must emit vector SVG paths and gradients via ScoreSvgContext');
+
+  // 21d. OsfViewport 90deg rotation inverse mapping math + Changelog inline JSON
+  const distHtml = read('dist/index.html');
+  const clMatch = distHtml.match(/<script type="application\/json" id="osfChangelogData">([\s\S]*?)<\/script>/);
+  assert(clMatch, 'dist/index.html must embed #osfChangelogData parsed from CHANGELOG.md');
+  const clArr = JSON.parse(clMatch[1]);
+  assert(Array.isArray(clArr) && clArr.length >= 3 && clArr[0].version === 'v29.5.0', 'Embedded changelog must start with v29.5.0');
+  assert(distHtml.includes('applyVideoBackgroundBlurPass') && distHtml.includes('drawStageVideoBackdrop'), 'dist/index.html must include video blur pass & live stage video backdrop');
+  assert(distHtml.includes('osf-force-landscape') && distHtml.includes('osfBtnExitLandscape') && distHtml.includes('osfWizardSyncBar'), 'dist/index.html must include forced landscape & mobile 4-button sync bar');
+  const verJson = JSON.parse(read('dist/version.json'));
+  assert.equal(verJson.version, '29.5.0', 'dist/version.json version must be 29.5.0');
+}
+console.log('[PASS] v29.5.0 4-Mode 3D Game Engine, Multi-Select Metronome, Dynamic Color, Adaptive Checker, Blur & Changelog Guardrail');

@@ -83,7 +83,7 @@
           standingCard: { visible: true, locked: false },
           fretboard: { visible: false, locked: false },
           chordHud: { visible: true, locked: false },
-          titleCaption: { visible: true, locked: false }
+          titleCaption: { visible: false, locked: false, explicit: false }
         },
         safeZone: 'none',
         activePreset: ''
@@ -94,8 +94,16 @@
     }
     for (const def of MODULE_DEFS) {
       if (!score.layoutConfig.modules[def.key]) {
-        score.layoutConfig.modules[def.key] = { visible: def.key !== 'fretboard', locked: false };
+        score.layoutConfig.modules[def.key] = {
+          visible: def.key !== 'fretboard' && def.key !== 'titleCaption',
+          locked: false,
+          ...(def.key === 'titleCaption' ? { explicit: false } : {})
+        };
       }
+    }
+    if (score.layoutConfig.modules.titleCaption && score.layoutConfig.modules.titleCaption.explicit === undefined) {
+      score.layoutConfig.modules.titleCaption.visible = false;
+      score.layoutConfig.modules.titleCaption.explicit = false;
     }
     return score.layoutConfig;
   }
@@ -124,7 +132,7 @@
     if (state.vidOvBox) state.vidOvBox.neck = fretVis;
     state.showChordDiagrams = cfg.modules.chordHud.visible !== false;
     if (state.overlayShowFlags) {
-      state.overlayShowFlags.songTitle = cfg.modules.titleCaption.visible !== false;
+      state.overlayShowFlags.songTitle = cfg.modules.titleCaption.visible === true && cfg.modules.titleCaption.explicit === true;
     }
   }
 
@@ -241,7 +249,7 @@
     ctx.restore();
   }
 
-  function renderInto(container, isCompact = false) {
+  function renderInto(container, isCompact = false, focusSection = '') {
     if (!container) return;
     activeHost = container;
     compactMode = Boolean(isCompact);
@@ -283,6 +291,8 @@
       <label class="osf-slider-row"><span>谱面高度</span><input type="range" data-pip="heightPct" min="12" max="75" step="1" value="${Math.round(box.heightPct ?? 26)}"><output>${Math.round(box.heightPct ?? 26)}%</output></label>
       <label class="osf-slider-row"><span>内容缩放</span><input type="range" data-pip="scale" min="60" max="200" step="5" value="${Math.round((box.scale ?? 1.15) * 100)}"><output>${Math.round((box.scale ?? 1.15) * 100)}%</output></label>
       <label class="osf-slider-row"><span>谱面透明度</span><input type="range" data-pip="scoreOpacity" min="15" max="100" step="5" value="${Math.round((box.scoreOpacity ?? 1) * 100)}"><output>${Math.round((box.scoreOpacity ?? 1) * 100)}%</output></label>
+      <label class="osf-slider-row"><span>谱面对比度</span><input type="range" data-pip="scoreContrast" min="60" max="200" step="5" value="${Math.round(box.scoreContrast ?? 100)}"><output>${Math.round(box.scoreContrast ?? 100)}%</output></label>
+      <label class="osf-slider-row"><span>反差描边</span><input type="range" data-pip="scoreStroke" min="0" max="4" step="0.5" value="${Number(box.scoreStroke ?? 0).toFixed(1)}"><output>${Number(box.scoreStroke ?? 0).toFixed(1)}px</output></label>
       ${curStyle !== 'pure-alpha' && curStyle !== 'pure-white' ? `<label class="osf-slider-row"><span>底板透明</span><input type="range" data-pip="alpha" min="0" max="100" step="5" value="${Math.round((box.alpha ?? 0.82) * 100)}"><output>${Math.round((box.alpha ?? 0.82) * 100)}%</output></label>` : ''}
       <div class="osf-inline-pair">
         <label><span>淡入 (秒)</span><input type="number" data-pip="fadeIn" min="0" max="30" step="0.1" value="${Number(box.fadeIn || 0).toFixed(1)}"></label>
@@ -291,7 +301,7 @@
     `;
     pipCard.querySelector('#osfClipResetPip').onclick = () => {
       applyBoxMutation('重置谱面叠层', (bx) => {
-        Object.assign(bx, { cx: 0.5, cy: 0.80, widthPct: 94, heightPct: 26, scale: 1.0, scoreOpacity: 1.0, fadeIn: 0, fadeOut: 0 });
+        Object.assign(bx, { cx: 0.5, cy: 0.80, widthPct: 94, heightPct: 26, scale: 1.0, scoreOpacity: 1.0, scoreContrast: 100, scoreStroke: 0, fadeIn: 0, fadeOut: 0 });
       });
     };
     for (const b of pipCard.querySelectorAll('[data-cy]')) {
@@ -318,6 +328,8 @@
         const applyVal = (bx) => {
           if (k === 'scale') bx.scale = Math.max(0.6, Math.min(2.0, val / 100));
           else if (k === 'scoreOpacity' || k === 'alpha') bx[k] = Math.max(0, Math.min(1.0, val / 100));
+          else if (k === 'scoreContrast') bx.scoreContrast = Math.max(60, Math.min(200, Math.round(val)));
+          else if (k === 'scoreStroke') bx.scoreStroke = Math.max(0, Math.min(4, Number(val.toFixed(1))));
           else if (k === 'fadeIn' || k === 'fadeOut') bx[k] = Math.max(0, Math.min(30, val));
           else bx[k] = Math.max(10, Math.min(100, Math.round(val)));
         };
@@ -325,7 +337,7 @@
           applyBoxMutation('调节谱面画中画参数', applyVal);
         } else {
           applyVal(state.vidOvBox);
-          if (out) out.textContent = `${Math.round(val)}%`;
+          if (out) out.textContent = k === 'scoreStroke' ? `${val.toFixed(1)}px` : `${Math.round(val)}%`;
           if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
             renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
           }
@@ -365,21 +377,38 @@
       <label class="osf-slider-row"><span>画面亮度</span><input type="range" data-va="brightness" min="50" max="150" step="1" value="${Math.round(va.brightness ?? 100)}"><output>${Math.round(va.brightness ?? 100)}%</output></label>
       <label class="osf-slider-row"><span>画面对比度</span><input type="range" data-va="contrast" min="50" max="160" step="1" value="${Math.round(va.contrast ?? 100)}"><output>${Math.round(va.contrast ?? 100)}%</output></label>
       <label class="osf-slider-row"><span>画面饱和度</span><input type="range" data-va="saturate" min="0" max="180" step="1" value="${Math.round(va.saturate ?? 100)}"><output>${Math.round(va.saturate ?? 100)}%</output></label>
-      <div class="osf-subdivider">电影调色与 3D LUT (.cube)</div>
-      <div class="osf-seg-grid-3" data-colorpreset>
-        ${(typeof StudioColorGrade !== 'undefined' && StudioColorGrade?.STUDIO_COLOR_PRESETS
-          ? Object.values(StudioColorGrade.STUDIO_COLOR_PRESETS)
-          : [{ id: 'neutral', label: '原片中性' }]
-        ).map((cp) => `<button type="button" data-cpreset="${cp.id}" aria-pressed="${(va.colorPreset || 'neutral') === cp.id}">${cp.label}</button>`).join('')}
-      </div>
-      <label class="osf-slider-row" style="margin-top:6px;"><span>曝光 EV</span><input type="range" data-va="exposure" min="-1.5" max="1.5" step="0.05" value="${Number(va.exposure ?? 0).toFixed(2)}"><output>${Number(va.exposure ?? 0) >= 0 ? '+' : ''}${Number(va.exposure ?? 0).toFixed(2)}</output></label>
-      <label class="osf-slider-row"><span>色温</span><input type="range" data-va="temperature" min="-100" max="100" step="2" value="${Math.round(va.temperature ?? 0)}"><output>${Math.round(va.temperature ?? 0)}</output></label>
-      <label class="osf-slider-row"><span>色调偏移</span><input type="range" data-va="tint" min="-100" max="100" step="2" value="${Math.round(va.tint ?? 0)}"><output>${Math.round(va.tint ?? 0)}</output></label>
-      <div class="osf-batch-row" style="margin-top:6px;">
-        <button type="button" id="osfClipLoadLut">${va.lutName ? `已载 LUT：${va.lutName.slice(0, 12)}` : '导入 .cube 3D LUT'}</button>
-        ${va.lutName ? '<button type="button" id="osfClipClearLut">清除 LUT</button>' : ''}
-      </div>
-      <div class="osf-subdivider">画面边缘裁剪</div>
+      <label class="osf-slider-row"><span>曝光 EV</span><input type="range" data-va="exposure" min="-1.5" max="1.5" step="0.05" value="${Number(va.exposure ?? 0).toFixed(2)}"><output>${Number(va.exposure ?? 0) >= 0 ? '+' : ''}${Number(va.exposure ?? 0).toFixed(2)}</output></label>
+      <div class="osf-subdivider" data-clip-sec="blur">背景模糊与压暗</div>
+      ${(() => {
+        const bl = va.blur || { mode: 'off', radius: 14, dim: 22, feather: 22, rectRadius: 14, customX: 0, customY: 66, customW: 100, customH: 34 };
+        const bModes = [
+          ['off', '关闭'],
+          ['full', '全画面'],
+          ['score_glass', '谱底毛玻璃'],
+          ['vignette_tb', '上下渐隐'],
+          ['custom_rect', '自定义区域']
+        ];
+        return `
+          <div class="osf-seg-grid-3" data-blurmodes>
+            ${bModes.map(([mk, ml]) => `<button type="button" data-vblur="${mk}" aria-pressed="${(bl.mode || 'off') === mk}">${ml}</button>`).join('')}
+          </div>
+          ${bl.mode && bl.mode !== 'off' ? `
+            <label class="osf-slider-row" style="margin-top:6px;"><span>模糊半径</span><input type="range" data-vblur-num="radius" data-unit="px" min="0" max="32" step="1" value="${Math.round(bl.radius ?? 14)}"><output>${Math.round(bl.radius ?? 14)}px</output></label>
+            <label class="osf-slider-row"><span>背景压暗</span><input type="range" data-vblur-num="dim" data-unit="%" min="0" max="65" step="1" value="${Math.round(bl.dim ?? 22)}"><output>${Math.round(bl.dim ?? 22)}%</output></label>
+            ${bl.mode !== 'full' ? `<label class="osf-slider-row"><span>边缘羽化</span><input type="range" data-vblur-num="feather" data-unit="px" min="0" max="60" step="2" value="${Math.round(bl.feather ?? 22)}"><output>${Math.round(bl.feather ?? 22)}px</output></label>` : ''}
+            ${(bl.mode === 'score_glass' || bl.mode === 'custom_rect') ? `<label class="osf-slider-row"><span>圆角</span><input type="range" data-vblur-num="rectRadius" data-unit="px" min="0" max="36" step="2" value="${Math.round(bl.rectRadius ?? 14)}"><output>${Math.round(bl.rectRadius ?? 14)}px</output></label>` : ''}
+            ${bl.mode === 'custom_rect' ? `
+              <div class="osf-crop-grid-2">
+                <label class="osf-slider-row"><span>区域 X</span><input type="range" data-vblur-num="customX" data-unit="%" min="0" max="90" step="1" value="${Math.round(bl.customX ?? 0)}"><output>${Math.round(bl.customX ?? 0)}%</output></label>
+                <label class="osf-slider-row"><span>区域 Y</span><input type="range" data-vblur-num="customY" data-unit="%" min="0" max="90" step="1" value="${Math.round(bl.customY ?? 66)}"><output>${Math.round(bl.customY ?? 66)}%</output></label>
+                <label class="osf-slider-row"><span>区域宽</span><input type="range" data-vblur-num="customW" data-unit="%" min="10" max="100" step="1" value="${Math.round(bl.customW ?? 100)}"><output>${Math.round(bl.customW ?? 100)}%</output></label>
+                <label class="osf-slider-row"><span>区域高</span><input type="range" data-vblur-num="customH" data-unit="%" min="8" max="100" step="1" value="${Math.round(bl.customH ?? 34)}"><output>${Math.round(bl.customH ?? 34)}%</output></label>
+              </div>
+            ` : ''}
+          ` : ''}
+        `;
+      })()}
+      <div class="osf-subdivider" data-clip-sec="crop">画面边缘裁剪</div>
       <div class="osf-crop-grid-2">
         <label class="osf-slider-row"><span>上裁</span><input type="range" data-va="cropTop" min="0" max="35" step="1" value="${Math.round(va.cropTop || 0)}"><output>${Math.round(va.cropTop || 0)}%</output></label>
         <label class="osf-slider-row"><span>下裁</span><input type="range" data-va="cropBottom" min="0" max="35" step="1" value="${Math.round(va.cropBottom || 0)}"><output>${Math.round(va.cropBottom || 0)}%</output></label>
@@ -391,9 +420,37 @@
     vidCard.querySelector('#osfClipResetVid').onclick = () => {
       if (typeof StudioColorGrade !== 'undefined' && StudioColorGrade?.setActiveCubeLut) StudioColorGrade.setActiveCubeLut(null);
       applyBoxMutation('重置视频画面与裁剪', (bx) => {
-        bx.vidAdjust = { brightness: 100, contrast: 100, saturate: 100, exposure: 0, temperature: 0, tint: 0, colorPreset: 'neutral', lutName: '', cropTop: 0, cropBottom: 0, cropLeft: 0, cropRight: 0, fitMode: 'contain' };
+        bx.vidAdjust = { brightness: 100, contrast: 100, saturate: 100, exposure: 0, temperature: 0, tint: 0, colorPreset: 'neutral', lutName: '', cropTop: 0, cropBottom: 0, cropLeft: 0, cropRight: 0, fitMode: 'contain', blur: { mode: 'off', radius: 14, dim: 22, feather: 22, rectRadius: 14, customX: 0, customY: 66, customW: 100, customH: 34 } };
       });
     };
+    const ensureBlur = (bx) => {
+      bx.vidAdjust ||= {};
+      bx.vidAdjust.blur ||= { mode: 'off', radius: 14, dim: 22, feather: 22, rectRadius: 14, customX: 0, customY: 66, customW: 100, customH: 34 };
+      return bx.vidAdjust.blur;
+    };
+    for (const b of vidCard.querySelectorAll('[data-vblur]')) {
+      b.onclick = () => {
+        const nextM = b.dataset.vblur || 'off';
+        applyBoxMutation('切换背景模糊模式', (bx) => { ensureBlur(bx).mode = nextM; });
+      };
+    }
+    for (const inp of vidCard.querySelectorAll('[data-vblur-num]')) {
+      const bk = inp.dataset.vblurNum;
+      const unit = inp.dataset.unit || '';
+      const out = inp.parentElement?.querySelector('output');
+      inp.oninput = () => {
+        const v = Number(inp.value);
+        ensureBlur(state.vidOvBox)[bk] = v;
+        if (out) out.textContent = `${Math.round(v)}${unit}`;
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+      };
+      inp.onchange = () => {
+        const v = Number(inp.value);
+        applyBoxMutation('调节背景模糊参数', (bx) => { ensureBlur(bx)[bk] = v; });
+      };
+    }
     for (const b of vidCard.querySelectorAll('[data-cpreset]')) {
       b.onclick = () => {
         const pid = b.dataset.cpreset;
@@ -598,7 +655,9 @@
       `;
       row.querySelector('.osf-mod-vis').onclick = () => {
         applyBoxMutation(`切换 ${def.label} 显示`, (_, lc) => {
-          lc.modules[def.key].visible = !(lc.modules[def.key].visible !== false);
+          const curVis = def.key === 'titleCaption' ? (lc.modules[def.key].visible === true) : (lc.modules[def.key].visible !== false);
+          lc.modules[def.key].visible = !curVis;
+          if (def.key === 'titleCaption') lc.modules[def.key].explicit = true;
         });
         if (def.key === 'standingCard') {
           state.cameraMode = cfg.modules.standingCard.visible ? 'standing' : 'page';
@@ -740,8 +799,16 @@
     };
     hpfCard.querySelector('#osfClipGoMixStep').onclick = () => window.WorkbenchShell?.goStep?.('mix');
 
-    root.append(pipCard, hpfCard, vidCard, presetCard, geomCard);
+    if (focusSection === 'blur' || focusSection === 'crop') {
+      root.append(vidCard, pipCard, hpfCard, presetCard, geomCard);
+    } else {
+      root.append(pipCard, vidCard, hpfCard, presetCard, geomCard);
+    }
     container.append(root);
+    if (focusSection) {
+      const targetEl = root.querySelector(`[data-clip-sec="${focusSection}"]`);
+      if (targetEl) requestAnimationFrame(() => targetEl.scrollIntoView({ behavior: 'auto', block: 'start' }));
+    }
   }
 
   function refresh() {

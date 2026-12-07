@@ -33,6 +33,10 @@
   let uiTheme = 'pure'; // 'pure' | 'paper' | 'slate' | 'mint' | 'dark' | 'obsidian'
   let syncBgUserExplicit = '';
   let syncWheelTarget = 'auto'; // 'auto' | 'video' | 'overlay'
+  let syncWheelOverlayAction = 'bars'; // 'bars' | 'zoom'
+  let _lastBarWheelTs = 0;
+  let mobileOverlayFocus = ''; // '' | 'blur' | 'crop' | 'score'
+  let syncQuickBarEl = null;
   let syncBannerDismissed = false;
   let expState = {
     row1Format: 'alpha_webm', // 'alpha_webm' | 'white_mp4' | 'black_mp4' | 'green_mp4' | 'alpha_png' | 'a4_pdf' | 'vector_svg'
@@ -99,11 +103,20 @@
     } catch (_) {}
   }
 
-  function isMobile() { return window.innerWidth < 768 || (window.innerHeight <= 540 && window.innerWidth <= 960 && window.innerWidth > window.innerHeight); }
+  function _getLogVP() {
+    if (typeof window !== 'undefined' && window.OsfViewport?.getLogicalSize) return window.OsfViewport.getLogicalSize();
+    return { w: window.innerWidth || 1280, h: window.innerHeight || 720 };
+  }
+  function isMobile() {
+    const { w, h } = _getLogVP();
+    if (window.OsfViewport?.isForcedLandscape?.()) return true;
+    return w < 768 || (h <= 540 && w <= 960 && w > h);
+  }
   function isDesktop() {
     if (isMobile()) return false;
-    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    return window.innerWidth >= 1080 && aspect >= 0.86;
+    const { w, h } = _getLogVP();
+    const aspect = w / Math.max(1, h);
+    return w >= 1080 && aspect >= 0.86;
   }
 
   function getScore() {
@@ -251,7 +264,7 @@
         : null;
       if (score && typeof state !== 'undefined') {
         const useRaw = Boolean(score.matteOnly || String(state.renderSource || '').startsWith('raw'));
-        const nextOv = useRaw ? 'orig_alpha' : (state.cameraMode === 'standing' ? 'standing' : 'ribbon');
+        const nextOv = useRaw ? 'orig_alpha' : (state.cameraMode === 'standing' ? 'standing' : 'follow_stage');
         state.vidOverlayKind = nextOv;
         score.designOverlay = nextOv;
       }
@@ -382,12 +395,15 @@
       fastBtn.hidden = !canFast;
     }
     if (toolsBtn) {
-      toolsBtn.hidden = !isMobile() || isFullCenterStep();
-      toolsBtn.textContent = activeStep === 'sync' ? '对拍' : '动效';
+      toolsBtn.hidden = !isMobile() || isFullCenterStep() || activeStep === 'sync';
+      toolsBtn.textContent = '动效';
     }
     if (els.wizardMobNotation) {
       els.wizardMobNotation.hidden = !isMobile() || activeStep !== 'stage';
       els.wizardMobNotation.textContent = '谱式/乐器';
+    }
+    if (els.wizardSyncBar) {
+      els.wizardSyncBar.hidden = !isMobile() || activeStep !== 'sync';
     }
   }
 
@@ -446,14 +462,15 @@
     triggerStageResize();
   }
 
-  function openMobileSheet(kind, toggleIfSame = false) {
-    if (toggleIfSame && mobileSheetOpen && mobileSheetKind === kind && !mobileSheetFolded) {
+  function openMobileSheet(kind, toggleIfSame = false, focusSec = '') {
+    if (toggleIfSame && mobileSheetOpen && mobileSheetKind === kind && !mobileSheetFolded && (!focusSec || mobileOverlayFocus === focusSec)) {
       mobileSheetOpen = false;
       applyLayoutVisibility();
       triggerStageResize();
       return;
     }
     mobileSheetKind = kind;
+    if (kind === 'overlay') mobileOverlayFocus = focusSec || '';
     mobileSheetOpen = true;
     mobileSheetFolded = false;
     applyLayoutVisibility();
@@ -586,7 +603,8 @@
     if (score && typeof state !== 'undefined') {
       const isRaster = Boolean(score.matteOnly || String(state.renderSource || '').startsWith('raw'));
       if (isRaster) {
-        const nextInk = stagePreviewBg === 'dark' ? 'white' : 'dark';
+        const presetNow = score.stageAppearance?.preset || '';
+        const nextInk = (stagePreviewBg === 'dark' || presetNow === 'transparentLight' || presetNow === 'gold') ? 'white' : 'dark';
         if (typeof ensureScoreMatteConfig === 'function') {
           const mc = ensureScoreMatteConfig(score);
           mc.defaultConfig.inkMode = nextInk;
@@ -613,6 +631,7 @@
       }
     }
     if (score && activeStep === 'stage') syncTransportUI();
+    if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(score);
     syncStageToVideoBackdrop();
     refreshStageCompareBar();
   }
@@ -681,6 +700,7 @@
     }
     const vFrame = document.getElementById('vidStageFrame');
     if (vFrame) vFrame.dataset.vidBg = nextBg;
+    if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(score);
     if (typeof refreshClipControls === 'function' && document.getElementById('clipAspect')) {
       refreshClipControls();
     }
@@ -716,6 +736,7 @@
     }
     const vFrame = document.getElementById('vidStageFrame');
     if (vFrame) vFrame.dataset.vidBg = state.vidOvBox.background;
+    if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(getScore());
     if (typeof saveClipPlacement === 'function') saveClipPlacement();
     if (typeof refreshClipControls === 'function') refreshClipControls();
     if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
@@ -760,39 +781,42 @@
         const curBg = typeof clipBackground === 'function' ? clipBackground() : (state?.vidOvBox?.background || 'white');
         const isDemoOn = curBg === 'video' && Boolean(state?.clipDemo);
         const isRealOn = curBg === 'video' && !isDemoOn && hasRealVid;
-        const syncOpts = [];
-        if (hasRealVid) syncOpts.push({ k: 'real_video', label: '原片实景', on: isRealOn });
-        syncOpts.push(
-          { k: 'demo_video', label: '4K实景演示', on: isDemoOn },
-          { k: 'alpha', label: '透明通道', on: curBg === 'alpha' },
-          { k: 'white', label: '纯白', on: curBg === 'white' },
-          { k: 'black', label: '黑底白谱', on: curBg === 'black' },
-          { k: 'green', label: '绿幕', on: curBg === 'green' }
-        );
-        els.scbBackdrop.innerHTML = syncOpts.map((o) =>
-          `<button type="button" data-syncbg="${o.k}" aria-pressed="${o.on}">${o.label}</button>`
-        ).join('');
+        const box = state?.vidOvBox || {};
+        const activeInk = (box.customInkActive && box.inkColor) ? String(box.inkColor).toUpperCase() : (curBg === 'black' ? '#FFFFFF' : String(stagePalette(score)?.ink || '#1D1D1F').toUpperCase());
+        const opPct = Math.round((box.scoreOpacity ?? 1) * 100);
+        const bgSelectVal = isRealOn ? 'real_video' : (isDemoOn ? 'demo_video' : curBg);
+        const bgChoices = [];
+        if (hasRealVid) bgChoices.push(['real_video', '原片实景']);
+        else bgChoices.push(['demo_video', '4K实景演示']);
+        bgChoices.push(['alpha', '透明通道'], ['white', '纯白底'], ['black', '黑底白谱'], ['green', '绿幕']);
+        els.scbBackdrop.innerHTML = `
+          <div class="osf-sync-ink-strip">
+            <span class="osf-sync-cap">谱面墨色</span>
+            <button type="button" data-syncink="#FFFFFF" aria-pressed="${activeInk === '#FFFFFF'}"><i class="osf-ink-dot is-w"></i>白墨</button>
+            <button type="button" data-syncink="#1D1D1F" aria-pressed="${activeInk === '#1D1D1F'}"><i class="osf-ink-dot is-k"></i>黑墨</button>
+            <button type="button" data-syncink="#F5C451" aria-pressed="${activeInk === '#F5C451'}"><i class="osf-ink-dot is-g"></i>金墨</button>
+            <label class="osf-sync-ink-pick" title="自定义谱面墨色"><input type="color" id="osfSyncInkPicker" value="${/^#[0-9A-F]{6}$/.test(activeInk) ? activeInk : '#FFFFFF'}"></label>
+            <span class="osf-sync-sep"></span>
+            ${[100, 85, 70].map((pv) => `<button type="button" data-syncop="${pv}" aria-pressed="${Math.abs(opPct - pv) <= 2}">${pv}%</button>`).join('')}
+            <select id="osfSyncBgCompact" class="osf-sync-bg-sel" aria-label="背景模式">
+              ${bgChoices.map(([k, l]) => `<option value="${k}" ${bgSelectVal === k ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+        `;
       } else {
-        const stageOpts = [
-          { k: 'checker', label: '透明棋盘' },
-          { k: 'white', label: '白底' },
-          { k: 'dark', label: '黑底白谱' },
-          { k: 'green', label: '绿幕' }
-        ];
-        els.scbBackdrop.innerHTML = stageOpts.map((o) =>
-          `<button type="button" data-stagebg="${o.k}" aria-pressed="${stagePreviewBg === o.k}">${o.label}</button>`
-        ).join('');
+        els.scbBackdrop.innerHTML = '';
         const frame = document.getElementById('canvasFrame');
         if (frame && !frame.dataset.stageBg) frame.dataset.stageBg = stagePreviewBg;
+        if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(score);
       }
     }
     if (els.scbZoomBox && typeof state !== 'undefined') {
       if (activeStep === 'sync') {
         const vzPct = Math.round((Number(state.vidViewportZoom) || 1) * 100);
         const ozPct = Math.round((Number(state.vidOvBox?.scale) || 1.15) * 100);
-        const wheelLabel = syncWheelTarget === 'auto' ? '自动悬停' : (syncWheelTarget === 'overlay' ? '锁叠谱' : '锁视频窗');
+        const wheelLabel = syncWheelOverlayAction === 'bars' ? '切小节' : '缩放';
         els.scbZoomBox.innerHTML = `
-          <button type="button" class="osf-scb-zmode" data-ztarget="${syncWheelTarget}" title="自动模式：指针悬停谱面框时缩放叠谱，悬停空白/视频区时缩放整个画幅">
+          <button type="button" class="osf-scb-zmode" data-ztarget="${syncWheelOverlayAction}" title="悬停谱面框滚轮动作：切小节(1/2/4/整行) 或 缩放叠谱（按住 Ctrl+滚轮始终缩放）">
             滚轮:${wheelLabel}
           </button>
           <label class="osf-scb-zitem" title="缩放整个视频预览窗口">
@@ -1379,7 +1403,7 @@
         state.cameraMode = b.dataset.cam;
         score.designCamera = state.cameraMode;
         if (!score.matteOnly && !String(state.renderSource || '').startsWith('raw')) {
-          score.designOverlay = state.cameraMode === 'standing' ? 'standing' : 'ribbon';
+          score.designOverlay = state.cameraMode === 'standing' ? 'standing' : 'follow_stage';
           state.vidOverlayKind = score.designOverlay;
         }
         syncTransportUI();
@@ -1407,7 +1431,7 @@
       score.designSource = state.renderSource;
       score.designOverlay = state.renderSource.startsWith('raw')
         ? 'orig_alpha'
-        : (state.cameraMode === 'standing' ? 'standing' : 'ribbon');
+        : (state.cameraMode === 'standing' ? 'standing' : 'follow_stage');
       state.vidOverlayKind = score.designOverlay;
       syncTransportUI();
       persistScoreToBrowserCache(score);
@@ -1418,13 +1442,11 @@
     const tuneCard = document.createElement('section');
     tuneCard.className = 'studio-subcard';
     tuneCard.innerHTML = `
-      <div class="osf-card-head"><span>调弦、变调夹与画幅比例</span></div>
+      <div class="osf-card-head"><span>排版与快捷入口</span></div>
       <div class="osf-field-stack">
-        <label class="osf-select-row"><span>变调夹 Capo</span>
-          <select class="osf-capo-sel">${Array.from({ length: 13 }, (_, i) => `<option value="${i}" ${(score.capo || 0) === i ? 'selected' : ''}>${i === 0 ? '不使用变调夹' : `第 ${i} 品`}</option>`).join('')}</select>
-        </label>
-        <div class="osf-preset-grid osf-ratio-grid">
-          ${['16:9', '9:16', '4:3', '3:4'].map((r) => `<button type="button" data-r="${r}" aria-pressed="${state.ratioKey === r}">${r}</button>`).join('')}
+        <div class="osf-batch-row">
+          <button type="button" class="osf-open-meta">曲名与变调夹</button>
+          <button type="button" class="osf-open-palette">谱面配色</button>
         </div>
         <div class="osf-batch-row">
           <button type="button" class="osf-open-typo">字体与配色精调</button>
@@ -1432,18 +1454,8 @@
         </div>
       </div>
     `;
-    tuneCard.querySelector('.osf-capo-sel').onchange = (e) => {
-      const sel = flowId('capoSelect');
-      if (sel) { sel.value = e.target.value; sel.dispatchEvent(new Event('change')); }
-      updateLcd(score, state.currentTimeSec);
-    };
-    for (const b of tuneCard.querySelectorAll('[data-r]')) {
-      b.onclick = () => {
-        const orig = document.querySelector(`.ratio-stage-pill[data-ratio="${b.dataset.r}"]`);
-        if (orig) orig.click();
-        renderNotationPanelInto(container, isCompact);
-      };
-    }
+    tuneCard.querySelector('.osf-open-meta').onclick = () => window.StageDirectEditor?.openPopover?.('meta');
+    tuneCard.querySelector('.osf-open-palette').onclick = () => window.StageDirectEditor?.openPopover?.('fx');
     tuneCard.querySelector('.osf-open-typo').onclick = () => showFlowTools('字体与配色');
     tuneCard.querySelector('.osf-open-fx').onclick = () => showFlowTools('演奏动效');
 
@@ -2405,18 +2417,7 @@
       renderNotationPanelInto(els.mobileSheetBody, true);
     } else if (mobileSheetKind === 'review') {
       els.mobileSheetBody.replaceChildren();
-      const wrap = document.createElement('div');
-      wrap.className = 'osf-field-stack';
-      const revPart = document.createElement('div');
-      const notPart = document.createElement('div');
-      renderReviewPanelInto(revPart, true);
-      renderNotationPanelInto(notPart, true);
-      const det = document.createElement('details');
-      det.className = 'studio-subcard osf-more-details';
-      det.innerHTML = '<summary>更多谱种、调弦与舞台形态</summary>';
-      det.append(notPart);
-      wrap.append(revPart, det);
-      els.mobileSheetBody.append(wrap);
+      renderReviewPanelInto(els.mobileSheetBody, true);
     } else if (mobileSheetKind === 'sync') {
       if (window.TimelineDock) window.TimelineDock.renderInto(els.mobileSheetBody, true);
     } else if (mobileSheetKind === 'overlay') {
@@ -2427,7 +2428,7 @@
       topActs.querySelector('.osf-mob-pick-vid').onclick = () => flowId('fileInputLocalVideo')?.click();
       topActs.querySelector('.osf-mob-go-exp').onclick = () => openMobileSheet('export');
       const winHost = document.createElement('div');
-      if (window.WindowController) window.WindowController.renderInto(winHost, true);
+      if (window.WindowController) window.WindowController.renderInto(winHost, true, mobileOverlayFocus);
       els.mobileSheetBody.append(topActs, winHost);
     } else if (mobileSheetKind === 'projects') {
       renderProjectsListInto(els.mobileSheetBody, true);
@@ -2565,7 +2566,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-        <span class="osf-brand-name">流动谱面工作箱 <small>v29.4.0</small></span>
+          <span class="osf-brand-name">流动谱面工作箱 <small>v29.5.0</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
@@ -2599,9 +2600,15 @@
         <button type="button" id="osfBtnRedo" class="osf-icon-btn osf-desk-only" title="重做 (Ctrl+Y)" aria-label="重做" disabled>${svgEl(ICONS.redo)}</button>
         <button type="button" id="osfBtnToggleBottom" class="osf-icon-btn osf-desk-only" title="BGM 对拍时间轴" aria-label="切换底部时间轴">${svgEl(ICONS.dockB)}</button>
         <button type="button" id="osfBtnToggleRight" class="osf-icon-btn osf-desk-only" title="属性检查器" aria-label="切换右侧栏">${svgEl(ICONS.sidebarR)}</button>
-        <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="切换标准布局和高级布局">
-          <span class="osf-mode-dot is-std"></span><span>标准布局</span>
-        </button>
+        <div class="osf-appmode-group">
+          <button type="button" id="osfBtnAppMode" class="osf-appmode-btn" data-mode="standard" title="当前：普通模式（点击切换高级模式 · 手机自动横屏）">
+            <svg class="osf-dl-svg-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="2"/><path d="M2.2 6.4h11.6"/></svg><span>普通</span>
+          </button>
+          <button type="button" id="osfBtnUiScale" class="osf-appmode-gear" aria-label="模式与界面比例设置" title="切换普通/高级模式、调节界面比例 (75%–115%) 与虚拟横屏">
+            <svg class="osf-dl-svg-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.47 3.47l1.13 1.13M11.4 11.4l1.13 1.13M12.53 3.47L11.4 4.6M4.6 11.4l-1.13 1.13"/></svg>
+          </button>
+        </div>
+        <button type="button" id="osfBtnExitLandscape" class="osf-exit-land-btn" hidden title="退出虚拟横屏并返回普通竖屏模式">退回竖屏</button>
         <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn is-attention" title="查看公告 · 添加到桌面与版本说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
         <div class="osf-theme-wrap">
@@ -2734,6 +2741,12 @@
     wizardBar.id = 'osfStepWizardBar';
     wizardBar.className = 'osf-wizard-bar apple-glass';
     wizardBar.innerHTML = `
+      <div id="osfWizardSyncBar" class="osf-wizard-sync-row" hidden>
+        <button type="button" data-syncmob="blur">画面/模糊</button>
+        <button type="button" data-syncmob="crop">裁剪</button>
+        <button type="button" data-syncmob="sync">对拍</button>
+        <button type="button" data-syncmob="score">谱面</button>
+      </div>
       <button type="button" id="osfWizardMobNotation" class="osf-wiz-notation" hidden>谱式 / 乐器</button>
       <button type="button" id="osfWizardMobTools" class="osf-wiz-tools" hidden>动效 / 抠图</button>
       <button type="button" id="osfWizardPrev" class="osf-wiz-prev" hidden>上一步</button>
@@ -2896,6 +2909,7 @@
       wizardFast: document.getElementById('osfWizardFast'),
       wizardMobNotation: document.getElementById('osfWizardMobNotation'),
       wizardMobTools: document.getElementById('osfWizardMobTools'),
+      wizardSyncBar: document.getElementById('osfWizardSyncBar'),
       drawerBackdrop,
       leftSidebar,
       leftTabs: document.getElementById('osfLeftTabs'),
@@ -2969,7 +2983,39 @@
     stageCompareBar.addEventListener('click', (e) => {
       const zModeBtn = e.target.closest('[data-ztarget]');
       if (zModeBtn) {
-        syncWheelTarget = syncWheelTarget === 'auto' ? 'overlay' : (syncWheelTarget === 'overlay' ? 'video' : 'auto');
+        syncWheelOverlayAction = syncWheelOverlayAction === 'bars' ? 'zoom' : 'bars';
+        refreshStageCompareBar();
+        showToast?.(syncWheelOverlayAction === 'bars' ? '悬停谱面框滚轮：切换小节密度（Ctrl+滚轮缩放）' : '悬停谱面框滚轮：缩放叠谱');
+        return;
+      }
+      const inkBtn = e.target.closest('[data-syncink]');
+      if (inkBtn && state?.vidOvBox) {
+        const hex = inkBtn.dataset.syncink;
+        state.vidOvBox.inkColor = hex;
+        state.vidOvBox.customInkActive = true;
+        const sc = getScore();
+        if (sc) {
+          sc.stageAppearance ||= { preset: 'transparent' };
+          sc.stageAppearance.ink = hex;
+          if (hex.toUpperCase() === '#FFFFFF' && sc.stageAppearance.preset === 'transparent') sc.stageAppearance.preset = 'transparentLight';
+          else if (hex.toUpperCase() === '#1D1D1F' && sc.stageAppearance.preset === 'transparentLight') sc.stageAppearance.preset = 'transparent';
+        }
+        if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(sc);
+        if (typeof saveClipPlacement === 'function') saveClipPlacement();
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        refreshStageCompareBar();
+        return;
+      }
+      const opBtn = e.target.closest('[data-syncop]');
+      if (opBtn && state?.vidOvBox) {
+        state.vidOvBox.scoreOpacity = Math.max(0.15, Math.min(1, Number(opBtn.dataset.syncop) / 100));
+        if (typeof syncVideoOverlayControlsUI === 'function') syncVideoOverlayControlsUI();
+        if (typeof saveClipPlacement === 'function') saveClipPlacement();
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
         refreshStageCompareBar();
         return;
       }
@@ -3018,6 +3064,21 @@
         setVidZoomVal(Number(t.value) / 100);
       } else if (t.id === 'osfScbOvZoomRange') {
         setOverlayScaleVal(Number(t.value) / 100);
+      } else if (t.id === 'osfSyncInkPicker' && state?.vidOvBox) {
+        state.vidOvBox.inkColor = t.value;
+        state.vidOvBox.customInkActive = true;
+        const sc = getScore();
+        if (sc) { sc.stageAppearance ||= { preset: 'transparent' }; sc.stageAppearance.ink = t.value; }
+        if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(sc);
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+      }
+    });
+    stageCompareBar.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.id === 'osfSyncBgCompact') {
+        applySyncBackdrop(t.value);
       }
     });
 
@@ -3027,10 +3088,12 @@
         const cnv = document.getElementById('videoCompositeCanvas');
         const box = state?.vidOvBox;
         if (!cnv || !box) return false;
-        const r = cnv.getBoundingClientRect();
-        if (r.width < 12 || r.height < 12) return false;
-        const nx = (cx - r.left) / r.width;
-        const ny = (cy - r.top) / r.height;
+        const mapped = window.OsfViewport?.mapClientPoint
+          ? window.OsfViewport.mapClientPoint(cx, cy, cnv)
+          : (() => { const r = cnv.getBoundingClientRect(); return { nx: (cx - r.left) / Math.max(1, r.width), ny: (cy - r.top) / Math.max(1, r.height), width: r.width, height: r.height }; })();
+        if (mapped.width < 12 || mapped.height < 12) return false;
+        const nx = mapped.nx;
+        const ny = mapped.ny;
         const hw = (Number(box.widthPct) || 90) / 200;
         const hh = (Number(box.heightPct) || 26) / 200;
         return Math.abs(nx - (Number(box.cx) || 0.5)) <= hw + 0.035 && Math.abs(ny - (Number(box.cy) || 0.8)) <= hh + 0.035;
@@ -3048,8 +3111,33 @@
           setStageZoomVal((Number(state?.stageViewportZoom) || 1) * factor);
         } else {
           const ctrlOverlay = resolveSyncTarget(e.clientX, e.clientY, e.altKey || e.shiftKey) === 'overlay';
-          if (ctrlOverlay) setOverlayScaleVal((Number(state?.vidOvBox?.scale) || 1.15) * factor);
-          else setVidZoomVal((Number(state?.vidViewportZoom) || 1) * factor);
+          if (ctrlOverlay && syncWheelOverlayAction === 'bars' && !e.ctrlKey && !e.metaKey) {
+            const now = performance.now();
+            if (now - _lastBarWheelTs < 120) return;
+            _lastBarWheelTs = now;
+            const sc = getScore();
+            if (sc && typeof ensureScoreMotionConfig === 'function') {
+              const order = ['1bar', '2bar', '4bar', 'row'];
+              const labels = { '1bar': '单小节', '2bar': '2 小节', '4bar': '4 小节', 'row': '整行' };
+              const cfg = ensureScoreMotionConfig(sc);
+              const curKey = order.includes(cfg.segmentMode) ? cfg.segmentMode : 'row';
+              const dir = e.deltaY > 0 ? 1 : -1;
+              const nextKey = order[Math.max(0, Math.min(order.length - 1, order.indexOf(curKey) + dir))];
+              if (nextKey !== curKey) {
+                cfg.segmentMode = nextKey;
+                state.barsPerRowMode = (nextKey === '1bar' || nextKey === '2bar') ? nextKey : 'auto';
+                if (!sc.isPublicDemo && typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(sc);
+                if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+                  renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+                }
+                showToast?.(`叠谱密度：${labels[nextKey]}（Ctrl+滚轮可缩放）`);
+              }
+            }
+          } else if (ctrlOverlay) {
+            setOverlayScaleVal((Number(state?.vidOvBox?.scale) || 1.15) * factor);
+          } else {
+            setVidZoomVal((Number(state?.vidViewportZoom) || 1) * factor);
+          }
         }
       }, { passive: false });
 
@@ -3301,6 +3389,17 @@
         openMobileSheet('notation', true);
       };
     }
+    if (els.wizardSyncBar) {
+      els.wizardSyncBar.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-syncmob]');
+        if (!b) return;
+        const k = b.dataset.syncmob;
+        if (k === 'sync') openMobileSheet('sync', true);
+        else if (k === 'blur') openMobileSheet('overlay', true, 'blur');
+        else if (k === 'crop') openMobileSheet('overlay', true, 'crop');
+        else if (k === 'score') openMobileSheet('overlay', true, 'score');
+      });
+    }
     els.mobileSheetTabs.addEventListener('click', (e) => {
       const b = e.target.closest('[data-skind]');
       if (b) openMobileSheet(b.dataset.skind, false);
@@ -3511,6 +3610,22 @@
         window.StageDirectEditor.setMode(next);
       };
     }
+    const btnUiScale = document.getElementById('osfBtnUiScale');
+    if (btnUiScale) {
+      btnUiScale.onclick = (e) => {
+        e.stopPropagation();
+        window.StageDirectEditor?.openAppModePopover?.(btnUiScale);
+      };
+    }
+    const btnExitLand = document.getElementById('osfBtnExitLandscape');
+    if (btnExitLand) {
+      btnExitLand.onclick = () => {
+        window.StageDirectEditor?.syncForcedLandscapeState?.(false);
+        if (window.StageDirectEditor?.getMode?.() === 'advanced') {
+          window.StageDirectEditor.setMode('standard', { skipOrientation: true });
+        }
+      };
+    }
     const btnWelcomeGuide = document.getElementById('osfBtnWelcomeGuide');
     if (btnWelcomeGuide) {
       btnWelcomeGuide.onclick = () => window.StageDirectEditor?.openWelcomeModal?.(true);
@@ -3551,7 +3666,94 @@
     syncLabBetaUI,
     promptEnableLabBeta,
     applyUiTheme,
-    clearAppCacheOnly
+    clearAppCacheOnly,
+    closeSyncOverlayQuickBar() {
+      if (syncQuickBarEl) syncQuickBarEl.hidden = true;
+    },
+    toggleSyncOverlayQuickBar(lastRect) {
+      const host = document.getElementById('vidPreviewOuter');
+      const score = getScore();
+      if (!host || !score || activeStep !== 'sync') return;
+      if (!syncQuickBarEl || syncQuickBarEl.parentElement !== host) {
+        syncQuickBarEl = document.createElement('div');
+        syncQuickBarEl.id = 'osfSyncOverlayQuickBar';
+        syncQuickBarEl.className = 'osf-sync-quickbar apple-glass';
+        syncQuickBarEl.hidden = true;
+        host.append(syncQuickBarEl);
+        document.addEventListener('pointerdown', (ev) => {
+          if (!syncQuickBarEl || syncQuickBarEl.hidden) return;
+          if (syncQuickBarEl.contains(ev.target)) return;
+          if (ev.target && ev.target.id === 'videoCompositeCanvas') return;
+          syncQuickBarEl.hidden = true;
+        });
+      }
+      if (!syncQuickBarEl.hidden) {
+        syncQuickBarEl.hidden = true;
+        return;
+      }
+      const cfg = typeof ensureScoreMotionConfig === 'function' ? ensureScoreMotionConfig(score) : (score.motionConfig || {});
+      const curSeg = ['1bar', '2bar', '4bar', 'row'].includes(cfg.segmentMode) ? cfg.segmentMode : 'row';
+      const curFlow = cfg.flowMode || 'cursor';
+      const curVoice = state?.voiceDisplayMode || 'merged';
+      const placeTop = (state?.vidOvBox?.cy ?? 0.8) >= 0.48;
+      syncQuickBarEl.classList.toggle('is-above', placeTop);
+      syncQuickBarEl.classList.toggle('is-below', !placeTop);
+      syncQuickBarEl.innerHTML = `
+        <div class="osf-sqb-head">
+          <span>叠谱快捷调节（与第 3 步双向同步）</span>
+          <button type="button" class="osf-sqb-close" aria-label="关闭">×</button>
+        </div>
+        <div class="osf-sqb-row">
+          <span class="osf-sqb-cap">声部</span>
+          ${[['merged', '合并'], ['dual_row', '双行'], ['v1_only', '上行'], ['v2_only', '下行']].map(([k, l]) => `<button type="button" data-sqb-voice="${k}" aria-pressed="${curVoice === k}">${l}</button>`).join('')}
+        </div>
+        <div class="osf-sqb-row">
+          <span class="osf-sqb-cap">密度</span>
+          ${[['1bar', '1小节'], ['2bar', '2小节'], ['4bar', '4小节'], ['row', '整行']].map(([k, l]) => `<button type="button" data-sqb-seg="${k}" aria-pressed="${curSeg === k}">${l}</button>`).join('')}
+        </div>
+        <div class="osf-sqb-row">
+          <span class="osf-sqb-cap">动效</span>
+          ${[['cursor', '跟拍'], ['conveyor', '履带'], ['cinematic_dof', '聚焦'], ['beat_bounce', '弹跳']].map(([k, l]) => `<button type="button" data-sqb-flow="${k}" aria-pressed="${curFlow === k}">${l}</button>`).join('')}
+        </div>
+      `;
+      const redrawSync = () => {
+        if (!score.isPublicDemo && typeof persistScoreToBrowserCache === 'function') persistScoreToBrowserCache(score);
+        if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+          renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+        }
+        syncQuickBarEl.hidden = true;
+        globalScope.WorkbenchShell.toggleSyncOverlayQuickBar(lastRect);
+      };
+      syncQuickBarEl.querySelector('.osf-sqb-close').onclick = () => { syncQuickBarEl.hidden = true; };
+      syncQuickBarEl.querySelectorAll('[data-sqb-voice]').forEach((b) => {
+        b.onclick = () => {
+          const md = b.dataset.sqbVoice;
+          state.voiceDisplayMode = md;
+          if (typeof ensureVoiceSplitConfig === 'function') {
+            const vs = ensureVoiceSplitConfig(score);
+            vs.enabled = md === 'dual_row';
+            if (md === 'dual_row') vs.layout = 'dual_row';
+          }
+          if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
+          redrawSync();
+        };
+      });
+      syncQuickBarEl.querySelectorAll('[data-sqb-seg]').forEach((b) => {
+        b.onclick = () => {
+          const k = b.dataset.sqbSeg;
+          cfg.segmentMode = k;
+          state.barsPerRowMode = (k === '1bar' || k === '2bar') ? k : 'auto';
+          redrawSync();
+        };
+      });
+      syncQuickBarEl.querySelectorAll('[data-sqb-flow]').forEach((b) => {
+        b.onclick = () => {
+          cfg.flowMode = b.dataset.sqbFlow;
+          redrawSync();
+        };
+      });
+      syncQuickBarEl.hidden = false;
+    }
   };
 
   if (typeof document !== 'undefined') {

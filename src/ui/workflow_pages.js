@@ -1098,13 +1098,18 @@
 
     const drawChecker = (ctx, x, y, w, h, cell = 14) => {
       ctx.save();
-      const isDarkUi = typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark';
+      const effInk = typeof resolveEffectiveInkForChecker === 'function' ? resolveEffectiveInkForChecker(score) : '#1d1d1f';
+      const toneOv = score?.stageAppearance?.checkerTone || (typeof state !== 'undefined' ? state.checkerToneOverride : 'auto') || 'auto';
+      const tone = typeof computeCheckerToneForInk === 'function'
+        ? computeCheckerToneForInk(effInk, toneOv)
+        : ((typeof document !== 'undefined' && document.documentElement.getAttribute('data-ui-scheme') === 'dark') ? 'dark' : 'light');
+      const isDarkChecker = tone === 'dark';
       ctx.beginPath();
       ctx.rect(x, y, w, h);
       ctx.clip();
-      ctx.fillStyle = isDarkUi ? '#222734' : '#FFFFFF';
+      ctx.fillStyle = isDarkChecker ? '#1E2430' : '#E8EBF0';
       ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = isDarkUi ? '#2C3344' : '#EAECEF';
+      ctx.fillStyle = isDarkChecker ? '#2C3444' : '#CFD5DF';
       for (let yy = y; yy < y + h; yy += cell) {
         for (let xx = x; xx < x + w; xx += cell) {
           if ((((xx - x) / cell + (yy - y) / cell) | 0) % 2 === 0) {
@@ -2892,25 +2897,45 @@
               { id: 'cinematic_dof', label: '小节聚焦' },
               { id: 'beat_bounce', label: '重拍弹跳' }
             ].map((gm) => `<button type="button" data-flow="${gm.id}" aria-pressed="${(cfg.flowMode || 'cursor') === gm.id}">${gm.label}</button>`).join('')}
+          </div>
+          <div class="osf-subdivider">演奏动效叠加</div>
+          <div class="osf-seg-grid-3 osf-fx-addon-grid">
+            ${[
+              { k: 'playedFade', label: '已弹渐隐' },
+              { k: 'nextBarPrelight', label: '下小节预亮' },
+              { k: 'noteHitPulse', label: '逐音符脉冲' },
+              { k: 'barlineSweep', label: '小节线扫光' },
+              { k: 'downbeatBreath', label: '重拍微呼吸' }
+            ].map((fx) => `<button type="button" data-fxflag="${fx.k}" aria-pressed="${Boolean(cfg[fx.k])}">${fx.label}</button>`).join('')}
           </div>` : ''}
-          <div class="osf-subdivider">舞台形态</div>
-          <div class="osf-metro-grid">
-            <button type="button" data-topstage="page" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode !== 'standing')}">多行重排谱</button>
-            <button type="button" data-topstage="guitar_grid" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode === 'standing' && (state.standingInstrumentMode === 'guitar_grid' || (state.standingInstrumentMode === 'auto' && s.notationKind !== 'drum_5' && s.notationKind !== 'jianpu_grand')))}">吉他双卡指板</button>
-            <button type="button" data-topstage="drum_hybrid" aria-pressed="${drumStage}">架子鼓舞台</button>
-            <button type="button" data-topstage="piano_waterfall" aria-pressed="${Boolean(typeof state !== 'undefined' && state.cameraMode === 'standing' && (state.standingInstrumentMode === 'piano_waterfall' || (state.standingInstrumentMode === 'auto' && s.notationKind === 'jianpu_grand')))}">钢琴瀑布流</button>
-          </div>
-          <div class="osf-subdivider">画幅与配色</div>
-          <div class="osf-seg-grid-4">
-            ${['16:9', '9:16', '4:3', '3:4'].map((r) => `<button type="button" data-fxratio="${r}" aria-pressed="${Boolean(typeof state !== 'undefined' && state.ratioKey === r)}">${r}</button>`).join('')}
-          </div>
+          ${(() => {
+            const isScrollAnchorMode = !drumStage && (
+              cfg.flowMode === 'conveyor' ||
+              cfg.flowMode === 'cinematic_dof' ||
+              (typeof state !== 'undefined' && (state.cameraMode === 'ribbon' || state.cameraMode === 'dof'))
+            );
+            if (!isScrollAnchorMode) return '';
+            const ancPct = Math.round(Math.max(0.04, Math.min(0.60, Number(cfg.conveyorAnchorX ?? 0.08))) * 100);
+            return `
+              <div class="osf-subdivider">履带起始锚点</div>
+              <div class="osf-seg-grid-3">
+                ${[
+                  { v: 8, label: '左起 8%' },
+                  { v: 36, label: '1/3 处 36%' },
+                  { v: 50, label: '居中 50%' }
+                ].map((a) => `<button type="button" data-anchorpct="${a.v}" aria-pressed="${Math.abs(ancPct - a.v) <= 1}">${a.label}</button>`).join('')}
+              </div>
+              <label class="osf-slider-row" style="margin-top:6px;">
+                <span>起始位置</span>
+                <input type="range" id="osfFxAnchorX" min="4" max="60" step="1" value="${ancPct}">
+                <output>${ancPct}%</output>
+              </label>
+            `;
+          })()}
           <div class="osf-top-quick-row">
-            ${!drumTrack && !drumStage ? `<label class="osf-inline-capo">
-              <span>变调夹</span>
-              <select id="osfFxCapoSel">
-                ${Array.from({ length: 13 }, (_, i) => `<option value="${i}" ${(s.capo || 0) === i ? 'selected' : ''}>${i === 0 ? '无变调夹' : `Capo ${i}`}</option>`).join('')}
-              </select>
-            </label>` : ''}
+            <button type="button" class="osf-mini-link" data-open-dlpop="fretboard">叠加舞台 / 形态</button>
+            <button type="button" class="osf-mini-link" data-open-dlpop="fx">谱面配色</button>
+            <button type="button" class="osf-mini-link" data-open-dlpop="metronome">节拍器与试听</button>
             <button type="button" class="osf-mini-link" id="osfFxOpenTypoQuick">字体与配色精调</button>
           </div>
         </section>
@@ -2999,66 +3024,16 @@
           ` : ''}
         </section>`;
       })()}
-      <section class="studio-subcard">
+      <section class="studio-subcard osf-compact-link-card">
         <div class="osf-card-head">
-          <span>节拍器试听与图形化叠加</span>
+          <span>节拍器与舞台层已统一至顶栏</span>
           <span class="osf-src-badge">${Math.round(s.bpm || 96)} BPM · ${s.beatsPerBar || 4}/${s.beatUnit || 4}</span>
         </div>
-        <div class="osf-metro-audio-bar">
-          <button type="button" id="osfMvPlayFollow" class="osf-mv-play-btn" aria-pressed="${Boolean(typeof state !== 'undefined' && state.isPlaying)}">
-            ${(typeof state !== 'undefined' && state.isPlaying) ? '暂停舞台跟拍' : '播放舞台跟拍'}
-          </button>
-          <button type="button" id="osfMvSoundToggle" aria-pressed="${Boolean(typeof state === 'undefined' || state.metronomeEnabled)}">
-            ${(typeof state === 'undefined' || state.metronomeEnabled) ? '节拍声：开' : '节拍声：静音'}
-          </button>
-          <button type="button" id="osfMvToneToggle" title="切换节拍器音色">
-            ${(typeof state !== 'undefined' && state.metroTone === 'sine') ? '电子 Click' : '木鱼强拍'}
-          </button>
-          <button type="button" id="osfMvPreviewClick" title="立即试听两拍节拍器声音">试听两拍</button>
+        <div class="osf-batch-row">
+          <button type="button" class="osf-mini-link" data-open-dlpop="metronome">打开节拍器设置</button>
+          <button type="button" class="osf-mini-link" data-open-dlpop="fretboard">打开叠加舞台</button>
+          <button type="button" class="osf-mini-link" data-open-dlpop="videobg">实时视频叠加</button>
         </div>
-        <label class="osf-slider-row" style="margin-bottom:8px;">
-          <span>节拍器音量</span>
-          <input type="range" id="osfMvAudioVol" min="0.1" max="1.4" step="0.05" value="${typeof state !== 'undefined' ? (state.metroVolume ?? 0.85) : 0.85}">
-          <output>${Math.round(((typeof state !== 'undefined' ? (state.metroVolume ?? 0.85) : 0.85)) * 100)}%</output>
-        </label>
-        <div class="osf-metro-grid">
-          ${[
-            { id: 'off', label: '关闭' },
-            { id: 'barline_pulse', label: '小节线闪烁' },
-            { id: 'corner_pendulum', label: '角标摆锤' },
-            { id: 'corner_dots', label: '角标节拍灯' },
-            { id: 'conducting', label: '指挥图式轨迹' },
-            { id: 'both', label: '闪烁+摆锤' }
-          ].map((it) => `<button type="button" data-mvmode="${it.id}" aria-pressed="${mv.mode === it.id}">${it.label}</button>`).join('')}
-        </div>
-        ${mv.mode !== 'off' ? `
-          ${mv.mode !== 'barline_pulse' ? `
-            <div class="osf-seg-grid-4" style="margin-top:8px;">
-              ${[
-                { id: 'top-left', label: '左上角' },
-                { id: 'top-right', label: '右上角' },
-                { id: 'bottom-left', label: '左下角' },
-                { id: 'bottom-right', label: '右下角' }
-              ].map((cn) => `<button type="button" data-mvcorner="${cn.id}" aria-pressed="${(mv.corner || 'top-right') === cn.id}">${cn.label}</button>`).join('')}
-            </div>
-            ${mv.mode !== 'both' ? `
-              <label class="osf-check-row" style="margin-top:6px;">
-                <input type="checkbox" id="osfMvBarlineFlash" ${mv.barlineFlash ? 'checked' : ''}>
-                <span>同时叠加小节线脉冲闪烁</span>
-              </label>
-            ` : ''}
-          ` : ''}
-          <label class="osf-slider-row">
-            <span>节拍器尺寸</span>
-            <input type="range" id="osfMvScale" min="0.7" max="1.5" step="0.05" value="${mv.scale ?? 1.0}">
-            <output>${Math.round((mv.scale ?? 1.0) * 100)}%</output>
-          </label>
-          <label class="osf-slider-row">
-            <span>不透明度</span>
-            <input type="range" id="osfMvAlpha" min="0.4" max="1.0" step="0.04" value="${mv.opacity ?? 0.92}">
-            <output>${Math.round((mv.opacity ?? 0.92) * 100)}%</output>
-          </label>
-        ` : ''}
       </section>
 
       <section class="studio-subcard osf-lab-crimson-card">
@@ -3157,6 +3132,14 @@
         commitFx(true);
       };
     }
+    for (const b of wrap.querySelectorAll('[data-fxflag]')) {
+      b.onclick = () => {
+        const curCfg = typeof ensureScoreMotionConfig === 'function' ? ensureScoreMotionConfig(s) : cfg;
+        const k = b.dataset.fxflag;
+        curCfg[k] = !curCfg[k];
+        commitFx(true);
+      };
+    }
     for (const b of wrap.querySelectorAll('[data-segmode]')) {
       b.onclick = () => {
         const curCfg = typeof ensureScoreMotionConfig === 'function' ? ensureScoreMotionConfig(s) : cfg;
@@ -3173,8 +3156,8 @@
         if (k === 'page') {
           state.cameraMode = 'page';
           s.designCamera = 'page';
-          s.designOverlay = 'ribbon';
-          state.vidOverlayKind = 'ribbon';
+          s.designOverlay = 'follow_stage';
+          state.vidOverlayKind = 'follow_stage';
         } else {
           state.cameraMode = 'standing';
           state.standingInstrumentMode = k;
@@ -3259,6 +3242,30 @@
       fxTypoQuick.onclick = () => {
         if (typeof showFlowTools === 'function') showFlowTools('字体与配色');
       };
+    }
+    for (const b of wrap.querySelectorAll('[data-open-dlpop]')) {
+      b.onclick = () => {
+        window.StageDirectEditor?.openPopover?.(b.dataset.openDlpop);
+      };
+    }
+    for (const b of wrap.querySelectorAll('[data-anchorpct]')) {
+      b.onclick = () => {
+        const curCfg = typeof ensureScoreMotionConfig === 'function' ? ensureScoreMotionConfig(s) : cfg;
+        curCfg.conveyorAnchorX = Math.max(0.04, Math.min(0.60, (Number(b.dataset.anchorpct) || 8) / 100));
+        commitFx(true);
+      };
+    }
+    const fxAnchorInp = wrap.querySelector('#osfFxAnchorX');
+    if (fxAnchorInp) {
+      fxAnchorInp.oninput = () => {
+        const v = Math.max(4, Math.min(60, Number(fxAnchorInp.value) || 8));
+        const curCfg = typeof ensureScoreMotionConfig === 'function' ? ensureScoreMotionConfig(s) : cfg;
+        curCfg.conveyorAnchorX = v / 100;
+        const out = fxAnchorInp.parentElement?.querySelector('output');
+        if (out) out.textContent = `${v}%`;
+        redrawLivePreview(s);
+      };
+      fxAnchorInp.onchange = () => WorkflowPrefs.saveFromScore(s);
     }
     for (const b of wrap.querySelectorAll('[data-bchunk]')) {
       b.onclick = () => {

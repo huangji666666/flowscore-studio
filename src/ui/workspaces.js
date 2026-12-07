@@ -390,7 +390,7 @@ function refreshProjectWorkspace(changed) {
     if (!savedDesign.standingInstrumentMode && (s.isPublicDemo || s.designCamera === 'standing')) {
       state.standingInstrumentMode = s.designStandingInstrument || 'auto';
     }
-    state.vidOverlayKind = s.matteOnly ? 'orig_alpha' : s.designOverlay || 'ribbon';
+    state.vidOverlayKind = s.matteOnly ? 'orig_alpha' : (s.designOverlay === 'ribbon' && s.designOverlayExplicit !== 'ribbon' ? 'follow_stage' : (s.designOverlay || 'follow_stage'));
   }
   if (changed && s.matteOnly && key === 'editor') {
     goWorkspace('design');
@@ -832,7 +832,7 @@ function installProjectWorkspaces() {
         ? 'orig_alpha'
         : state.cameraMode === 'standing'
           ? 'standing'
-          : 'ribbon';
+          : 'follow_stage';
     state.vidOverlayKind = s.designOverlay;
     persistScoreToBrowserCache(s);
   });

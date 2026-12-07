@@ -526,7 +526,10 @@
      if (!verStr.startsWith('FICHIER GUITAR') || !verMatch || !['3','4','5'].includes(verMatch[1])) return null;
      const vMaj = parseInt(verMatch[1], 10);
      const vMin = parseInt(verMatch[2], 10);
-     const title = readIntByteSizeString() || fileName.replace(/\.[^.]+$/, '');
+     const rawTitle = (readIntByteSizeString() || '').trim();
+     const fileStem = fileName.replace(/\.[^.]+$/, '');
+     const hasAuthoredTitle = typeof isRealAuthoredTitle === 'function' ? isRealAuthoredTitle(rawTitle) : Boolean(rawTitle);
+     const title = hasAuthoredTitle ? rawTitle : fileStem;
      const subtitle = readIntByteSizeString();
      const artist = readIntByteSizeString();
      readIntByteSizeString(); // album
@@ -788,6 +791,9 @@
       id: `gp345_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       badge: `GP${vMaj} · ${title.slice(0, 10)}`,
       title,
+      hasAuthoredTitle,
+      hasAuthoredSubtitle: Boolean((artist || subtitle || '').trim()),
+      sourceFileStem: fileStem,
       subtitle: [artist, subtitle, `Guitar Pro v${vMaj} 原生二进制解析 · ${measures.length} 小节`].filter(Boolean).join(' · '),
       bpm,
       beatsPerBar: measureHeaders[0] ? measureHeaders[0].num : 4,
@@ -928,11 +934,16 @@
       }
       measures.push({ bar: bIdx + 1, row: Math.floor(bIdx / 4), chord: '', isFinalBar: bIdx === totalBars - 1, events: evs });
      }
-     const title = fileName.replace(/\.[^.]+$/, '') || trackTitle || 'MIDI 导入曲谱';
+     const fileStem = fileName.replace(/\.[^.]+$/, '');
+     const hasAuthoredTitle = typeof isRealAuthoredTitle === 'function' ? isRealAuthoredTitle(trackTitle) : false;
+     const title = fileStem || trackTitle || 'MIDI 导入曲谱';
      return {
       id: `midi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       badge: `MIDI · ${title.slice(0, 10)}`,
       title,
+      hasAuthoredTitle,
+      hasAuthoredSubtitle: false,
+      sourceFileStem: fileStem,
       subtitle: `MIDI 多轨解析 · ${bpm} BPM · 共 ${measures.length} 小节`,
       bpm,
       beatsPerBar,
@@ -1131,7 +1142,8 @@
      const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
      if (doc.querySelector('parsererror') || (['gpx','gp_zip'].includes(kind) && doc.documentElement.localName !== 'GPIF')) return null;
      const rawTitle = ((doc.querySelector('Score > Title, work-title, movement-title') || {}).textContent || '').trim();
-     const title = rawTitle || baseTitle;
+     const hasAuthoredTitle = typeof isRealAuthoredTitle === 'function' ? isRealAuthoredTitle(rawTitle) : Boolean(rawTitle);
+     const title = hasAuthoredTitle ? rawTitle : baseTitle;
      const subArtist = ((doc.querySelector('Score > Artist, creator[type="composer"]') || {}).textContent || '').trim();
      const subTabber = ((doc.querySelector('Score > Tabber') || {}).textContent || '').trim();
      const subInstr  = ((doc.querySelector('Score > Instructions, Score > Notices') || {}).textContent || '').trim();
@@ -1502,6 +1514,9 @@
        id: `sym_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
        badge: `数字谱 · ${title.slice(0, 10)}`,
        title,
+       hasAuthoredTitle,
+       hasAuthoredSubtitle: Boolean(subArtist),
+       sourceFileStem: baseTitle,
        subtitle: subParts.join(' · '),
        bpm,
        beatsPerBar,
@@ -1834,6 +1849,9 @@
        id: newId,
        badge: `${cleanTitle.slice(0, 12)}`,
        title: cleanTitle,
+       hasAuthoredTitle: false,
+       hasAuthoredSubtitle: false,
+       sourceFileStem: cleanTitle,
        subtitle: `${staffKindLabel} · ${detectedBeatsPerBar}/${detectedBeatUnit}拍 · 共 ${allMeasures.length} 小节 ${totalEvs} 音符${capoVal ? ` · Capo ${capoVal}` : ''}`,
        bpm: finalBpm,
        beatsPerBar: detectedBeatsPerBar,
@@ -2504,11 +2522,45 @@
      }
      syncTransportUI();
     }
+    function syncStageBackdropVideoTime(score, scoreTimeSec, isPlayingNow) {
+     if (!state.stageVideoBackdrop || !state.vidElement || state.vidUsingSynthetic4K) return;
+     const v = state.vidElement;
+     const dur = Number(v.duration);
+     if (!Number.isFinite(dur) || dur <= 0.1) return;
+     const rawMediaT = (typeof ScoreTimeMap !== 'undefined' && ScoreTimeMap?.scoreTimeToMediaTime)
+      ? ScoreTimeMap.scoreTimeToMediaTime(score, Math.max(0, scoreTimeSec || 0))
+      : (Math.max(0, scoreTimeSec || 0) + (Number(state.vidScoreOffsetSec) || 0));
+     const targetT = state.vidLoopBgToFullScore
+      ? (((rawMediaT % dur) + dur) % dur)
+      : Math.max(0, Math.min(dur - 0.02, rawMediaT));
+     const spd = Math.max(0.25, Math.min(2.5, Number(state.speed) || 1));
+     if (isPlayingNow) {
+      v.playbackRate = spd;
+      const hasBgmAudio = typeof BgmRuntime !== 'undefined' && BgmRuntime?.buffers?.has?.(score?.id);
+      v.muted = Boolean(hasBgmAudio);
+      if (Math.abs((v.currentTime || 0) - targetT) > 0.28) {
+       try { v.currentTime = targetT; } catch (_) {}
+      }
+      if (v.paused && scoreTimeSec >= 0) {
+       try { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (_) {}
+      }
+     } else {
+      if (!v.paused) {
+       try { v.pause(); } catch (_) {}
+      }
+      if (Math.abs((v.currentTime || 0) - targetT) > 0.04) {
+       try { v.currentTime = targetT; } catch (_) {}
+      }
+     }
+    }
     function syncTransportUI(playbackFrame = false) {
      const _scSync = getActiveScore();
      if(document.readyState!=='loading'){
       if (!playbackFrame) syncNotationLayers();
       syncBacking(_scSync);
+      if (state.stageVideoBackdrop && window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+       syncStageBackdropVideoTime(_scSync, state.currentTimeSec, Boolean(state.isPlaying));
+      }
      }
      const _bpmInp = document.getElementById('stageBpmDirectInput');
      if (_scSync && _bpmInp && document.activeElement !== _bpmInp) {
@@ -2647,6 +2699,9 @@
       BgmRuntime.start(s, ScoreTimeMap.scoreTimeToMediaTime(s, state.currentTimeSec), spd);
      }
      state.isPlaying = true;
+     if (state.stageVideoBackdrop && window.WorkbenchShell?.getActiveStep?.() === 'stage') {
+      syncStageBackdropVideoTime(s, state.currentTimeSec, true);
+     }
      window.MixMasterEngine?.LiveMixBus.startLoop();
      state.lastFrameTs = 0;
      nextPlaybackPaint = 0;
@@ -2659,6 +2714,9 @@
     function stopPlayback() {
      document.getElementById('gpBackingAudio')?.pause();
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.stop === 'function') BgmRuntime.stop();
+     if (state.stageVideoBackdrop && state.vidElement && !state.vidUsingSynthetic4K && !state.vidElement.paused) {
+      try { state.vidElement.pause(); } catch (_) {}
+     }
      state.isPlaying = false;
      if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
      document.getElementById('iconPlay').classList.remove('hidden');
@@ -3520,7 +3578,7 @@
      });
     }
     window.addEventListener('resize', queueStageResize);
- const CURRENT_APP_VERSION = '29.4.0';
+    const CURRENT_APP_VERSION = '29.5.0';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {

@@ -124,7 +124,7 @@
     if (!waveCanvas || !waveCtx) return;
     const score = getScore();
     if (!score || typeof ensureScoreAudioSync !== 'function') return;
-    const rect = waveCanvas.getBoundingClientRect();
+    const rect = window.OsfViewport?.getLogicalRect ? window.OsfViewport.getLogicalRect(waveCanvas) : waveCanvas.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cssW = Math.max(240, Math.round(rect.width || 600));
     const cssH = Math.max(106, Math.round(rect.height || 116));
@@ -372,6 +372,26 @@
           c.fillText('OUT', Math.max(2, outX - 21), rulerH + 6);
         }
       }
+      if (score?.clipScoreTrim?.enabled && typeof window.getScoreClipTrimBoundsSec === 'function') {
+        const sb = window.getScoreClipTrimBoundsSec(score);
+        if (sb) {
+          const toMedia = (st) => (typeof ScoreTimeMap !== 'undefined' && ScoreTimeMap?.scoreTimeToMediaTime)
+            ? ScoreTimeMap.scoreTimeToMediaTime(score, st)
+            : (st + (Number(state.vidScoreOffsetSec) || 0));
+          const sx0 = toX(toMedia(sb.startSec));
+          const sx1 = toX(toMedia(sb.endSec));
+          const bandY = Math.max(rulerH + 14, cssH - 22);
+          c.fillStyle = 'rgba(245, 158, 11, 0.24)';
+          c.fillRect(Math.max(0, sx0), bandY, Math.max(4, Math.min(cssW, sx1) - Math.max(0, sx0)), 18);
+          c.strokeStyle = '#D97706';
+          c.lineWidth = 1.8;
+          c.strokeRect(Math.max(0, sx0), bandY, Math.max(4, Math.min(cssW, sx1) - Math.max(0, sx0)), 18);
+          c.fillStyle = '#B45309';
+          c.font = '700 8px Inter, sans-serif';
+          c.textAlign = 'left';
+          c.fillText(`谱 M${sb.startBar}-M${sb.endBar}`, Math.max(4, sx0 + 4), bandY + 9);
+        }
+      }
     }
 
     // Live Playhead
@@ -395,11 +415,13 @@
     c.restore();
   }
 
-  function hitTestAnchorPin(score, clientX) {
+  function hitTestAnchorPin(score, clientX, clientY = 0) {
     if (!waveCanvas || typeof ScoreTimeMap === 'undefined') return null;
-    const rect = waveCanvas.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width);
-    const relX = clientX - rect.left;
+    const mp = window.OsfViewport?.mapClientPoint
+      ? window.OsfViewport.mapClientPoint(clientX, clientY, waveCanvas)
+      : (() => { const r = waveCanvas.getBoundingClientRect(); return { x: clientX - r.left, width: Math.max(1, r.width) }; })();
+    const cssW = Math.max(1, mp.width);
+    const relX = mp.x;
     const sync = ensureScoreAudioSync(score);
     const dur = getMediaDuration(score);
     const visDur = dur / zoomLevel;
@@ -419,10 +441,12 @@
     return best;
   }
 
-  function clientXToMediaSec(score, clientX) {
-    const rect = waveCanvas.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width);
-    const norm = Math.max(0, Math.min(1, (clientX - rect.left) / cssW));
+  function clientXToMediaSec(score, clientX, clientY = 0) {
+    const mp = window.OsfViewport?.mapClientPoint
+      ? window.OsfViewport.mapClientPoint(clientX, clientY, waveCanvas)
+      : (() => { const r = waveCanvas.getBoundingClientRect(); return { x: clientX - r.left, width: Math.max(1, r.width) }; })();
+    const cssW = Math.max(1, mp.width);
+    const norm = Math.max(0, Math.min(1, mp.x / cssW));
     const dur = getMediaDuration(score);
     const visDur = dur / zoomLevel;
     const startSec = Math.max(0, Math.min(dur - visDur, scrollNorm * Math.max(0, dur - visDur)));
@@ -592,6 +616,29 @@
     waveCanvas = waveBox.querySelector('canvas');
     waveCtx = waveCanvas.getContext('2d');
 
+    const nBarsAll = Math.max(1, score.measures?.length || 1);
+    const ct = typeof ensureScoreClipTrim === 'function'
+      ? ensureScoreClipTrim(score)
+      : (score.clipScoreTrim ||= { enabled: false, startBar: 1, endBar: nBarsAll, startSec: 0, endSec: 0, locked: false });
+    const durNow = Math.max(1, getMediaDuration(score));
+    const dualTrimBar = document.createElement('div');
+    dualTrimBar.className = 'osf-tl-dualtrim';
+    dualTrimBar.innerHTML = `
+      <div class="osf-tl-dt-row">
+        <span class="osf-tl-dt-tag is-vid">视频/伴奏轨</span>
+        <label>IN <input type="range" id="osfDtVidIn" min="0" max="${Math.max(0.5, durNow - 0.5).toFixed(1)}" step="0.1" value="${(Number(state?.vidTrimIn) || 0).toFixed(1)}"><b>${(Number(state?.vidTrimIn) || 0).toFixed(1)}s</b></label>
+        <label>OUT <input type="range" id="osfDtVidOut" min="0.5" max="${durNow.toFixed(1)}" step="0.1" value="${Math.min(durNow, Number(state?.vidTrimOut) || durNow).toFixed(1)}"><b>${Math.min(durNow, Number(state?.vidTrimOut) || durNow).toFixed(1)}s</b></label>
+      </div>
+      <div class="osf-tl-dt-row">
+        <span class="osf-tl-dt-tag is-score">曲谱轨裁切</span>
+        <button type="button" id="osfDtScoreToggle" aria-pressed="${Boolean(ct.enabled)}">${ct.enabled ? '已启用' : '全曲'}</button>
+        <label>起 <input type="range" id="osfDtBarIn" min="1" max="${nBarsAll}" step="1" value="${ct.startBar}" ${ct.locked ? 'disabled' : ''}><b>M${ct.startBar}</b></label>
+        <label>止 <input type="range" id="osfDtBarOut" min="1" max="${nBarsAll}" step="1" value="${ct.endBar}" ${ct.locked ? 'disabled' : ''}><b>M${ct.endBar}</b></label>
+        <button type="button" id="osfDtScoreLock" aria-pressed="${Boolean(ct.locked)}">${ct.locked ? '已锁定' : '锁定'}</button>
+        <button type="button" id="osfDtScoreReset">重置</button>
+      </div>
+    `;
+
     // Precision Nudge, Zoom, A-B Loop & Speed Row
     const subBar = document.createElement('div');
     subBar.className = 'osf-tl-subbar';
@@ -647,7 +694,7 @@
       mixerBox.append(chEl);
     }
 
-    root.append(barTop, waveBox, subBar, mixerBox);
+    root.append(barTop, dualTrimBar, waveBox, subBar, mixerBox);
     container.append(root);
 
     // Bind Toolbar Actions
@@ -728,6 +775,66 @@
         }
         syncTrimInputs();
         showToast?.(`已恢复完整裁剪区间 (0.0s ~ ${dur.toFixed(1)}s)`);
+      };
+    }
+    const dtVidIn = dualTrimBar.querySelector('#osfDtVidIn');
+    const dtVidOut = dualTrimBar.querySelector('#osfDtVidOut');
+    if (dtVidIn) {
+      dtVidIn.oninput = () => {
+        const v = Number(dtVidIn.value) || 0;
+        const out = Number(state?.vidTrimOut) || durNow;
+        state.vidTrimIn = +Math.max(0, Math.min(out - 0.5, v)).toFixed(2);
+        const b = dtVidIn.parentElement?.querySelector('b');
+        if (b) b.textContent = `${state.vidTrimIn.toFixed(1)}s`;
+        syncTrimInputs();
+      };
+    }
+    if (dtVidOut) {
+      dtVidOut.oninput = () => {
+        const v = Number(dtVidOut.value) || durNow;
+        const inn = Number(state?.vidTrimIn) || 0;
+        state.vidTrimOut = +Math.max(inn + 0.5, Math.min(durNow, v)).toFixed(2);
+        const b = dtVidOut.parentElement?.querySelector('b');
+        if (b) b.textContent = `${state.vidTrimOut.toFixed(1)}s`;
+        syncTrimInputs();
+      };
+    }
+    const commitScoreTrim = (reRender = false) => {
+      ct.startSec = 0;
+      ct.endSec = 0;
+      if (typeof persistScoreToBrowserCache === 'function' && !score.isPublicDemo) persistScoreToBrowserCache(score);
+      if (state?.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
+        renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
+      }
+      drawWaveformCanvas();
+      if (reRender) renderInto(container, isCompact);
+    };
+    const dtScTog = dualTrimBar.querySelector('#osfDtScoreToggle');
+    if (dtScTog) dtScTog.onclick = () => { ct.enabled = !ct.enabled; commitScoreTrim(true); };
+    const dtScLock = dualTrimBar.querySelector('#osfDtScoreLock');
+    if (dtScLock) dtScLock.onclick = () => { ct.locked = !ct.locked; commitScoreTrim(true); };
+    const dtScRst = dualTrimBar.querySelector('#osfDtScoreReset');
+    if (dtScRst) dtScRst.onclick = () => { ct.enabled = false; ct.locked = false; ct.startBar = 1; ct.endBar = nBarsAll; commitScoreTrim(true); };
+    const dtBarIn = dualTrimBar.querySelector('#osfDtBarIn');
+    const dtBarOut = dualTrimBar.querySelector('#osfDtBarOut');
+    if (dtBarIn) {
+      dtBarIn.oninput = () => {
+        if (ct.locked) return;
+        ct.enabled = true;
+        ct.startBar = Math.max(1, Math.min(ct.endBar, Math.round(Number(dtBarIn.value) || 1)));
+        const b = dtBarIn.parentElement?.querySelector('b');
+        if (b) b.textContent = `M${ct.startBar}`;
+        commitScoreTrim(false);
+      };
+    }
+    if (dtBarOut) {
+      dtBarOut.oninput = () => {
+        if (ct.locked) return;
+        ct.enabled = true;
+        ct.endBar = Math.max(ct.startBar, Math.min(nBarsAll, Math.round(Number(dtBarOut.value) || nBarsAll)));
+        const b = dtBarOut.parentElement?.querySelector('b');
+        if (b) b.textContent = `M${ct.endBar}`;
+        commitScoreTrim(false);
       };
     }
     const clearBtn = barTop.querySelector('.osf-tl-clear-bgm');
@@ -871,9 +978,11 @@
     let scrubbing = false;
     waveCanvas.addEventListener('pointerdown', (e) => {
       try { waveCanvas.setPointerCapture(e.pointerId); } catch (_) {}
-      const rect = waveCanvas.getBoundingClientRect();
-      const relY = e.clientY - rect.top;
-      const hitBar = hitTestAnchorPin(score, e.clientX);
+      const mp = window.OsfViewport?.mapClientPoint
+        ? window.OsfViewport.mapClientPoint(e.clientX, e.clientY, waveCanvas)
+        : (() => { const r = waveCanvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, width: r.width }; })();
+      const relY = mp.y;
+      const hitBar = hitTestAnchorPin(score, e.clientX, e.clientY);
       if (hitBar !== null && relY < trackSplitY) {
         draggingBar = hitBar;
         selectedAnchorBar = hitBar;
@@ -882,18 +991,18 @@
       }
       if (relY >= trackSplitY) {
         draggingWholeTrack = true;
-        dragStartX = e.clientX;
+        dragStartX = window.OsfViewport?.isForcedLandscape?.() ? e.clientY : e.clientX;
         origDownbeat = Number(sync.downbeatSec) || 0;
         origAnchors = (sync.anchors || []).map((a) => ({ ...a }));
         waveCanvas.style.cursor = 'grabbing';
         return;
       }
       scrubbing = true;
-      seekToMediaTime(score, clientXToMediaSec(score, e.clientX));
+      seekToMediaTime(score, clientXToMediaSec(score, e.clientX, e.clientY));
     });
     waveCanvas.addEventListener('pointermove', (e) => {
       if (draggingBar !== null) {
-        const t = Math.max(0, +clientXToMediaSec(score, e.clientX).toFixed(3));
+        const t = Math.max(0, +clientXToMediaSec(score, e.clientX, e.clientY).toFixed(3));
         if (draggingBar === 1) sync.downbeatSec = t;
         else {
           const found = sync.anchors.find((a) => a.bar === draggingBar);
@@ -904,10 +1013,11 @@
         if (anchorInfoEl) anchorInfoEl.textContent = `选中 M${draggingBar} · ${formatSec(t)}`;
         drawWaveformCanvas();
       } else if (draggingWholeTrack) {
-        const rect = waveCanvas.getBoundingClientRect();
+        const rect = window.OsfViewport?.getLogicalRect ? window.OsfViewport.getLogicalRect(waveCanvas) : waveCanvas.getBoundingClientRect();
         const dur = getMediaDuration(score);
         const visDur = dur / zoomLevel;
-        const dt = ((e.clientX - dragStartX) / Math.max(1, rect.width)) * visDur;
+        const curCoord = window.OsfViewport?.isForcedLandscape?.() ? e.clientY : e.clientX;
+        const dt = ((curCoord - dragStartX) / Math.max(1, rect.width)) * visDur;
         const nextDown = Math.max(0, +(origDownbeat + dt).toFixed(3));
         const actualDt = nextDown - origDownbeat;
         sync.downbeatSec = nextDown;
