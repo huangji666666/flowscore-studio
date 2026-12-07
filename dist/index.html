@@ -9,7 +9,7 @@
   <title>流动谱面工作箱 v29.5.0 · 开源离线动态曲谱、音画对轨与混音工作站</title>
   <meta name="description" content="流动谱面工作箱：纯离线可商用开源动态曲谱、音画对轨与多轨混音工作站，支持 GP3–GP8/MusicXML/PDF/图片透明抠图、高清矢量鼓组落点舞台、Pro-Q3 参量均衡多轨混音与 4K 超采样同步导出。" />
   <meta name="theme-color" content="#F3F4F7" />
-  <meta name="osf-build-hash" content="7f1a000f51933eb22519b3f180c240d8949f13241c51eb84adcf1a4723181361" />
+  <meta name="osf-build-hash" content="954674b5b2a8c9052eb50a83208ceeb1ec74edf4a55b4ebc510a0488db5a1dda" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="流动谱面工作箱 · 开源离线动态曲谱、音画对轨与混音工作站" />
   <meta property="og:description" content="纯浏览器端零上传离线运行：曲谱透明抠图、视频叠谱对轨、矢量鼓组落点、Pro-Q3 黑洞陷波多轨混音、无版权风险 SIL OFL 字体商用安全导出。" />
@@ -53567,7 +53567,7 @@ const TUNING_PRESETS = {
         rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
       const _stIn=alignedScoreTime(state.vidTrimIn)+.0001;
-      if(recordScore && isScoreTimeInsideClipTrim(score,_stIn))monitorMix(_stIn);
+      if(recordScore)monitorMix(_stIn);
         const t0 = performance.now();
         const iv = setInterval(() => {
          const el = (performance.now() - t0) / 1000;
@@ -53577,7 +53577,7 @@ const TUNING_PRESETS = {
          try {paint(state.vidTrimIn + el);}
          catch (error) {clearInterval(iv);rec.stop();reject(error);return;}
       const _stEl=alignedScoreTime(state.vidTrimIn+el);
-      if(recordScore && isScoreTimeInsideClipTrim(score,_stEl))monitorMix(_stEl);
+      if(recordScore)monitorMix(_stEl);
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
         }, 33);
@@ -56302,6 +56302,7 @@ async function addClipAudio(mux, score, duration) {
           for (const n of ev.notes || []) {
             const at = (bar + ev.beat) * getSecPerBeat(score) + (score.mixOffsets?.[n.trackId] || 0);
             if (at < from - 0.00001 || at >= to || n.isTiedDest) continue;
+            if (typeof window !== 'undefined' && typeof window.isScoreTimeInsideClipTrim === 'function' && !window.isScoreTimeInsideClipTrim(score, at)) continue;
             synthScheduleTime = toVideoTime(at) - start;
             playGuitarNotes({ ...ev, notes: [n] }, score);
           }
@@ -57629,6 +57630,7 @@ function monitorMix(time) {
     previous = state.mixPreviousTime;
   state.mixPreviousTime = time;
   if (s.matteOnly || s.mixSound === false || time < 0) return;
+  if (typeof window !== 'undefined' && typeof window.isScoreTimeInsideClipTrim === 'function' && !window.isScoreTimeInsideClipTrim(s, time)) return;
   const from = previous == null || time < previous || time - previous > 0.35 ? time - 0.04 : previous;
   const seconds = getSecPerBeat(s);
   let start = 0;
@@ -59890,7 +59892,8 @@ installProjectWorkspaces();
       if (!el || typeof el.getBoundingClientRect !== 'function') return { width: 1, height: 1, left: 0, top: 0 };
       const r = el.getBoundingClientRect();
       if (OsfViewport.isForcedLandscape()) {
-        return { width: Math.max(1, r.height), height: Math.max(1, r.width), left: r.top, top: r.left, _raw: r };
+        const physW = OsfViewport.getPhysicalSize().w;
+        return { width: Math.max(1, r.height), height: Math.max(1, r.width), left: r.top, top: physW - r.right, _raw: r };
       }
       return { width: Math.max(1, r.width), height: Math.max(1, r.height), left: r.left, top: r.top, _raw: r };
     },
@@ -60967,8 +60970,11 @@ installProjectWorkspaces();
                 <button type="button" class="osf-lane-mute" data-dl-vmute="laneA" aria-pressed="${vsCfg.laneA.muted}">${vsCfg.laneA.muted ? '已静音' : '发声中'}</button>
               </div>
               <div class="osf-voice-lane-sels">
-                <label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
-                <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+                ${OsfViewport.isForcedLandscape()
+                  ? `<div class="osf-dl-chip-row"><span class="osf-dl-row-cap">轨道/声部</span>${splitInfo.sources.map((s) => `<button type="button" data-dl-vsrc="laneA:${esc(s.id)}" aria-pressed="${vsCfg.laneA.source === s.id}">${esc(s.label)}</button>`).join('')}</div>
+                     <div class="osf-dl-chip-row"><span class="osf-dl-row-cap">谱面显示</span>${staffModes.map((m) => `<button type="button" data-dl-vmode="laneA:${m.id}" aria-pressed="${vsCfg.laneA.staffMode === m.id}">${m.label}</button>`).join('')}</div>`
+                  : `<label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                     <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>`}
               </div>
             </div>
             <div class="osf-voice-lane-box is-lane-b">
@@ -60977,8 +60983,11 @@ installProjectWorkspaces();
                 <button type="button" class="osf-lane-mute" data-dl-vmute="laneB" aria-pressed="${vsCfg.laneB.muted}">${vsCfg.laneB.muted ? '已静音' : '发声中'}</button>
               </div>
               <div class="osf-voice-lane-sels">
-                <label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
-                <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+                ${OsfViewport.isForcedLandscape()
+                  ? `<div class="osf-dl-chip-row"><span class="osf-dl-row-cap">轨道/声部</span>${splitInfo.sources.map((s) => `<button type="button" data-dl-vsrc="laneB:${esc(s.id)}" aria-pressed="${vsCfg.laneB.source === s.id}">${esc(s.label)}</button>`).join('')}</div>
+                     <div class="osf-dl-chip-row"><span class="osf-dl-row-cap">谱面显示</span>${staffModes.map((m) => `<button type="button" data-dl-vmode="laneB:${m.id}" aria-pressed="${vsCfg.laneB.staffMode === m.id}">${m.label}</button>`).join('')}</div>`
+                  : `<label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                     <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>`}
               </div>
             </div>
           </div>
@@ -61809,6 +61818,23 @@ installProjectWorkspaces();
       if (selBSrc) selBSrc.onchange = () => { vs.laneB.source = selBSrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
       if (selAMode) selAMode.onchange = () => { vs.laneA.staffMode = selAMode.value; commitVoice(true, false); };
       if (selBMode) selBMode.onchange = () => { vs.laneB.staffMode = selBMode.value; commitVoice(true, false); };
+      popRoot.querySelectorAll('[data-dl-vsrc]').forEach((b) => {
+        b.onclick = () => {
+          const idx = b.dataset.dlVsrc.indexOf(':');
+          const key = b.dataset.dlVsrc.slice(0, idx);
+          vs[key].source = b.dataset.dlVsrc.slice(idx + 1);
+          vs.enabled = true; state.voiceDisplayMode = vs.layout;
+          commitVoice(true, true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+        b.onclick = () => {
+          const idx = b.dataset.dlVmode.indexOf(':');
+          const key = b.dataset.dlVmode.slice(0, idx);
+          vs[key].staffMode = b.dataset.dlVmode.slice(idx + 1);
+          commitVoice(true, false);
+        };
+      });
       popRoot.querySelectorAll('[data-dl-vmute]').forEach((b) => {
         b.onclick = () => {
           const key = b.dataset.dlVmute;

@@ -103,7 +103,8 @@
       if (!el || typeof el.getBoundingClientRect !== 'function') return { width: 1, height: 1, left: 0, top: 0 };
       const r = el.getBoundingClientRect();
       if (OsfViewport.isForcedLandscape()) {
-        return { width: Math.max(1, r.height), height: Math.max(1, r.width), left: r.top, top: r.left, _raw: r };
+        const physW = OsfViewport.getPhysicalSize().w;
+        return { width: Math.max(1, r.height), height: Math.max(1, r.width), left: r.top, top: physW - r.right, _raw: r };
       }
       return { width: Math.max(1, r.width), height: Math.max(1, r.height), left: r.left, top: r.top, _raw: r };
     },
@@ -1180,8 +1181,11 @@
                 <button type="button" class="osf-lane-mute" data-dl-vmute="laneA" aria-pressed="${vsCfg.laneA.muted}">${vsCfg.laneA.muted ? '已静音' : '发声中'}</button>
               </div>
               <div class="osf-voice-lane-sels">
-                <label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
-                <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+                ${OsfViewport.isForcedLandscape()
+                  ? `<div class="osf-dl-chip-row"><span class="osf-dl-row-cap">轨道/声部</span>${splitInfo.sources.map((s) => `<button type="button" data-dl-vsrc="laneA:${esc(s.id)}" aria-pressed="${vsCfg.laneA.source === s.id}">${esc(s.label)}</button>`).join('')}</div>
+                     <div class="osf-dl-chip-row"><span class="osf-dl-row-cap">谱面显示</span>${staffModes.map((m) => `<button type="button" data-dl-vmode="laneA:${m.id}" aria-pressed="${vsCfg.laneA.staffMode === m.id}">${m.label}</button>`).join('')}</div>`
+                  : `<label><span>轨道/声部</span><select id="osfDlLaneASrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneA.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                     <label><span>谱面显示</span><select id="osfDlLaneAMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneA.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>`}
               </div>
             </div>
             <div class="osf-voice-lane-box is-lane-b">
@@ -1190,8 +1194,11 @@
                 <button type="button" class="osf-lane-mute" data-dl-vmute="laneB" aria-pressed="${vsCfg.laneB.muted}">${vsCfg.laneB.muted ? '已静音' : '发声中'}</button>
               </div>
               <div class="osf-voice-lane-sels">
-                <label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
-                <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+                ${OsfViewport.isForcedLandscape()
+                  ? `<div class="osf-dl-chip-row"><span class="osf-dl-row-cap">轨道/声部</span>${splitInfo.sources.map((s) => `<button type="button" data-dl-vsrc="laneB:${esc(s.id)}" aria-pressed="${vsCfg.laneB.source === s.id}">${esc(s.label)}</button>`).join('')}</div>
+                     <div class="osf-dl-chip-row"><span class="osf-dl-row-cap">谱面显示</span>${staffModes.map((m) => `<button type="button" data-dl-vmode="laneB:${m.id}" aria-pressed="${vsCfg.laneB.staffMode === m.id}">${m.label}</button>`).join('')}</div>`
+                  : `<label><span>轨道/声部</span><select id="osfDlLaneBSrc">${splitInfo.sources.map((s) => `<option value="${esc(s.id)}" ${vsCfg.laneB.source === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+                     <label><span>谱面显示</span><select id="osfDlLaneBMode">${staffModes.map((m) => `<option value="${m.id}" ${vsCfg.laneB.staffMode === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>`}
               </div>
             </div>
           </div>
@@ -2022,6 +2029,23 @@
       if (selBSrc) selBSrc.onchange = () => { vs.laneB.source = selBSrc.value; vs.enabled = true; state.voiceDisplayMode = vs.layout; commitVoice(true, true); };
       if (selAMode) selAMode.onchange = () => { vs.laneA.staffMode = selAMode.value; commitVoice(true, false); };
       if (selBMode) selBMode.onchange = () => { vs.laneB.staffMode = selBMode.value; commitVoice(true, false); };
+      popRoot.querySelectorAll('[data-dl-vsrc]').forEach((b) => {
+        b.onclick = () => {
+          const idx = b.dataset.dlVsrc.indexOf(':');
+          const key = b.dataset.dlVsrc.slice(0, idx);
+          vs[key].source = b.dataset.dlVsrc.slice(idx + 1);
+          vs.enabled = true; state.voiceDisplayMode = vs.layout;
+          commitVoice(true, true);
+        };
+      });
+      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+        b.onclick = () => {
+          const idx = b.dataset.dlVmode.indexOf(':');
+          const key = b.dataset.dlVmode.slice(0, idx);
+          vs[key].staffMode = b.dataset.dlVmode.slice(idx + 1);
+          commitVoice(true, false);
+        };
+      });
       popRoot.querySelectorAll('[data-dl-vmute]').forEach((b) => {
         b.onclick = () => {
           const key = b.dataset.dlVmute;

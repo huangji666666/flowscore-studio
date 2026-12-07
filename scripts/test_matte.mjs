@@ -1384,6 +1384,9 @@ console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic
   assert(Array.isArray(clArr) && clArr.length >= 3 && clArr[0].version === 'v29.5.0', 'Embedded changelog must start with v29.5.0');
   assert(distHtml.includes('applyVideoBackgroundBlurPass') && distHtml.includes('drawStageVideoBackdrop'), 'dist/index.html must include video blur pass & live stage video backdrop');
   assert(distHtml.includes('osf-force-landscape') && distHtml.includes('osfBtnExitLandscape') && distHtml.includes('osfWizardSyncBar'), 'dist/index.html must include forced landscape & mobile 4-button sync bar');
+  assert(read('src/ui/workspaces.js').includes('isScoreTimeInsideClipTrim'), 'monitorMix must mute synth outside clipScoreTrim');
+  assert(read('src/video/alpha_export.js').includes('isScoreTimeInsideClipTrim'), 'alpha_export addClipAudio must skip synth notes outside clipScoreTrim');
+  assert(read('src/ui/stage_direct_editor.js').includes('data-dl-vsrc'), 'forced landscape voice split panel must provide inline source/mode chips');
   const verJson = JSON.parse(read('dist/version.json'));
   assert.equal(verJson.version, '29.5.0', 'dist/version.json version must be 29.5.0');
 }

@@ -85,6 +85,7 @@ async function addClipAudio(mux, score, duration) {
           for (const n of ev.notes || []) {
             const at = (bar + ev.beat) * getSecPerBeat(score) + (score.mixOffsets?.[n.trackId] || 0);
             if (at < from - 0.00001 || at >= to || n.isTiedDest) continue;
+            if (typeof window !== 'undefined' && typeof window.isScoreTimeInsideClipTrim === 'function' && !window.isScoreTimeInsideClipTrim(score, at)) continue;
             synthScheduleTime = toVideoTime(at) - start;
             playGuitarNotes({ ...ev, notes: [n] }, score);
           }

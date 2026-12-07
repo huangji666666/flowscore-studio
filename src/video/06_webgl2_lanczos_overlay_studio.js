@@ -1783,7 +1783,7 @@
         rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
       const _stIn=alignedScoreTime(state.vidTrimIn)+.0001;
-      if(recordScore && isScoreTimeInsideClipTrim(score,_stIn))monitorMix(_stIn);
+      if(recordScore)monitorMix(_stIn);
         const t0 = performance.now();
         const iv = setInterval(() => {
          const el = (performance.now() - t0) / 1000;
@@ -1793,7 +1793,7 @@
          try {paint(state.vidTrimIn + el);}
          catch (error) {clearInterval(iv);rec.stop();reject(error);return;}
       const _stEl=alignedScoreTime(state.vidTrimIn+el);
-      if(recordScore && isScoreTimeInsideClipTrim(score,_stEl))monitorMix(_stEl);
+      if(recordScore)monitorMix(_stEl);
          const pct = Math.min(99, Math.round((el / trimDur) * 100));
          pBar.style.width = `${pct}%`; pPct.textContent = `${pct}%`;
         }, 33);

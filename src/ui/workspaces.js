@@ -666,6 +666,7 @@ function monitorMix(time) {
     previous = state.mixPreviousTime;
   state.mixPreviousTime = time;
   if (s.matteOnly || s.mixSound === false || time < 0) return;
+  if (typeof window !== 'undefined' && typeof window.isScoreTimeInsideClipTrim === 'function' && !window.isScoreTimeInsideClipTrim(s, time)) return;
   const from = previous == null || time < previous || time - previous > 0.35 ? time - 0.04 : previous;
   const seconds = getSecPerBeat(s);
   let start = 0;
