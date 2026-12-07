@@ -1328,9 +1328,15 @@
      showToast(`已将剪辑/导出总时长设为 ${state.vidTrimOut.toFixed(1)}s`);
     });
     document.getElementById('toggleVidLoopBg').addEventListener('click', () => {
-     state.vidLoopBgToFullScore = !state.vidLoopBgToFullScore;
-     syncVideoOverlayControlsUI();
-     syncVideoStudioDurationToActiveScore(false);
+     const nextLoop = !state.vidLoopBgToFullScore;
+     const sc = getActiveScore();
+     if (sc && typeof TimelineClipEngine !== 'undefined' && typeof TimelineClipEngine.setVideoEndMode === 'function') {
+      TimelineClipEngine.setVideoEndMode(sc, nextLoop ? 'loop' : 'hold');
+     } else {
+      state.vidLoopBgToFullScore = nextLoop;
+      syncVideoOverlayControlsUI();
+      syncVideoStudioDurationToActiveScore(false);
+     }
     });
     function seekVideoStudioTo(targetSec, opts = {}) {
      const curScore = getActiveScore();

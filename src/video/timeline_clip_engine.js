@@ -294,6 +294,10 @@
   }
 
   function notifyChanged(score) {
+    if (typeof state !== 'undefined' && score?.timelineClip?.initialized) {
+      state.vidLoopBgToFullScore = score.timelineClip.videoEndMode === 'loop';
+      if (typeof syncVideoOverlayControlsUI === 'function') syncVideoOverlayControlsUI();
+    }
     if (typeof syncVideoStudioDurationToActiveScore === 'function') {
       syncVideoStudioDurationToActiveScore(false);
     }
@@ -685,7 +689,7 @@
 
     const nowCtx = ctx.currentTime;
     const bufDur = entry.buffer.duration;
-    const loopMode = Boolean(typeof state !== 'undefined' && state.vidLoopBgToFullScore && tc.videoEndMode === 'loop' && !tc.audioDetached);
+    const loopMode = Boolean(((typeof state !== 'undefined' && state.vidLoopBgToFullScore) || tc.videoEndMode === 'loop') && !tc.audioDetached);
     const totalSpan = Math.max(0.2, getAudioTrackEnd(score));
     const startT = Math.max(0, Number(mediaSec) || 0);
     const endHorizon = Math.max(startT + totalSpan, getTotalTimelineDuration(score) + 0.5);
@@ -805,7 +809,7 @@
     const srcLen = srcL.length;
     const t0 = Math.max(0, Number(startSec) || 0);
     const t1 = t0 + durationSec;
-    const loopMode = Boolean(typeof state !== 'undefined' && state.vidLoopBgToFullScore && tc.videoEndMode === 'loop' && !tc.audioDetached);
+    const loopMode = Boolean(((typeof state !== 'undefined' && state.vidLoopBgToFullScore) || tc.videoEndMode === 'loop') && !tc.audioDetached);
     const loopSpan = Math.max(0.2, getAudioTrackEnd(score));
     const passes = loopMode ? Math.max(1, Math.ceil(t1 / loopSpan)) : 1;
 

@@ -12300,12 +12300,12 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-audio-pill.is-on {
   background: rgba(0, 113, 227, 0.14) !important;
   border-color: rgba(0, 113, 227, 0.36) !important;
-  color: #0071E3 !important;
+  color: #0052A8 !important;
 }
 .osf-audio-pill.is-muted {
   background: rgba(100, 116, 139, 0.10) !important;
   border-color: transparent !important;
-  color: var(--osf-muted, #6E6E73) !important;
+  color: var(--osf-ink-3, #5B6475) !important;
   opacity: 0.78;
 }
 [data-ui-scheme="dark"] .osf-audio-pill.is-on {
@@ -12316,7 +12316,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 #btnVideoAudioToggle.is-on {
   background: rgba(16, 185, 129, 0.14) !important;
   border-color: rgba(16, 185, 129, 0.38) !important;
-  color: #047857 !important;
+  color: #065F46 !important;
 }
 [data-ui-scheme="dark"] #btnVideoAudioToggle.is-on {
   background: rgba(16, 185, 129, 0.22) !important;
@@ -12333,7 +12333,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   border-radius: 999px;
   border: 1px solid var(--osf-border, rgba(15, 23, 42, 0.14));
   background: var(--osf-surface, #FFFFFF);
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
   font-size: 10.5px;
   font-weight: 700;
   flex-shrink: 0;
@@ -12343,12 +12343,12 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-mob-aud-pill.is-on {
   background: rgba(0, 113, 227, 0.14);
   border-color: rgba(0, 113, 227, 0.36);
-  color: #0071E3;
+  color: #0052A8;
 }
 #osfMobVideoAudio.is-on {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.38);
-  color: #047857;
+  color: #065F46;
 }
 [data-ui-scheme="dark"] .osf-mob-aud-pill.is-on {
   color: #7DD3FC;
@@ -12408,7 +12408,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   font-size: 9px;
   font-weight: 700;
   background: rgba(16, 185, 129, 0.15);
-  color: #047857;
+  color: #065F46;
   border: 1px solid rgba(16, 185, 129, 0.32);
   white-space: nowrap;
 }
@@ -12426,7 +12426,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   height: 15px;
   border-radius: 999px;
   background: rgba(16, 185, 129, 0.18);
-  color: #047857;
+  color: #065F46;
 }
 [data-ui-scheme="dark"] .osf-daw-bound-pill,
 [data-ui-scheme="dark"] .osf-daw-bound-tag {
@@ -12591,12 +12591,12 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-aud-pill.is-on {
   background: rgba(0, 113, 227, 0.12);
   border-color: rgba(0, 113, 227, 0.34);
-  color: #0071E3;
+  color: #0052A8;
 }
 #osfJyVidAud.is-on {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.36);
-  color: #047857;
+  color: #065F46;
 }
 [data-ui-scheme="dark"] .osf-jy-aud-pill.is-on { color: #7DD3FC; }
 [data-ui-scheme="dark"] #osfJyVidAud.is-on { color: #6EE7B7; }
@@ -12608,7 +12608,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   border-radius: 999px;
   border: 0;
   background: var(--osf-accent, #0071E3);
-  color: #FFFFFF;
+  color: var(--osf-on-accent, #FFFFFF);
   font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;
@@ -12646,8 +12646,8 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   box-sizing: border-box;
 }
 [data-ui-scheme="dark"] .osf-jy-gutter {
-  background: #1B1E28;
-  border-right-color: rgba(255, 255, 255, 0.08);
+  background: var(--osf-surface-elevated, #1B1E28);
+  border-right-color: var(--osf-border, rgba(255, 255, 255, 0.08));
 }
 .osf-jy-gutter-ruler {
   display: flex;
@@ -12655,7 +12655,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   justify-content: center;
   font-size: 9px;
   font-weight: 600;
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
 }
 .osf-jy-gutter-row {
   display: flex;
@@ -12694,7 +12694,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 }
 .osf-jy-g-sub {
   font-size: 8.5px;
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -12705,7 +12705,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   gap: 2px;
   font-size: 8px;
   font-weight: 700;
-  color: #059669;
+  color: #065F46;
   white-space: nowrap;
 }
 [data-ui-scheme="dark"] .osf-jy-g-lock { color: #6EE7B7; }
@@ -12818,7 +12818,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-row-chips button.is-primary-chip {
   background: var(--osf-accent, #0071E3);
   border-color: var(--osf-accent, #0071E3);
-  color: #FFFFFF;
+  color: var(--osf-on-accent, #FFFFFF);
 }
 .osf-jy-row-chips button.is-danger-chip {
   color: #DC2626;
@@ -12828,7 +12828,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-cap {
   font-size: 10px;
   font-weight: 700;
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
   padding-right: 2px;
 }
 .osf-jy-swatch-btn .osf-jy-dot {
@@ -12872,7 +12872,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   text-align: right;
   font-family: ui-monospace, monospace;
   font-size: 10px;
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
 }
 
 .osf-jy-input {
@@ -12898,7 +12898,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-hint {
   margin: 2px 0;
   font-size: 11px;
-  color: var(--osf-muted, #6E6E73);
+  color: var(--osf-ink-3, #5B6475);
 }
 .osf-jy-sub-list {
   display: flex;
@@ -12973,8 +12973,13 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 
 .osf-jy-tpl-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+@media (max-width: 520px) {
+  .osf-jy-tpl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .osf-jy-tpl-card {
   display: flex;
@@ -13001,7 +13006,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   margin-bottom: 2px;
 }
 .osf-jy-tpl-card strong { font-size: 11.5px; }
-.osf-jy-tpl-card span { font-size: 9.5px; color: var(--osf-muted, #6E6E73); line-height: 1.25; }
+.osf-jy-tpl-card span { font-size: 9.5px; color: var(--osf-ink-3, #5B6475); line-height: 1.25; }
 
 /* Tier 3: Jianying Bottom Primary & Context Toolbar (Zero Overflow, Zero Hidden Swipe Strip) */
 .osf-jy-toolbar {
@@ -13015,8 +13020,8 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
   box-sizing: border-box;
 }
 [data-ui-scheme="dark"] .osf-jy-toolbar {
-  background: #161820;
-  border-top-color: rgba(255, 255, 255, 0.08);
+  background: var(--osf-surface, #161820);
+  border-top-color: var(--osf-border, rgba(255, 255, 255, 0.08));
 }
 .osf-jy-toolbar.is-primary {
   grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -13051,7 +13056,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-tbtn.is-active {
   background: rgba(0, 113, 227, 0.13);
   border-color: rgba(0, 113, 227, 0.30);
-  color: #0071E3;
+  color: #0052A8;
 }
 [data-ui-scheme="dark"] .osf-jy-tbtn.is-active { color: #7DD3FC; }
 .osf-jy-tbtn.is-back {
@@ -13061,7 +13066,7 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 .osf-jy-tbtn.is-accent {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.32);
-  color: #047857;
+  color: #065F46;
 }
 [data-ui-scheme="dark"] .osf-jy-tbtn.is-accent { color: #6EE7B7; }
 .osf-jy-tbtn.is-danger { color: #DC2626; }

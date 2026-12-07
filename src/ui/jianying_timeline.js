@@ -106,7 +106,7 @@
 
   function isDarkTheme() {
     if (document.documentElement.dataset.uiScheme === 'dark') return true;
-    const th = document.documentElement.dataset.osfTheme || '';
+    const th = document.documentElement.dataset.uiTheme || document.documentElement.dataset.osfTheme || '';
     return th === 'dark' || th === 'obsidian';
   }
 
@@ -2517,6 +2517,10 @@
     if (typeof ResizeObserver !== 'undefined') {
       resizeObs = new ResizeObserver(() => scheduleDraw());
       resizeObs.observe(hostEl);
+    }
+    if (!globalScope.__osfJyThemeListenerBound) {
+      globalScope.__osfJyThemeListenerBound = true;
+      globalScope.addEventListener('osf:ui-theme-change', () => scheduleDraw());
     }
     return true;
   }
