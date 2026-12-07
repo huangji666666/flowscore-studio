@@ -931,23 +931,34 @@
       lazyInitVideoSupersampleStudio();
      }
      pauseVideoStudioPlayback();
+     if (typeof stopPlayback === 'function' && state.isPlaying) stopPlayback();
+     if (typeof TimelineClipEngine !== 'undefined') {
+      TimelineClipEngine.stopVideoAudioPlayback?.();
+      TimelineClipEngine.clearThumbnailCache?.();
+     }
+     if (typeof BgmRuntime !== 'undefined' && BgmRuntime) {
+      BgmRuntime.lastVideoAudio = null;
+      BgmRuntime.videoTrackBuffers?.clear?.();
+     }
      state.loadedVideoName = f.name || '本地参考视频';
      if (state.vidElement && state.vidElement._blobUrl) {
+      try { state.vidElement.pause(); } catch (_) {}
       try { URL.revokeObjectURL(state.vidElement._blobUrl); } catch (_) {}
      }
      const url = URL.createObjectURL(f);
      const v = document.createElement('video');
      v.playsInline = true;
-     v.loop = true;
+     v.loop = false;
      v.preload = 'auto';
      const wave = document.getElementById('vidWave');
      const generation = (wave ? (wave.generation || 0) : 0) + 1;
      if (wave) { wave.generation = generation; wave.hidden = true; }
+     const decodeGen = (state._videoDecodeGen = (state._videoDecodeGen || 0) + 1);
      state._lastVideoSkippedDecode = f.size > 220 * 1024 * 1024;
      if (f.size <= 220 * 1024 * 1024) {
       ensureAudio();
       f.arrayBuffer().then(bytes => audioCtx.decodeAudioData(bytes)).then(audio => {
-       if (wave && generation !== wave.generation) return;
+       if (decodeGen !== state._videoDecodeGen || (wave && generation !== wave.generation)) return;
        if (wave) {
         const samples = audio.getChannelData(0), g = wave.getContext('2d');
         g.clearRect(0, 0, wave.width, wave.height);
@@ -982,7 +993,7 @@
         if (window.WindowController && typeof window.WindowController.refresh === 'function') window.WindowController.refresh();
        }
       }).catch(() => {
-       if (typeof showToast === 'function') showToast('视频已载入（未检出可解码音轨，可点击 BPM 手动/Tap 测速）');
+       if (decodeGen === state._videoDecodeGen && typeof showToast === 'function') showToast('视频已载入（未检出可解码音轨，可点击 BPM 手动/Tap 测速）');
       });
      } else if (typeof showToast === 'function') {
       showToast('视频体积超过 220MB，已跳过音频解码与自动测速（暂不支持 PCM 片段分离，可手动/Tap 测速）');
@@ -1959,10 +1970,10 @@
      const fps = 30;
      const trimDur = Math.max(1/30, state.vidTrimOut - state.vidTrimIn);
      const source=clipBackground()==='video'&&!state.vidUsingSynthetic4K?state.vidElement:null;
-     const recordScore=!score.matteOnly&&score.mixSound!==false;
      const mixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime) ? BgmRuntime.getEffectiveMixGains(score) : { bgm: 0, video: 1, synth: 1, metro: 0 };
+     const recordScore=!score.matteOnly&&score.mixSound!==false&&(mixGains.synth ?? 1) > 0.001;
      const hasBgmTrack = typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(score.id) && mixGains.bgm > 0.001;
-     const oldTime=source?.currentTime, oldLoop=source?.loop;
+     const oldTime=source?.currentTime, oldLoop=source?.loop, oldMuted=source?.muted, oldVol=source?.volume, oldRate=source?.playbackRate;
      let outputStream;
      let {width:outW,height:outH}=clipExportSize();
      const strip=flowId('clipRange').value==='strip';
@@ -1994,7 +2005,7 @@
       const totalFrames = Math.max(1, Math.ceil(trimDur * fps));
       if(clipBackground()==='alpha'){
        const _expGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains) ? BgmRuntime.getEffectiveMixGains(score) : { video: 0 };
-       const hasVidAudForAlpha = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (_expGains.video || 0) > 0.001 && score.mixSound !== false);
+       const hasVidAudForAlpha = Boolean(state.vidElement && !state.vidUsingSynthetic4K && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (_expGains.video || 0) > 0.001 && score.mixSound !== false);
        const blob=await encodeAlphaClip(outCnv,paint,score,recordScore||hasBgmTrack||hasVidAudForAlpha,trimDur,fps,(pct)=>{pPct.textContent=`${pct}%`;pBar.style.width=`${pct}%`;});
        if(blob)triggerDownloadOrShare(blob,`${score.title}_${outW}x${outH}_透明.webm`,'video/webm');
        return;
@@ -2079,12 +2090,7 @@
       const usePcmExportVid = Boolean(source && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (TimelineClipEngine.shouldUsePcmVideoAudio(score) || expMixGains.video <= 0.001));
       const wantVidAudio = Boolean(source && (expMixGains.video ?? 1) > 0.001);
       if(wantVidAudio||recordScore||hasBgmTrack){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
-      if (hasBgmTrack && bus) {
-       BgmRuntime.start(score, state.vidTrimIn, 1.0, bus);
-      }
-      if (usePcmExportVid && wantVidAudio && bus && typeof TimelineClipEngine !== 'undefined') {
-       TimelineClipEngine.startVideoAudioPlayback(score, state.vidTrimIn, 1.0, bus);
-      }
+       let initRes = null;
        if(source){
         ensureAudio();await audioCtx.resume();
         if (usePcmExportVid || !wantVidAudio) {
@@ -2096,15 +2102,11 @@
          if (bus) { source._studioAudio.connect(bus); source._recordBus=bus; }
         }
         source.loop = false;
-        const initRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
+        initRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
          ? TimelineClipEngine.resolveVideoFrameAt(score, state.vidTrimIn, source.duration, Boolean(state.vidLoopBgToFullScore))
          : { active: true, srcTime: isFinite(source.duration) ? Math.min(source.duration, state.vidTrimIn) : state.vidTrimIn, hold: false, speed: 1 };
         if (initRes.active) {
          if(Math.abs(source.currentTime-initRes.srcTime)>.005){await new Promise(resolve=>{source.addEventListener('seeked',resolve,{once:true});source.currentTime=initRes.srcTime;setTimeout(resolve,250);});}
-         if (!initRes.hold) {
-          source.playbackRate = Math.max(0.25, Math.min(4, initRes.speed || 1));
-          await source.play().catch(()=>{});
-         }
         }
        }
        paint(state.vidTrimIn);
@@ -2116,6 +2118,16 @@
         rec.onstop = resolve;
         rec.onerror=e=>{clearInterval(iv);reject(e.error||Error('录像失败'));};
         rec.start(200);
+        if (source && initRes && initRes.active && !initRes.hold) {
+         source.playbackRate = Math.max(0.25, Math.min(4, initRes.speed || 1));
+         source.play().catch(()=>{});
+        }
+        if (hasBgmTrack && bus) {
+         BgmRuntime.start(score, state.vidTrimIn, 1.0, bus);
+        }
+        if (usePcmExportVid && wantVidAudio && bus && typeof TimelineClipEngine !== 'undefined') {
+         TimelineClipEngine.startVideoAudioPlayback(score, state.vidTrimIn, 1.0, bus);
+        }
       const _stIn=alignedScoreTime(state.vidTrimIn)+.0001;
       if(recordScore)monitorMix(_stIn);
         const t0 = performance.now();
@@ -2153,7 +2165,7 @@
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime) BgmRuntime.stop();
      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.stopVideoAudioPlayback) TimelineClipEngine.stopVideoAudioPlayback();
       scoreRecordingBus=null;state.mixPreviousTime=null;
-      if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;source.currentTime=oldTime;}
+      if(source){source.pause();if(source._recordBus){source._studioAudio.disconnect(source._recordBus);delete source._recordBus;}source.loop=oldLoop;if(typeof oldMuted==='boolean')source.muted=oldMuted;if(Number.isFinite(oldVol))source.volume=oldVol;if(Number.isFinite(oldRate))source.playbackRate=oldRate;source.currentTime=oldTime;}
       outputStream?.getTracks().forEach(t=>t.stop());
       outCnv.width = 0; outCnv.height = 0;
       state.isExporting = false;

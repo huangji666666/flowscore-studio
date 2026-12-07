@@ -104,6 +104,7 @@ async function addClipAudio(mux, score, duration) {
   ]);
   if (state.vidCancelExport) return;
   const vidAudioRendered = (typeof TimelineClipEngine !== 'undefined'
+    && state.vidElement && !state.vidUsingSynthetic4K
     && TimelineClipEngine?.hasDecodedVideoAudio?.(score)
     && mixGains.video > 0.001)
     ? TimelineClipEngine.renderVideoAudioTrackOffline(score, start, duration, sr)

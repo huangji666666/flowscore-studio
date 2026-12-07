@@ -244,7 +244,7 @@
   }
 
   function shouldUsePcmVideoAudio(score) {
-    if (!score || !hasDecodedVideoAudio(score)) return false;
+    if (!score || (typeof state !== 'undefined' && state.vidUsingSynthetic4K) || !hasDecodedVideoAudio(score)) return false;
     const tc = ensureScoreTimelineClip(score);
     if (tc.audioDetached) return true;
     if (isVideoSegmentsEdited(score)) return true;
