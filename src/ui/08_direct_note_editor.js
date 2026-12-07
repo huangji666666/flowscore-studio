@@ -43,7 +43,22 @@ async function clearStudioStaticCache(){
 try {
  if(typeof location!=='undefined'&&/^https?:$/.test(location.protocol)&&typeof navigator!=='undefined'&&'serviceWorker' in navigator&&navigator.serviceWorker){
   const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='./manifest.webmanifest';document.head.append(manifest);
-  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  const showSwUpdateBanner=()=>{
+   const b=document.getElementById('topUpdateStatusBanner');
+   const t=document.getElementById('topUpdateBannerText');
+   if(t&&!t.dataset.hasRemoteVer) t.textContent='检测到新版离线缓存已就绪，点击「立即更新」刷新生效';
+   if(b){b.classList.remove('hidden');b.classList.add('flex');}
+  };
+  navigator.serviceWorker.register('./sw.js').then((reg)=>{
+   if(reg.waiting&&navigator.serviceWorker.controller) showSwUpdateBanner();
+   reg.addEventListener('updatefound',()=>{
+    const nw=reg.installing;
+    if(!nw) return;
+    nw.addEventListener('statechange',()=>{
+     if(nw.state==='installed'&&navigator.serviceWorker.controller) showSwUpdateBanner();
+    });
+   });
+  }).catch(()=>{});
  }
 } catch (_) {}
 

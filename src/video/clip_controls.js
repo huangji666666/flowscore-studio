@@ -24,7 +24,7 @@ function clipFade(t) {
   );
 }
 function clipHasVideo() {
-  return (!!state.vidElement && !state.vidUsingSynthetic4K) || !!state.clipDemo;
+  return !!state.vidElement && !state.vidUsingSynthetic4K;
 }
 function clipBackground() {
   const preferAlpha = Boolean(window.WorkbenchShell && typeof window.WorkbenchShell.isStageTransparentPreferred === 'function' && window.WorkbenchShell.isStageTransparentPreferred());

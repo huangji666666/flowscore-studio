@@ -802,7 +802,7 @@
                 <button type="button" class="osf-dl-btn-accent" data-tp-apply-selected="${cmp.normalizedBpm}">应用所选至 ${cmp.normalizedBpm} BPM</button>
                 <button type="button" class="osf-dl-btn-soft" data-tp-apply-edit="${cmp.normalizedBpm}">仅对轨变速 (${cmp.speedRatio.toFixed(2)}×)</button>
               ` : `
-                <button type="button" class="osf-dl-btn-soft" data-tp-apply-score="${cmp.normalizedBpm}">精确套用 ${cmp.normalizedBpm} BPM</button>
+                <button type="button" class="osf-dl-btn-soft" data-tp-apply-selected="${cmp.normalizedBpm}">精确套用 ${cmp.normalizedBpm} BPM</button>
               `}
               <button type="button" class="osf-dl-btn-soft" data-tp-align-only="1" title="仅调整曲谱起拍位置，不裁剪视频或谱面（可撤销）">手动首音对齐</button>
               <button type="button" class="osf-dl-btn-mini" id="${prefix}Reanalyze">重新测速</button>
@@ -810,7 +810,7 @@
             ${cmp.candidates && cmp.candidates.length > 1 ? `
               <div class="osf-dl-chip-row" style="margin-top:5px;">
                 <span class="osf-dl-row-cap">候选倍频</span>
-                ${cmp.candidates.map((c) => `<button type="button" data-tp-apply-score="${c.bpm}" aria-pressed="${Math.abs(c.bpm - baseBpm) < 0.2}">${c.bpm} <small>${c.tag}</small></button>`).join('')}
+                ${cmp.candidates.map((c) => `<button type="button" data-tp-apply-selected="${c.bpm}" aria-pressed="${Math.abs(c.bpm - baseBpm) < 0.2}">${c.bpm} <small>${c.tag}</small></button>`).join('')}
               </div>
             ` : ''}
           </div>
@@ -3319,12 +3319,12 @@
       modal.id = 'osfWelcomeNoticeModal';
       modal.className = 'osf-welcome-backdrop';
       modal.innerHTML = `
-        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v29.7.0">
+        <div class="osf-welcome-card is-v295" role="dialog" aria-modal="true" aria-label="公告 · 流动谱面工作箱 v__OSF_APP_VERSION__">
           <div class="osf-welcome-head">
             <div class="osf-welcome-brand-row">
               <div class="osf-welcome-logo">${renderFlowScoreBrandSvg('osf_wel_')}</div>
               <div>
-                <span class="osf-welcome-kicker">流动谱面工作箱 v29.7.0 · 更新公告与模式选择</span>
+                <span class="osf-welcome-kicker">流动谱面工作箱 v__OSF_APP_VERSION__ · 更新公告与模式选择</span>
                 <h2>三端离线动态曲谱工作站</h2>
               </div>
             </div>

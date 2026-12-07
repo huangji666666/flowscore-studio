@@ -1313,6 +1313,7 @@
         btn('back', SVG_ICONS.back, '返回', { back: true }),
         btn('seg:split', SVG_ICONS.split, '分割'),
         btn('seg:delete', SVG_ICONS.trash, '删除', { danger: true }),
+        btn('seg:ripple_delete', SVG_ICONS.trash, '波纹删', { danger: true, title: '删除并将后方片段左移补齐空隙' }),
         btn(detached ? 'aud:reattach' : 'aud:detach', detached ? SVG_ICONS.link : SVG_ICONS.detach, detached ? '恢复绑定' : '分离音频', { accent: !detached }),
         btn('tool:ctx_vol', SVG_ICONS.soundOn, '音量', { active: activeTool === 'ctx_vol' }),
         btn('tool:ctx_speed', SVG_ICONS.speed, '变速', { active: activeTool === 'ctx_speed' }),
@@ -1326,6 +1327,7 @@
         btn('back', SVG_ICONS.back, '返回', { back: true }),
         btn('seg:split', SVG_ICONS.split, '分割'),
         btn('seg:delete', SVG_ICONS.trash, '删除', { danger: true }),
+        btn('seg:ripple_delete', SVG_ICONS.trash, '波纹删', { danger: true, title: '删除并将后方音频片段左移补齐空隙' }),
         btn('tool:ctx_vol', SVG_ICONS.soundOn, '音量', { active: activeTool === 'ctx_vol' }),
         btn('tool:ctx_fade', SVG_ICONS.fade, '淡入出', { active: activeTool === 'ctx_fade' }),
         btn('tool:ctx_nudge', SVG_ICONS.nudge, '微调', { active: activeTool === 'ctx_nudge' }),
@@ -1399,6 +1401,12 @@
       tce.deleteSegment(score, selection.kind, selection.id, false);
       setSelection(null);
       showToast?.('已删除选中片段（可撤销）');
+      return;
+    }
+    if (act === 'seg:ripple_delete' && selection && tce) {
+      tce.deleteSegment(score, selection.kind, selection.id, true);
+      setSelection(null);
+      showToast?.('已波纹删除并左移后段（可撤销）');
       return;
     }
     if (act === 'seg:reset' && tce) {
@@ -1624,7 +1632,7 @@
       body = `<div class="osf-jy-row-chips">${opts.map(([k, l]) => `<button type="button" data-jy-aspect="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
     } else if (activeTool === 'background') {
       title = '背景与谱面墨色';
-      const hasVid = Boolean(tce?.hasRealVideo?.() || state.clipDemo);
+      const hasVid = Boolean(tce?.hasRealVideo?.());
       const bg = typeof clipBackground === 'function' ? clipBackground() : (box.background || 'alpha');
       const curInk = box.customInkActive && box.inkColor ? box.inkColor : (score.designPalette?.ink || 'auto');
       const bgOpts = [

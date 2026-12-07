@@ -2655,6 +2655,8 @@
      const syncCfg = typeof ensureScoreAudioSync === 'function' ? ensureScoreAudioSync(s) : null;
      const hasBgm = typeof BgmRuntime !== 'undefined' && BgmRuntime && BgmRuntime.buffers.has(s.id);
      const usePcmVid = Boolean(typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(s));
+     const hasEditTempo = Boolean(s && Number(s.editBpm) > 0 && Number(s.bpm) > 0 && Math.abs(Number(s.editBpm) - Number(s.bpm)) > 0.05);
+     const hasSyncAnchors = Boolean(syncCfg && Array.isArray(syncCfg.anchors) && syncCfg.anchors.length > 0);
      let next = prev + dt;
      if (prev < 0 && next >= 0 && typeof ScoreTimeMap !== 'undefined') {
       const startMedia = ScoreTimeMap.scoreTimeToMediaTime(s, 0);
@@ -2664,6 +2666,20 @@
       const mediaNow = BgmRuntime.startedMediaSec + (audioCtx.currentTime - BgmRuntime.startedAtCtx) * spd;
       const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, mediaNow);
       if (Number.isFinite(mappedScore)) next = Math.max(0, mappedScore);
+     } else if (usePcmVid && next >= 0 && typeof ScoreTimeMap !== 'undefined' && typeof TimelineClipEngine?.getPlaybackMediaTime === 'function') {
+      const pcmMediaNow = TimelineClipEngine.getPlaybackMediaTime(s);
+      if (Number.isFinite(pcmMediaNow)) {
+       const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, pcmMediaNow);
+       if (Number.isFinite(mappedScore)) next = Math.max(0, mappedScore);
+      } else if (prev >= 0 && (hasEditTempo || hasSyncAnchors)) {
+       const mediaPrev = ScoreTimeMap.scoreTimeToMediaTime(s, prev);
+       const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, mediaPrev + dt);
+       if (Number.isFinite(mappedScore)) next = Math.max(prev, mappedScore);
+      }
+     } else if (prev >= 0 && typeof ScoreTimeMap !== 'undefined' && (hasEditTempo || hasSyncAnchors)) {
+      const mediaPrev = ScoreTimeMap.scoreTimeToMediaTime(s, prev);
+      const mappedScore = ScoreTimeMap.mediaTimeToScoreTime(s, mediaPrev + dt);
+      if (Number.isFinite(mappedScore)) next = Math.max(prev, mappedScore);
      }
      if (syncCfg && syncCfg.loopEnabled && typeof ScoreTimeMap !== 'undefined') {
       const loopA = ScoreTimeMap.getScoreBeatTimeSec(s, syncCfg.loopStartBar || 1, 0);
@@ -2715,6 +2731,9 @@
       }
      }
      state.currentTimeSec = next;
+     if (state.isPlaying && window.WorkbenchShell?.getActiveStep?.() === 'mix' && state.vidElement && !state.vidUsingSynthetic4K && !usePcmVid) {
+      syncStageBackdropVideoTime(s, next, true);
+     }
      if (nowTs + 1 >= nextPlaybackPaint || !state.isPlaying) {
       nextPlaybackPaint = Math.max(nowTs, nextPlaybackPaint) + 1000 / 30;
       try { syncTransportUI(true); } catch (err) { console.error('syncTransportUI error:', err); }
@@ -2759,18 +2778,7 @@
       if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.shouldUsePcmVideoAudio?.(s)) {
        state.vidElement.muted = true;
       } else {
-       const g = BgmRuntime?.getEffectiveMixGains ? BgmRuntime.getEffectiveMixGains(s).video : 1;
-       state.vidElement.volume = Math.max(0, Math.min(1, g));
-       state.vidElement.muted = g <= 0.001;
-       const startMediaSec = typeof ScoreTimeMap !== 'undefined' ? ScoreTimeMap.scoreTimeToMediaTime(s, Math.max(0, state.currentTimeSec)) : Math.max(0, state.currentTimeSec);
-       try {
-        if (state.vidElement.duration > 0.1 && startMediaSec < state.vidElement.duration) {
-         state.vidElement.currentTime = startMediaSec;
-         state.vidElement.playbackRate = spd;
-         const pr = state.vidElement.play();
-         if (pr && pr.catch) pr.catch(() => {});
-        }
-       } catch (_) {}
+       syncStageBackdropVideoTime(s, state.currentTimeSec, true);
       }
      }
      window.MixMasterEngine?.LiveMixBus.startLoop();
@@ -3763,7 +3771,7 @@
      });
     }
     window.addEventListener('resize', queueStageResize);
-    const CURRENT_APP_VERSION = '29.6.0';
+    const CURRENT_APP_VERSION = '__OSF_APP_VERSION__';
     function pushUndoSnapshot() {
      const s = getActiveScore();
      try {
@@ -4337,13 +4345,31 @@
          topFill.style.width = '100%';
          if (!silentOnInit) { modFill.style.width = '100%'; modPct.textContent = '100%'; }
          const remoteVer = String(info.version || CURRENT_APP_VERSION).replace(/^v/i, '');
-         if (remoteVer.localeCompare(CURRENT_APP_VERSION,undefined,{numeric:true})>0) {
-          const banner = document.getElementById('topUpdateStatusBanner');
-          document.getElementById('topUpdateBannerText').textContent = `检测到云端新版本 v${remoteVer} (${info.notes || '功能升级'})`;
+         const localHash = (document.querySelector('meta[name="osf-build-hash"]')?.getAttribute('content') || '').trim();
+         const remoteHash = String(info.buildHash || info.sha256 || '').trim();
+         const verCmp = remoteVer.localeCompare(CURRENT_APP_VERSION, undefined, { numeric: true });
+         const isHexHash = (v) => /^[a-f0-9]{16,}$/i.test(v);
+         const hasNewerHash = Boolean(verCmp === 0 && isHexHash(remoteHash) && isHexHash(localHash) && remoteHash !== localHash);
+         const banner = document.getElementById('topUpdateStatusBanner');
+         const bannerTxt = document.getElementById('topUpdateBannerText');
+         if (verCmp > 0 || hasNewerHash) {
+          if (bannerTxt) {
+           bannerTxt.dataset.hasRemoteVer = '1';
+           bannerTxt.textContent = verCmp > 0
+            ? `检测到云端新版本 v${remoteVer} (${info.notes || '功能升级'})`
+            : `检测到 v${remoteVer} 新构建 (${remoteHash.slice(0, 7)})，点击刷新生效`;
+          }
           banner.classList.remove('hidden');
           banner.classList.add('flex');
-          resTxt.textContent = `发现云端新版本 v${remoteVer}！点击顶部横幅即可一键刷新升级。`;
+          resTxt.textContent = verCmp > 0
+           ? `发现云端新版本 v${remoteVer}！点击顶部横幅即可一键刷新升级。`
+           : `发现 v${remoteVer} 增量修复构建 (${remoteHash.slice(0, 7)})！点击顶部横幅即可刷新升级。`;
          } else {
+          if (banner && bannerTxt?.dataset.hasRemoteVer === '1') {
+           delete bannerTxt.dataset.hasRemoteVer;
+           banner.classList.add('hidden');
+           banner.classList.remove('flex');
+          }
           resTxt.textContent = `云端检索完成：当前 v${CURRENT_APP_VERSION} 已是线上最新版本 (${info.buildDate || '最新构建'})`;
           if (!silentOnInit) showToast(`云端比对完成：当前 v${CURRENT_APP_VERSION} 已是最新`);
          }
@@ -4371,6 +4397,7 @@
      try { const reg=await navigator.serviceWorker?.getRegistration('./');
       if(reg){await reg.update(); const worker=reg.installing||reg.waiting;
        if(worker){const activate=()=>{if(worker.state==='installed'){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});worker.postMessage('activate');}else if(worker.state==='redundant') showToast('更新未完成，可继续使用当前版本');};worker.addEventListener('statechange',activate);activate();return;}}
+      if (typeof clearStudioStaticCache === 'function') await clearStudioStaticCache();
       window.location.reload();
      }catch{showToast('更新未完成，请检查网络后重试');}
     });

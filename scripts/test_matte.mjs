@@ -1381,14 +1381,19 @@ console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic
   const clMatch = distHtml.match(/<script type="application\/json" id="osfChangelogData">([\s\S]*?)<\/script>/);
   assert(clMatch, 'dist/index.html must embed #osfChangelogData parsed from CHANGELOG.md');
   const clArr = JSON.parse(clMatch[1]);
-  assert(Array.isArray(clArr) && clArr.length >= 5 && clArr[0].version === 'v29.7.0', 'Embedded changelog must start with v29.7.0');
+  const pkgVer = JSON.parse(read('package.json')).version;
+  assert(Array.isArray(clArr) && clArr.length >= 5 && clArr[0].version === `v${pkgVer}`, `Embedded changelog must start with v${pkgVer}`);
   assert(distHtml.includes('applyVideoBackgroundBlurPass') && distHtml.includes('drawStageVideoBackdrop'), 'dist/index.html must include video blur pass & live stage video backdrop');
   assert(distHtml.includes('osf-force-landscape') && distHtml.includes('osfBtnExitLandscape') && distHtml.includes('osfWizardSyncBar'), 'dist/index.html must include forced landscape & mobile 4-button sync bar');
   assert(read('src/ui/workspaces.js').includes('isScoreTimeInsideClipTrim'), 'monitorMix must mute synth outside clipScoreTrim');
   assert(read('src/video/alpha_export.js').includes('isScoreTimeInsideClipTrim'), 'alpha_export addClipAudio must skip synth notes outside clipScoreTrim');
   assert(read('src/ui/stage_direct_editor.js').includes('data-dl-vsrc'), 'forced landscape voice split panel must provide inline source/mode chips');
   const verJson = JSON.parse(read('dist/version.json'));
-  assert.equal(verJson.version, '29.7.0', 'dist/version.json version must be 29.7.0');
+  assert.equal(verJson.version, pkgVer, `dist/version.json version must match package.json (${pkgVer})`);
+  assert(!distHtml.includes('__OSF_APP_VERSION__'), 'dist/index.html must resolve all __OSF_APP_VERSION__ placeholders');
+  assert(distHtml.includes(`const CURRENT_APP_VERSION = '${pkgVer}';`), `CURRENT_APP_VERSION must match ${pkgVer}`);
+  const distNoChangelog = distHtml.replace(clMatch[0], '');
+  assert(!distNoChangelog.includes('#5C3A21') && !distNoChangelog.includes('4K实景演示') && !distNoChangelog.includes('4K 高频琴弦测试源'), 'dist/index.html (excluding changelog) must not contain legacy fake guitar/soundbox preview backdrop');
 }
 console.log('[PASS] v29.5.0 4-Mode 3D Game Engine, Multi-Select Metronome, Dynamic Color, Adaptive Checker, Blur & Changelog Guardrail');
 
@@ -1608,5 +1613,28 @@ console.log('[PASS] v29.6.0 Upright Advanced Portrait Mode, Harmonic Audio/Video
   for (const marker of ['btnVideoAudioToggle', 'osfMobSynthAudio', 'osfMobVideoAudio', 'osfJyHost', 'JianyingTimeline', 'TimelineClipEngine', 'OverlayLayersEngine', 'osfTabTargetMode']) {
     assert(distHtml.includes(marker), `dist/index.html missing v29.7.0 marker: ${marker}`);
   }
+
+  // v29.7.1 regression assertions:
+  // 1) Step 5 mixer play calls startPlayback/stopPlayback (never undefined togglePlayback)
+  assert(!read('src/ui/mix_studio_page.js').includes('togglePlayback('), 'mix_studio_page.js must not call undefined togglePlayback');
+  // 2) Segment slowdown shifts overlapping neighbor forward in same undoable op
+  const spScore = { id: 'sp-test', bpm: 120, editBpm: 120, measures: [{ events: [] }] };
+  TCE.initForVideoDuration(spScore, 2, true);
+  const spSplitRes = TCE.splitSegmentAt(spScore, 'video', 1.0);
+  assert(spSplitRes.ok, 'splitSegmentAt(1.0) should succeed');
+  const firstId = spScore.timelineClip.videoSegments[0].id;
+  TCE.updateSegmentProps(spScore, 'video', firstId, { speed: 0.5 });
+  assert.equal(spScore.timelineClip.videoSegments[0].speed, 0.5, 'first segment slowed to 0.5x');
+  assert(spScore.timelineClip.videoSegments[1].timelineStart >= 2.0, 'second segment must shift to >=2.0s without overlapping');
+  // 3) SRT round-trip preserves multiline text and valid short cue timing
+  const srtRaw = '1\n00:00:01,100 --> 00:00:01,200\n第一行\n第二行\n';
+  const srtScore = { id: 'srt-rt' };
+  OLE.importSubtitles(srtScore, srtRaw, 'test.srt', true);
+  const srtOut = OLE.exportSrt(srtScore);
+  assert(srtOut.includes('00:00:01,100 --> 00:00:01,200'), `SRT short cue timing drifted: ${srtOut}`);
+  assert(srtOut.includes('第一行\n第二行'), `SRT multiline cue collapsed: ${srtOut}`);
+  // 4) Ripple delete entry & muted pill AA contrast (no opacity: 0.52)
+  assert(read('src/ui/jianying_timeline.js').includes('seg:ripple_delete'), 'JianyingTimeline must expose ripple delete action');
+  assert(!read('src/styles/workbench_v25.css').includes('.osf-jy-aud-pill.is-muted { opacity: 0.52'), 'Muted audio pill must not use opacity: 0.52');
 }
 console.log('[PASS] v29.7.0 Jianying Always-On Multi-Track Timeline, Bound Video-Audio Detach, Lossless BPM Sync & Vector Overlays Guardrail');

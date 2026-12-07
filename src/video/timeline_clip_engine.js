@@ -10,6 +10,8 @@
   let activeStartedMediaSec = 0;
   let activeSpeed = 1.0;
   let activeScoreId = null;
+  let activeRefillTimer = null;
+  let activeLoopMeta = null;
 
   // Filmstrip keyframe thumbnail cache keyed by video src + width bucket
   const thumbCache = {
@@ -404,7 +406,10 @@
     const listKey = isAudio ? 'audioSegments' : 'videoSegments';
     const idx0 = tc[listKey].findIndex((s) => s.id === segId);
     if (idx0 < 0) return false;
-    return Boolean(pushUndo(score, isAudio ? '删除音频片段' : '删除视频片段', (model) => {
+    const lbl = ripple
+      ? (isAudio ? '波纹删除音频片段' : '波纹删除视频片段')
+      : (isAudio ? '删除音频片段' : '删除视频片段');
+    return Boolean(pushUndo(score, lbl, (model) => {
       const arr = model[listKey];
       const idx = arr.findIndex((s) => s.id === segId);
       if (idx < 0) return false;
@@ -511,6 +516,13 @@
       if (!seg) return false;
       if (patch.speed !== undefined) {
         seg.speed = clamp(Number(patch.speed) || 1, 0.25, 4);
+        targetList.sort((a, b) => a.timelineStart - b.timelineStart);
+        for (let i = 1; i < targetList.length; i++) {
+          const prevEnd = round3(segTimelineEnd(targetList[i - 1]));
+          if (targetList[i].timelineStart < prevEnd) {
+            targetList[i].timelineStart = prevEnd;
+          }
+        }
       }
       if (patch.muted !== undefined) seg.muted = Boolean(patch.muted);
       if (isAudio) {
@@ -647,6 +659,11 @@
   // Real-Time WebAudio Scheduler for Bound 'video' Track Audio Segments
   // =========================================================================
   function stopVideoAudioPlayback() {
+    if (activeRefillTimer) {
+      clearInterval(activeRefillTimer);
+      activeRefillTimer = null;
+    }
+    activeLoopMeta = null;
     for (const item of activeSources) {
       try { item.src.stop(); } catch (_) {}
       try { item.src.disconnect(); } catch (_) {}
@@ -661,7 +678,7 @@
     activeScoreId = null;
   }
 
-  function startVideoAudioPlayback(score, mediaSec, speed = 1.0, destination = null) {
+  function startVideoAudioPlayback(score, mediaSec, speed = 1.0, destination = null, opts = null) {
     stopVideoAudioPlayback();
     if (!score || !hasDecodedVideoAudio(score)) return false;
     if (!shouldUsePcmVideoAudio(score) && !destination) return false;
@@ -673,7 +690,7 @@
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
 
     const tc = ensureScoreTimelineClip(score);
-    const segs = tc.audioSegments || [];
+    const segs = (tc.audioSegments || []).map((s) => ({ ...s }));
     const spd = clamp(Number(speed) || 1, 0.25, 2.5);
     const gains = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains)
       ? BgmRuntime.getEffectiveMixGains(score)
@@ -692,71 +709,111 @@
     const loopMode = Boolean(((typeof state !== 'undefined' && state.vidLoopBgToFullScore) || tc.videoEndMode === 'loop') && !tc.audioDetached);
     const totalSpan = Math.max(0.2, getAudioTrackEnd(score));
     const startT = Math.max(0, Number(mediaSec) || 0);
-    const endHorizon = Math.max(startT + totalSpan, getTotalTimelineDuration(score) + 0.5);
+    const explicitEnd = Number(opts?.maxEndSec);
+    const endHorizon = Number.isFinite(explicitEnd) && explicitEnd > startT
+      ? explicitEnd
+      : Math.max(startT + totalSpan, getTotalTimelineDuration(score) + 0.5);
     const firstPass = loopMode ? Math.floor(startT / totalSpan) : 0;
-    const lastPass = loopMode ? Math.min(firstPass + 24, Math.ceil(endHorizon / totalSpan)) : 0;
+    const maxPass = loopMode ? Math.ceil(endHorizon / totalSpan) : 0;
+    const PASS_BATCH = 24;
+    const schedulePassRange = (fromPass, toPass) => {
+      const curCtx = ctx.currentTime;
+      for (let pass = fromPass; pass <= toPass; pass++) {
+        const passOff = pass * totalSpan;
+        for (const seg of segs) {
+          if (seg.muted) continue;
+          const segSp = Math.max(0.25, Number(seg.speed) || 1);
+          const segDurTl = segTimelineDuration(seg);
+          const sStartTl = seg.timelineStart + passOff;
+          const segEndTl = sStartTl + segDurTl;
+          if (segEndTl <= startT + 0.005 || sStartTl >= endHorizon + 0.05) continue;
 
-    for (let pass = firstPass; pass <= lastPass; pass++) {
-      const passOff = pass * totalSpan;
-      for (const seg of segs) {
-        if (seg.muted) continue;
-        const segSp = Math.max(0.25, Number(seg.speed) || 1);
-        const segDurTl = segTimelineDuration(seg);
-        const sStartTl = seg.timelineStart + passOff;
-        const segEndTl = sStartTl + segDurTl;
-        if (segEndTl <= startT + 0.005) continue;
+          let whenCtx = nowCtx;
+          let offsetBuf = clamp(seg.srcIn, 0, Math.max(0, bufDur - 0.01));
+          let playDurBuf = Math.max(0.01, Math.min(bufDur - offsetBuf, seg.srcOut - seg.srcIn));
+          let elapsedInSegTl = 0;
 
-        const src = ctx.createBufferSource();
-        src.buffer = entry.buffer;
-        const effRate = clamp(segSp * spd, 0.25, 4);
-        src.playbackRate.value = effRate;
-
-        const gNode = ctx.createGain();
-        const segGain = clamp(seg.gain !== undefined ? Number(seg.gain) : 1, 0, 2);
-        gNode.gain.setValueAtTime(segGain, nowCtx);
-        src.connect(gNode);
-        gNode.connect(master);
-
-        let whenCtx = nowCtx;
-        let offsetBuf = clamp(seg.srcIn, 0, Math.max(0, bufDur - 0.01));
-        let playDurBuf = Math.max(0.01, Math.min(bufDur - offsetBuf, seg.srcOut - seg.srcIn));
-        let elapsedInSegTl = 0;
-
-        if (startT >= sStartTl) {
-          elapsedInSegTl = startT - sStartTl;
-          offsetBuf = clamp(seg.srcIn + elapsedInSegTl * segSp, 0, Math.max(0, bufDur - 0.01));
-          playDurBuf = Math.max(0, Math.min(bufDur - offsetBuf, seg.srcOut - offsetBuf));
-          if (playDurBuf <= 0.01) {
-            try { src.disconnect(); gNode.disconnect(); } catch (_) {}
-            continue;
+          if (startT >= sStartTl) {
+            elapsedInSegTl = startT - sStartTl;
+            offsetBuf = clamp(seg.srcIn + elapsedInSegTl * segSp, 0, Math.max(0, bufDur - 0.01));
+            playDurBuf = Math.max(0, Math.min(bufDur - offsetBuf, seg.srcOut - offsetBuf));
+            if (playDurBuf <= 0.01) continue;
+          } else {
+            whenCtx = nowCtx + (sStartTl - startT) / spd;
+            if (whenCtx < curCtx - 0.01) {
+              const lateTl = (curCtx - whenCtx) * spd;
+              elapsedInSegTl = lateTl;
+              offsetBuf = clamp(seg.srcIn + lateTl * segSp, 0, Math.max(0, bufDur - 0.01));
+              playDurBuf = Math.max(0, Math.min(bufDur - offsetBuf, seg.srcOut - offsetBuf));
+              if (playDurBuf <= 0.01) continue;
+              whenCtx = curCtx;
+            }
           }
-        } else {
-          whenCtx = nowCtx + (sStartTl - startT) / spd;
-        }
 
-        const segStartCtx = whenCtx - elapsedInSegTl / spd;
-        const segEndCtx = segStartCtx + segDurTl / spd;
-        const fi = clamp(Number(seg.fadeIn) || 0, 0, segDurTl * 0.5) / spd;
-        const fo = clamp(Number(seg.fadeOut) || 0, 0, segDurTl * 0.5) / spd;
-        if (fi > 0.01 && whenCtx < segStartCtx + fi) {
-          const frac = clamp((whenCtx - segStartCtx) / fi, 0, 1);
-          gNode.gain.setValueAtTime(segGain * frac, whenCtx);
-          gNode.gain.linearRampToValueAtTime(segGain, segStartCtx + fi);
-        }
-        if (fo > 0.01 && segEndCtx > whenCtx) {
-          const foStart = Math.max(whenCtx, segEndCtx - fo);
-          const fracAtStart = foStart > segEndCtx - fo ? clamp((segEndCtx - foStart) / fo, 0, 1) : 1;
-          gNode.gain.setValueAtTime(segGain * fracAtStart, foStart);
-          gNode.gain.linearRampToValueAtTime(0.0001, segEndCtx);
-        }
+          const src = ctx.createBufferSource();
+          src.buffer = entry.buffer;
+          const effRate = clamp(segSp * spd, 0.25, 4);
+          src.playbackRate.value = effRate;
 
-        try {
-          src.start(whenCtx, offsetBuf, playDurBuf);
-          activeSources.push({ src, gain: gNode });
-        } catch (_) {
-          try { src.disconnect(); gNode.disconnect(); } catch (__) {}
+          const gNode = ctx.createGain();
+          const segGain = clamp(seg.gain !== undefined ? Number(seg.gain) : 1, 0, 2);
+          gNode.gain.setValueAtTime(segGain, whenCtx);
+          src.connect(gNode);
+          gNode.connect(master);
+
+          const segStartCtx = whenCtx - elapsedInSegTl / spd;
+          const segEndCtx = segStartCtx + segDurTl / spd;
+          const fi = clamp(Number(seg.fadeIn) || 0, 0, segDurTl * 0.5) / spd;
+          const fo = clamp(Number(seg.fadeOut) || 0, 0, segDurTl * 0.5) / spd;
+          if (fi > 0.01 && whenCtx < segStartCtx + fi) {
+            const frac = clamp((whenCtx - segStartCtx) / fi, 0, 1);
+            gNode.gain.setValueAtTime(segGain * frac, whenCtx);
+            gNode.gain.linearRampToValueAtTime(segGain, segStartCtx + fi);
+          }
+          if (fo > 0.01 && segEndCtx > whenCtx) {
+            const foStart = Math.max(whenCtx, segEndCtx - fo);
+            const fracAtStart = foStart > segEndCtx - fo ? clamp((segEndCtx - foStart) / fo, 0, 1) : 1;
+            gNode.gain.setValueAtTime(segGain * fracAtStart, foStart);
+            gNode.gain.linearRampToValueAtTime(0.0001, segEndCtx);
+          }
+
+          try {
+            src.start(whenCtx, offsetBuf, playDurBuf);
+            const recItem = { src, gain: gNode, endCtx: segEndCtx };
+            src.onended = () => {
+              try { src.disconnect(); gNode.disconnect(); } catch (_) {}
+              const ix = activeSources.indexOf(recItem);
+              if (ix >= 0) activeSources.splice(ix, 1);
+            };
+            activeSources.push(recItem);
+          } catch (_) {
+            try { src.disconnect(); gNode.disconnect(); } catch (__) {}
+          }
         }
       }
+    };
+
+    const initialLast = loopMode ? Math.min(firstPass + PASS_BATCH - 1, maxPass) : 0;
+    schedulePassRange(firstPass, initialLast);
+    if (loopMode && initialLast < maxPass) {
+      activeLoopMeta = { scheduledThroughPass: initialLast, maxPass, totalSpan, startT, nowCtx, spd };
+      const refillMs = Math.max(150, Math.min(1200, Math.round((totalSpan / spd) * 2000)));
+      activeRefillTimer = setInterval(() => {
+        if (!activePlaying || !activeLoopMeta || activeMasterGain !== master) {
+          if (activeRefillTimer) { clearInterval(activeRefillTimer); activeRefillTimer = null; }
+          return;
+        }
+        const mediaNow = startT + Math.max(0, ctx.currentTime - nowCtx) * spd;
+        const lookaheadPass = Math.min(maxPass, Math.floor(mediaNow / totalSpan) + PASS_BATCH);
+        if (lookaheadPass > activeLoopMeta.scheduledThroughPass) {
+          schedulePassRange(activeLoopMeta.scheduledThroughPass + 1, lookaheadPass);
+          activeLoopMeta.scheduledThroughPass = lookaheadPass;
+        }
+        if (activeLoopMeta.scheduledThroughPass >= maxPass) {
+          clearInterval(activeRefillTimer);
+          activeRefillTimer = null;
+        }
+      }, refillMs);
     }
 
     if (typeof state !== 'undefined' && state.vidElement && !state.vidUsingSynthetic4K && !destination) {
@@ -768,6 +825,13 @@
     activeSpeed = spd;
     activeScoreId = score.id;
     return true;
+  }
+
+  function getPlaybackMediaTime(score) {
+    if (!activePlaying || (score && activeScoreId && score.id !== activeScoreId)) return null;
+    const ctx = typeof audioCtx !== 'undefined' ? audioCtx : null;
+    if (!ctx) return null;
+    return activeStartedMediaSec + Math.max(0, ctx.currentTime - activeStartedAtCtx) * activeSpeed;
   }
 
   function syncVideoAudioLiveGain(score) {
@@ -1003,6 +1067,7 @@
     resolveVideoFrameAt,
     startVideoAudioPlayback,
     stopVideoAudioPlayback,
+    getPlaybackMediaTime,
     syncVideoAudioLiveGain,
     isPcmVideoAudioPlaying: () => activePlaying,
     renderVideoAudioTrackOffline,

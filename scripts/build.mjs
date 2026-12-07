@@ -47,13 +47,13 @@ const changelogEntries = (() => {
 })();
 const changelogJson = JSON.stringify(changelogEntries).replace(/</g, '\\u003c').replace(/<\/script/gi, '<\\/script');
 const resources = `<style>${fonts}\n${read(vendor+'utilities.css')}</style><script type="application/json" id="exportFontCoverage">${cmap}</script><script type="application/json" id="osfChangelogData">${changelogJson}</script>` + libs.map(path=>`<script>${read(vendor+path).replace(/<\/script/gi,'<\\/script')}</script>`).join('\n') + pdf.map((data,i)=>`<script type="application/octet-stream" id="osf-pdf-${i}">${data}</script>`).join('\n') + '\n' + v27Packs + `<script type="text/plain" id="openSourceLicenses">${licenses.replace(/<\/script/gi,'<\\/script')}</script>`;
-const rawOut = html.replace('<!-- OSF_LOCAL_DEPS -->',()=>`<style id="osfEmbeddedScoreFonts">${fonts}</style>`+resources.replace(fonts, '')+workerAssets).replace('/* {{OSF_STYLES_CSS}} */',()=>read('src/styles/studio_responsive_v19.css')+'\n'+read('src/styles/apple_studio.css')+'\n'+read('src/styles/workbench_v25.css')).replace('/* {{OSF_BUNDLE_JS}} */',()=>modules.join('\n').replace(/<\/script/gi,'<\\/script'));
+const pkg = JSON.parse(read('package.json'));
+const rawOut = html.replace('<!-- OSF_LOCAL_DEPS -->',()=>`<style id="osfEmbeddedScoreFonts">${fonts}</style>`+resources.replace(fonts, '')+workerAssets).replace('/* {{OSF_STYLES_CSS}} */',()=>read('src/styles/studio_responsive_v19.css')+'\n'+read('src/styles/apple_studio.css')+'\n'+read('src/styles/workbench_v25.css')).replace('/* {{OSF_BUNDLE_JS}} */',()=>modules.join('\n').replace(/<\/script/gi,'<\\/script')).replaceAll('__OSF_APP_VERSION__', pkg.version);
 const buildHash = createHash('sha256').update(rawOut).digest('hex');
 const out = rawOut.replaceAll('__OSF_BUILD_HASH__', buildHash);
 fs.mkdirSync('dist',{recursive:true});
 const sizeBytes = Buffer.byteLength(out);
 const sha256 = createHash('sha256').update(out).digest('hex');
-const pkg = JSON.parse(read('package.json'));
 const buildDate = new Date().toISOString().slice(0, 10);
 const legacyRedirect = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>流动谱面工作箱</title><meta http-equiv="refresh" content="0;url=./"><script>location.replace("./"+location.search+location.hash);</script><a href="./">打开流动谱面工作箱</a></html>\n';
 fs.writeFileSync('dist/index.html',out);

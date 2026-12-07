@@ -4691,7 +4691,11 @@
         if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         eng.LiveMixBus.ensure(audioCtx, s);
       }
-      if (typeof togglePlayback === 'function') togglePlayback();
+      if (typeof state !== 'undefined' && state.isPlaying) {
+        if (typeof stopPlayback === 'function') stopPlayback();
+      } else if (typeof startPlayback === 'function') {
+        startPlayback();
+      }
       setTimeout(() => {
         const btn = root.querySelector('#osfDawPlayBtn');
         if (btn && typeof state !== 'undefined') btn.textContent = state.isPlaying ? '⏸ 暂停' : '▶ 播放';

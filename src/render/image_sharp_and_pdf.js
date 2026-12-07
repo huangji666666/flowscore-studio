@@ -222,7 +222,7 @@
 
     // Obj 3: Info
     offsets[3] = cursor;
-    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v29.6.0) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
+    pushStr(`3 0 obj\n<< /Title (${titleAscii}) /Creator (FlowScore Studio v__OSF_APP_VERSION__) /Producer (FlowScore PureJS A4 PDF) >>\nendobj\n`);
 
     const availW = A4_W_PT - marginPt * 2;
     const availH = A4_H_PT - marginPt * 2;

@@ -108,10 +108,13 @@
     }
   ];
 
-  function normalizeItem(it) {
+  function normalizeItem(it, opts = null) {
     const kind = it?.kind === 'subtitle' || it?.kind === 'sticker' ? it.kind : 'text';
     const startSec = round3(Math.max(0, Number(it?.startSec) || 0));
-    const endSec = round3(Math.max(startSec + MIN_ITEM_DUR, Number(it?.endSec) || (startSec + 3.5)));
+    const rawEnd = Number(it?.endSec);
+    const endSec = opts?.preserveExactTiming && Number.isFinite(rawEnd) && rawEnd > startSec
+      ? round3(rawEnd)
+      : round3(Math.max(startSec + MIN_ITEM_DUR, Number.isFinite(rawEnd) ? rawEnd : (startSec + 3.5)));
     return {
       id: String(it?.id || nextId(kind === 'subtitle' ? 'sub' : (kind === 'sticker' ? 'stk' : 'txt'))),
       kind,
@@ -457,9 +460,11 @@
       const t0 = parseSrtTimestamp(parts[0].trim().split(/\s+/)[0]);
       const t1 = parseSrtTimestamp(parts[1].trim().split(/\s+/)[0]);
       if (!Number.isFinite(t0) || !Number.isFinite(t1)) continue;
-      const text = lines.slice(timeIdx + 1).join(' ').replace(/<[^>]+>/g, '').trim();
+      const text = lines.slice(timeIdx + 1).join('\n').replace(/<[^>]+>/g, '').trim();
       if (!text) continue;
-      cues.push({ startSec: round3(Math.max(0, t0)), endSec: round3(Math.max(t0 + MIN_ITEM_DUR, t1)), text });
+      const safeStart = round3(Math.max(0, t0));
+      const safeEnd = t1 > safeStart ? round3(t1) : round3(safeStart + MIN_ITEM_DUR);
+      cues.push({ startSec: safeStart, endSec: safeEnd, text });
     }
     return cues.sort((a, b) => a.startSec - b.startSec);
   }
@@ -530,7 +535,7 @@
           fadeIn: 0.08,
           fadeOut: 0.08,
           anim: 'fade'
-        }));
+        }, { preserveExactTiming: true }));
       }
       return true;
     });

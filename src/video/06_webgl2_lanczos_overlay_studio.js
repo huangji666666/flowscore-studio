@@ -294,45 +294,16 @@
     let synthetic4KCanvas = null;
     function getOrBuildSynthetic4KFrame(simTimeSec, targetAspect = 16 / 9) {
      const isPortrait = targetAspect < 0.95;
-     const wantW = isPortrait ? Math.round((2160 * targetAspect) / 2) * 2 : 2560;
-     const wantH = isPortrait ? 2160 : Math.round((2560 / Math.max(0.5, targetAspect)) / 2) * 2;
+     const wantW = isPortrait ? Math.max(2, Math.round((64 * targetAspect) / 2) * 2) : 64;
+     const wantH = isPortrait ? 64 : Math.max(2, Math.round((64 / Math.max(0.5, targetAspect)) / 2) * 2);
      if (!synthetic4KCanvas) synthetic4KCanvas = document.createElement('canvas');
      if (synthetic4KCanvas.width !== wantW || synthetic4KCanvas.height !== wantH) {
       synthetic4KCanvas.width = wantW;
       synthetic4KCanvas.height = wantH;
      }
      const sc = synthetic4KCanvas.getContext('2d');
-     const W = synthetic4KCanvas.width, H = synthetic4KCanvas.height;
-     const bg = sc.createRadialGradient(W * 0.38, H * 0.34, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
-     bg.addColorStop(0, '#2B2520');
-     bg.addColorStop(0.55, '#171518');
-     bg.addColorStop(1, '#0B0B0E');
-     sc.fillStyle = bg;
-     sc.fillRect(0, 0, W, H);
-     sc.fillStyle = '#5C3A21';
-     sc.beginPath();
-     sc.ellipse(W * 0.52, H * 0.42, W * 0.38, H * (isPortrait ? 0.22 : 0.30), -0.06, 0, Math.PI * 2);
-     sc.fill();
-     sc.fillStyle = '#140E0A';
-     sc.beginPath();
-     sc.arc(W * 0.46, H * 0.42, Math.min(W, H) * 0.14, 0, Math.PI * 2);
-     sc.fill();
-     for (let f = 0; f < 14; f++) {
-      const fx = W * 0.10 + f * (W * 0.058);
-      sc.strokeStyle = 'rgba(235,235,245,0.52)';
-      sc.lineWidth = 3;
-      sc.beginPath(); sc.moveTo(fx, H * 0.29); sc.lineTo(fx - 16, H * 0.55); sc.stroke();
-     }
-     for (let st = 0; st < 6; st++) {
-      const sy0 = H * 0.31 + st * (H * 0.042);
-      const vib = Math.sin(simTimeSec * 28 + st * 1.9) * (st === Math.floor(simTimeSec * 2) % 6 ? 7 : 1);
-      sc.strokeStyle = st >= 3 ? '#E5C08D' : '#F4F7FB';
-      sc.lineWidth = 2.2 + st * 0.55;
-      sc.beginPath();
-      sc.moveTo(W * 0.05, sy0 - 14);
-      sc.quadraticCurveTo(W * 0.48, sy0 + vib, W * 0.95, sy0 + 18);
-      sc.stroke();
-     }
+     sc.fillStyle = '#000000';
+     sc.fillRect(0, 0, synthetic4KCanvas.width, synthetic4KCanvas.height);
      return synthetic4KCanvas;
     }
     function getEffectiveVideoStudioAspect() {
@@ -433,7 +404,9 @@
       }
      } else if (forceResetTrim || !state._userManuallyTrimmedOut) {
       const vidDur = +(state.vidElement.duration || 15).toFixed(2);
-      state.vidTrimOut = Math.max(engineTotal, fullScoreDur, (typeof TimelineClipEngine !== 'undefined' ? TimelineClipEngine.getVideoTrackEnd(s) : vidDur));
+      state.vidTrimOut = typeof TimelineClipEngine !== 'undefined'
+       ? Math.max(engineTotal, TimelineClipEngine.getVideoTrackEnd(s))
+       : Math.max(fullScoreDur, vidDur);
      }
      const durLbl = document.getElementById('vidDurTimeLabel');
      const outLbl = document.getElementById('trimOutReadout');
@@ -484,7 +457,8 @@
      const vector = !outTargetCanvas ? new ScoreSvgContext(compCanvas, 'clip-live') : null;
      const foreground = vector || ctx;
      let srcElem = null, srcW = cw, srcH = ch;
-     if (bg==='video' && state.vidElement && !state.vidUsingSynthetic4K && state.vidElement.readyState >= 2) {
+     const hasRealVidEl = Boolean(state.vidElement && !state.vidUsingSynthetic4K);
+     if (bg==='video' && hasRealVidEl && state.vidElement.readyState >= 2) {
       const frameRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
        ? TimelineClipEngine.resolveVideoFrameAt(score, vidTimeSec, state.vidElement.duration, Boolean(state.vidLoopBgToFullScore))
        : { active: true };
@@ -493,10 +467,6 @@
        srcW = state.vidElement.videoWidth || 1920;
        srcH = state.vidElement.videoHeight || 1080;
       }
-     } else if (bg==='video' && state.clipDemo) {
-      srcElem = getOrBuildSynthetic4KFrame(vidTimeSec, targetAspect);
-      srcW = srcElem.width;
-      srcH = srcElem.height;
      }
      const shouldSupersample = state.vidSupersampleAlgo !== 'bypass' && glSupersampler &&
       (forceSupersample || state.vidSuperTiming === 'realtime');
@@ -513,12 +483,24 @@
      const vidFilterCss = hasVidFilter ? `brightness(${vaBright}%) contrast(${vaContrast}%) saturate(${vaSat}%)` : 'none';
      const vidFitMode = va.fitMode === 'cover' ? 'cover' : 'contain';
      ctx.save();
+     const prevTheme = state.theme;
+     const prevCam = state.cameraMode;
+     const prevRenderSrc = state.renderSource;
+     const prevFret = state.showFretboard;
+     const prevZoom = state.origZoomMode;
+     const prevScoreScale = state.scoreScale;
+     const prevStandingScale = state.standingScale;
+     const prevShowChordDiag = state.showChordDiagrams;
+     const prevFlags = state._activeOverlayFlags;
+     const prevPalOverride = state._customPaletteOverride;
+     const prevRawOpts = state._rawOverlayMatteOpts;
+     try {
      ctx.clearRect(0, 0, cw, ch);
      if (!srcElem) {
       if (bg !== 'alpha') {
        ctx.fillStyle = bg === 'green'
         ? '#00ff00'
-        : (bg === 'black' ? '#0B0D12' : (outTargetCanvas ? '#ffffff' : appearance?.bg || '#ffffff'));
+        : ((bg === 'black' || bg === 'video') ? '#000000' : (outTargetCanvas ? '#ffffff' : appearance?.bg || '#ffffff'));
        ctx.fillRect(0, 0, cw, ch);
       }
      }
@@ -547,7 +529,7 @@
        : Math.min(cw / Math.max(1, effW), ch / Math.max(1, effH));
       const dw = effW * fit, dh = effH * fit;
       const dx = (cw - dw) * 0.5, dy = (ch - dh) * 0.5;
-      ctx.fillStyle = '#0B0B0E';
+      ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, cw, ch);
       ctx.save();
       if (hasVidFilter) ctx.filter = vidFilterCss;
@@ -580,23 +562,13 @@
       scoreOverlayCanvas.width = ovBackW;
       scoreOverlayCanvas.height = ovBackH;
      }
-     const prevTheme = state.theme;
-     const prevCam = state.cameraMode;
-     const prevRenderSrc = state.renderSource;
-     const prevFret = state.showFretboard;
-     const prevZoom = state.origZoomMode;
-     const prevScoreScale = state.scoreScale;
-     const prevStandingScale = state.standingScale;
-     const prevShowChordDiag = state.showChordDiagrams;
-     const prevFlags = state._activeOverlayFlags;
-     const prevPalOverride = state._customPaletteOverride;
-     const prevRawOpts = state._rawOverlayMatteOpts;
      const contentZoom = Math.max(0.50, Math.min(3.50, Number(box.scale) || 1.15));
      state.scoreScale = Math.min(3.8, prevScoreScale * contentZoom);
      state.standingScale = Math.min(4.0, Math.max(0.85, prevStandingScale * contentZoom));
-     const wantWhiteDefault = bg === 'black' || box.style === 'pure-white' || box.style === 'frosted-dark';
+     const isBlackVideoFallback = bg === 'video' && !srcElem;
+     const wantWhiteDefault = bg === 'black' || isBlackVideoFallback || box.style === 'pure-white' || box.style === 'frosted-dark';
      const cleanWhite = Boolean(outTargetCanvas && bg === 'white');
-     const chosenInk = bg === 'black'
+     const chosenInk = (bg === 'black' || (isBlackVideoFallback && !box.customInkActive))
       ? '#FFFFFF'
       : (box.customInkActive ? box.inkColor : (cleanWhite ? '#1d1d1f' : appearance?.ink || (wantWhiteDefault ? '#FFFFFF' : '#1D1D1F')));
      const chosenAcc = appearance?.accent || box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
@@ -772,6 +744,7 @@
       compCanvas._lastOverlayRect = { ovX, ovY, ovW, ovH, cw, ch };
       compCanvas._lastMetroRect = clipMetroDrawInfo?.cornerRect ? { ...clipMetroDrawInfo.cornerRect, cw, ch } : null;
      }
+     } finally {
      state.theme = prevTheme;
      state.cameraMode = prevCam;
      state.renderSource = prevRenderSrc;
@@ -784,6 +757,7 @@
      state._customPaletteOverride = prevPalOverride;
      state._rawOverlayMatteOpts = prevRawOpts;
      ctx.restore();
+     }
     }
     function stepVideoStudioLoop(ts) {
      if (!isVidPlaying) return;
@@ -945,11 +919,18 @@
       try { state.vidElement.pause(); } catch (_) {}
       try { URL.revokeObjectURL(state.vidElement._blobUrl); } catch (_) {}
      }
+     if (state._pendingVidEl) {
+      const staleV = state._pendingVidEl;
+      state._pendingVidEl = null;
+      try { staleV.pause(); staleV.removeAttribute('src'); staleV.load(); } catch (_) {}
+      if (staleV._blobUrl) { try { URL.revokeObjectURL(staleV._blobUrl); } catch (_) {} }
+     }
      const url = URL.createObjectURL(f);
      const v = document.createElement('video');
      v.playsInline = true;
      v.loop = false;
      v.preload = 'auto';
+     state._pendingVidEl = v;
      const wave = document.getElementById('vidWave');
      const generation = (wave ? (wave.generation || 0) : 0) + 1;
      if (wave) { wave.generation = generation; wave.hidden = true; }
@@ -1000,16 +981,26 @@
      }
      v.src = url;
      v._blobUrl = url;
+     v.addEventListener('error', () => {
+      if (state._pendingVidEl === v) state._pendingVidEl = null;
+      if (decodeGen !== state._videoDecodeGen) {
+       try { URL.revokeObjectURL(url); } catch (_) {}
+      }
+     });
      v.addEventListener('loadedmetadata', () => {
+      if (decodeGen !== state._videoDecodeGen) {
+       try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {}
+       try { URL.revokeObjectURL(url); } catch (_) {}
+       return;
+      }
+      if (state._pendingVidEl === v) state._pendingVidEl = null;
       state.vidElement = v;
       resetVideoAnchors();
       state.vidUsingSynthetic4K = false;
       state._synthVidTime = 0;
       state._userManuallyTrimmedOut = false;
       state.vidTrimIn = 0;
-      const scoreDur = Math.max(4, +getExactScoreDurationSec().toFixed(1));
       const rawVidDur = +(v.duration || 15).toFixed(2);
-      state.vidTrimOut = Math.max(rawVidDur, scoreDur);
       state.clipDemo = false; state.vidOvBox.background = 'video';
       if (!state.vidOvBox.vidAdjust || typeof state.vidOvBox.vidAdjust !== 'object') {
        state.vidOvBox.vidAdjust = { brightness: 100, contrast: 100, saturate: 100, cropTop: 0, cropBottom: 0, cropLeft: 0, cropRight: 0, fitMode: 'contain' };
@@ -1032,6 +1023,7 @@
         TimelineClipEngine.ensureVideoThumbnails?.(v, () => window.JianyingTimeline?.scheduleDraw?.());
        }
       }
+      syncVideoStudioDurationToActiveScore(true);
       refreshClipControls();
       applyVideoStudioAspectRatioSync(state.vidAspectMode, false);
       syncVideoStudioDurationToActiveScore(false);
@@ -1311,13 +1303,13 @@
     document.getElementById('btnGen4KDemoClip').addEventListener('click', () => {
      const wave=document.getElementById('vidWave');wave.generation=(wave.generation||0)+1;wave.hidden=true;resetVideoAnchors();
      pauseVideoStudioPlayback();
-     state.vidUsingSynthetic4K = true;state.clipDemo=true;state.vidOvBox.background='video';refreshClipControls();
+     state.vidUsingSynthetic4K = true;state.clipDemo=false;state.vidOvBox.background='black';refreshClipControls();
      state._synthVidTime = 0;
      syncVideoStudioDurationToActiveScore(true);
      applyVideoStudioAspectRatioSync(state.vidAspectMode === 'native_vid' ? 'sync_stage' : state.vidAspectMode, false);
-     document.getElementById('vidResTag').textContent = `4K 高频琴弦测试源 · 已自动匹配当前画幅与整曲 ${state.vidTrimOut.toFixed(1)}s`;
+     document.getElementById('vidResTag').textContent = `纯黑底画布 · 整曲 ${state.vidTrimOut.toFixed(1)}s`;
      renderVideoCompositeFrame(0, true);
-     showToast(`已生成 4K 测试画面并同步整曲总时长 ${state.vidTrimOut.toFixed(1)}s`);
+     showToast(`已切换为纯黑底画布（整曲 ${state.vidTrimOut.toFixed(1)}s）`);
     });
     document.querySelectorAll('.vid-aspect-btn').forEach((b) => {
      b.addEventListener('click', () => {
@@ -2084,12 +2076,32 @@
       } else {
        const stream = outputStream=outCnv.captureStream(fps);
        let bus;
+       let liveBusTap = null;
+       let mixVideoDest = null;
+       let mixBgmDest = null;
       const expMixGains = (typeof BgmRuntime !== 'undefined' && BgmRuntime?.getEffectiveMixGains)
        ? BgmRuntime.getEffectiveMixGains(score)
        : { video: 1, bgm: 1, synth: 1, metro: 0 };
       const usePcmExportVid = Boolean(source && typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.hasDecodedVideoAudio?.(score) && (TimelineClipEngine.shouldUsePcmVideoAudio(score) || expMixGains.video <= 0.001));
       const wantVidAudio = Boolean(source && (expMixGains.video ?? 1) > 0.001);
-      if(wantVidAudio||recordScore||hasBgmTrack){ensureAudio();await audioCtx.resume();bus=audioCtx.createMediaStreamDestination();bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));if(recordScore){scoreRecordingBus=bus;state.mixPreviousTime=null;}}
+      if(wantVidAudio||recordScore||hasBgmTrack){
+       ensureAudio();await audioCtx.resume();
+       bus=audioCtx.createMediaStreamDestination();
+       bus.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+       const liveMix = typeof MixMasterEngine !== 'undefined' ? MixMasterEngine?.LiveMixBus : null;
+       const mixNodes = liveMix?.ensure ? liveMix.ensure(audioCtx, score) : null;
+       if (mixNodes && mixNodes.masterOut) {
+        liveMix.startLoop?.();
+        mixNodes.masterOut.connect(bus);
+        liveBusTap = mixNodes.masterOut;
+        state._activeLiveBusTapCleanup = () => { try { mixNodes.masterOut.disconnect(bus); } catch (_) {} };
+        mixVideoDest = liveMix.getVideoInput(audioCtx, score) || bus;
+        mixBgmDest = liveMix.getBgmInput(audioCtx, score) || bus;
+        if (recordScore) { scoreRecordingBus = liveMix.getKeyInput(audioCtx, score) || bus; state.mixPreviousTime = null; }
+       } else if (recordScore) {
+        scoreRecordingBus = bus; state.mixPreviousTime = null;
+       }
+      }
        let initRes = null;
        if(source){
         ensureAudio();await audioCtx.resume();
@@ -2098,8 +2110,11 @@
         } else {
          source.muted = false;
          source.volume = Math.max(0, Math.min(1, expMixGains.video ?? 1));
-         if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
-         if (bus) { source._studioAudio.connect(bus); source._recordBus=bus; }
+         const attachedToMix = Boolean(liveBusTap && typeof MixMasterEngine !== 'undefined' && MixMasterEngine?.LiveMixBus?.attachVideoElement?.(audioCtx, source, score));
+         if (!attachedToMix) {
+          if(!source._studioAudio){source._studioAudio=audioCtx.createMediaElementSource(source);source._studioAudio.connect(audioCtx.destination);}
+          if (bus) { source._studioAudio.connect(bus); source._recordBus=bus; }
+         }
         }
         source.loop = false;
         initRes = (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.resolveVideoFrameAt)
@@ -2123,10 +2138,10 @@
          source.play().catch(()=>{});
         }
         if (hasBgmTrack && bus) {
-         BgmRuntime.start(score, state.vidTrimIn, 1.0, bus);
+         BgmRuntime.start(score, state.vidTrimIn, 1.0, mixBgmDest || bus);
         }
         if (usePcmExportVid && wantVidAudio && bus && typeof TimelineClipEngine !== 'undefined') {
-         TimelineClipEngine.startVideoAudioPlayback(score, state.vidTrimIn, 1.0, bus);
+         TimelineClipEngine.startVideoAudioPlayback(score, state.vidTrimIn, 1.0, mixVideoDest || bus, { maxEndSec: state.vidTrimIn + trimDur + 0.5 });
         }
       const _stIn=alignedScoreTime(state.vidTrimIn)+.0001;
       if(recordScore)monitorMix(_stIn);
@@ -2160,8 +2175,10 @@
        if (!state.vidCancelExport && chunks.length) {
         const type=rec.mimeType.split(';')[0];triggerDownloadOrShare(new Blob(chunks,{type}),`${score.title}_${algoLabel}.${type.includes('mp4')?'mp4':'webm'}`,type);
        }
+       if (liveBusTap && bus) { try { liveBusTap.disconnect(bus); } catch (_) {} liveBusTap = null; }
       }
      } catch(error){showToast(`导出失败：${error.message}`);} finally {
+     if (typeof state._activeLiveBusTapCleanup === 'function') { try { state._activeLiveBusTapCleanup(); } catch (_) {} state._activeLiveBusTapCleanup = null; }
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime) BgmRuntime.stop();
      if (typeof TimelineClipEngine !== 'undefined' && TimelineClipEngine?.stopVideoAudioPlayback) TimelineClipEngine.stopVideoAudioPlayback();
       scoreRecordingBus=null;state.mixPreviousTime=null;

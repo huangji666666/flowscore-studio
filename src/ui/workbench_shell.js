@@ -727,10 +727,10 @@
       state.vidOvBox.background = 'video';
       syncBgUserExplicit = '';
     } else if (modeKey === 'demo_video') {
-      state.clipDemo = true;
-      state.vidUsingSynthetic4K = true;
-      state.vidOvBox.background = 'video';
-      syncBgUserExplicit = '';
+      state.clipDemo = false;
+      state.vidUsingSynthetic4K = !hasRealVid;
+      state.vidOvBox.background = 'black';
+      syncBgUserExplicit = 'black';
     } else {
       state.clipDemo = false;
       state.vidOvBox.background = modeKey;
@@ -738,7 +738,7 @@
     }
     const bgSel = document.getElementById('clipBg');
     if (bgSel) {
-      const targetVal = (modeKey === 'real_video' || modeKey === 'demo_video') ? 'video' : modeKey;
+      const targetVal = modeKey === 'real_video' ? 'video' : (modeKey === 'demo_video' ? 'black' : modeKey);
       const opt = bgSel.querySelector(`[value="${targetVal}"]`);
       if (opt) opt.disabled = false;
       bgSel.value = targetVal;
@@ -757,9 +757,10 @@
   function switchToLiveCompositeCompare() {
     const hasRealVid = Boolean(typeof state !== 'undefined' && state.vidElement && !state.vidUsingSynthetic4K);
     if (!hasRealVid && typeof state !== 'undefined') {
-      state.clipDemo = true;
+      state.clipDemo = false;
       state.vidUsingSynthetic4K = true;
-      if (state.vidOvBox) state.vidOvBox.background = 'video';
+      if (state.vidOvBox) state.vidOvBox.background = 'black';
+      syncBgUserExplicit = 'black';
     } else if (typeof state !== 'undefined' && state.vidOvBox) {
       state.clipDemo = false;
       state.vidOvBox.background = 'video';
@@ -788,15 +789,13 @@
       if (activeStep === 'sync') {
         const hasRealVid = Boolean(typeof state !== 'undefined' && state.vidElement && !state.vidUsingSynthetic4K);
         const curBg = typeof clipBackground === 'function' ? clipBackground() : (state?.vidOvBox?.background || 'white');
-        const isDemoOn = curBg === 'video' && Boolean(state?.clipDemo);
-        const isRealOn = curBg === 'video' && !isDemoOn && hasRealVid;
+        const isRealOn = curBg === 'video' && hasRealVid;
         const box = state?.vidOvBox || {};
         const activeInk = (box.customInkActive && box.inkColor) ? String(box.inkColor).toUpperCase() : (curBg === 'black' ? '#FFFFFF' : String(stagePalette(score)?.ink || '#1D1D1F').toUpperCase());
         const opPct = Math.round((box.scoreOpacity ?? 1) * 100);
-        const bgSelectVal = isRealOn ? 'real_video' : (isDemoOn ? 'demo_video' : curBg);
+        const bgSelectVal = isRealOn ? 'real_video' : (curBg === 'video' ? 'black' : curBg);
         const bgChoices = [];
         if (hasRealVid) bgChoices.push(['real_video', '原片实景']);
-        else bgChoices.push(['demo_video', '4K实景演示']);
         bgChoices.push(['alpha', '透明通道'], ['white', '纯白底'], ['black', '黑底白谱'], ['green', '绿幕']);
         els.scbBackdrop.innerHTML = `
           <div class="osf-sync-ink-strip">
@@ -1999,10 +1998,12 @@
           if (rangeSel) rangeSel.value = rangeMode || 'strip';
         } else {
           if (!hasRealVid) {
-            state.clipDemo = true;
+            state.clipDemo = false;
             state.vidUsingSynthetic4K = true;
+            state.vidOvBox.background = 'black';
+          } else {
+            state.vidOvBox.background = 'video';
           }
-          state.vidOvBox.background = 'video';
           if (rangeSel) rangeSel.value = 'frame';
         }
         const bgSel = flowId('clipBg');
@@ -2581,7 +2582,7 @@
     topBar.innerHTML = `
       <div class="osf-tb-left">
         <div class="osf-brand-badge" title="流动谱面工作箱 · 动态曲谱与音画混音工作站">${typeof globalScope.renderFlowScoreBrandSvg === 'function' ? globalScope.renderFlowScoreBrandSvg('osf_tb_') : svgEl(ICONS.logo)}</div>
-          <span class="osf-brand-name">流动谱面工作箱 <small>v29.7.0</small></span>
+          <span class="osf-brand-name">流动谱面工作箱 <small>v__OSF_APP_VERSION__</small></span>
         <button type="button" id="osfBtnToggleLeft" class="osf-icon-btn osf-desk-only" title="工程库与结构栏" aria-label="切换左侧栏">${svgEl(ICONS.sidebarL)}</button>
         <button type="button" id="osfMobScoreBtn" class="osf-mob-score-pill osf-mob-only" aria-label="切换曲谱工程">
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}

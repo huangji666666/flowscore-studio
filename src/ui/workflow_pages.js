@@ -1734,10 +1734,7 @@
         const dh = vh * vFit;
         ctx.drawImage(state.vidElement, fr.x + (fr.w - dw) / 2, fr.y + (fr.h - dh) / 2, dw, dh);
       } else {
-        const grad = ctx.createLinearGradient(fr.x, fr.y, fr.x + fr.w, fr.y + fr.h);
-        grad.addColorStop(0, '#181C24');
-        grad.addColorStop(1, '#262C38');
-        ctx.fillStyle = grad;
+        ctx.fillStyle = '#000000';
         ctx.fillRect(fr.x, fr.y, fr.w, fr.h);
         ctx.fillStyle = 'rgba(255,255,255,0.34)';
         ctx.font = '600 12px "Inter", "OpenScoreFlow CJK", sans-serif';

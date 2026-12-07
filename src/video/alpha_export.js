@@ -9,9 +9,12 @@ function alphaVideoConfig(width, height, fps) {
   };
 }
 const opusClipConfig = { codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 96000 };
-function pickRecorderAlphaMime() {
+function pickRecorderAlphaMime(requireAudio = false) {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return '';
-  for (const m of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8,opus', 'video/webm']) {
+  const list = requireAudio
+    ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus']
+    : ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  for (const m of list) {
     if (MediaRecorder.isTypeSupported(m)) return m;
   }
   return '';
@@ -25,15 +28,15 @@ async function canEncodeAlpha(w, h, sound) {
     ) {
       return true;
     }
-    return Boolean(pickRecorderAlphaMime());
+    return Boolean(pickRecorderAlphaMime(Boolean(sound)));
   } catch {
-    return Boolean(pickRecorderAlphaMime());
+    return Boolean(pickRecorderAlphaMime(Boolean(sound)));
   }
 }
 // Schedule the same instrument synths as live playback against an offline clock.
-async function addClipAudio(mux, score, duration) {
+async function renderMixedAlphaAudioSamples(score, duration) {
   await StudioSampler.prepare();
-  if (state.vidCancelExport) return;
+  if (state.vidCancelExport) return null;
   const sr = 48000;
   const totalSamples = Math.max(960, Math.ceil(duration * sr));
   const bgmOffline = new OfflineAudioContext(2, totalSamples, sr);
@@ -102,7 +105,7 @@ async function addClipAudio(mux, score, duration) {
     hasBgm ? bgmOffline.startRendering() : Promise.resolve(null),
     hasKey ? keyOffline.startRendering() : Promise.resolve(null)
   ]);
-  if (state.vidCancelExport) return;
+  if (state.vidCancelExport) return null;
   const vidAudioRendered = (typeof TimelineClipEngine !== 'undefined'
     && state.vidElement && !state.vidUsingSynthetic4K
     && TimelineClipEngine?.hasDecodedVideoAudio?.(score)
@@ -144,7 +147,7 @@ async function addClipAudio(mux, score, duration) {
       }, [], controller.signal);
       samples = result.samples;
     } catch (err) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return null;
       throw err;
     } finally {
       cancel.removeEventListener('click', abort);
@@ -158,6 +161,12 @@ async function addClipAudio(mux, score, duration) {
       samples[i] = (v0 ? v0[i] * mixGains.video : 0) + (b0 ? b0[i] * mixGains.bgm : 0) + (k0 ? k0[i] * mixGains.synth : 0);
     }
   }
+  return { samples, sampleRate: sr };
+}
+async function addClipAudio(mux, score, duration) {
+  const rendered = await renderMixedAlphaAudioSamples(score, duration);
+  if (!rendered || !rendered.samples) return;
+  const { samples, sampleRate: sr } = rendered;
   let failure;
   const encoder = new AudioEncoder({
     output: (chunk, meta) => mux.addAudioChunk(chunk, meta),
@@ -195,9 +204,31 @@ async function encodeAlphaClip(canvas, paint, score, sound, duration, fps, progr
     (!sound || (window.AudioEncoder && (await AudioEncoder.isConfigSupported(opusClipConfig).catch(() => null))?.supported))
   );
   if (!webCodecsOk) {
-    const mime = pickRecorderAlphaMime();
-    if (!mime) throw Error('当前设备无法以所选尺寸编码透明 WebM，可降低分辨率或选择绿幕');
+    const mime = sound ? pickRecorderAlphaMime(true) : pickRecorderAlphaMime(false);
+    if (!mime) {
+      throw Error(sound
+        ? '当前浏览器的透明 WebM 降级编码器不支持附带 Opus 音轨；请关闭声音导出无声透明版，或降低分辨率 / 改用绿幕'
+        : '当前设备无法以所选尺寸编码透明 WebM，可降低分辨率或选择绿幕');
+    }
     const stream = canvas.captureStream(fps);
+    let fbAudioSrc = null;
+    let fbAudioDest = null;
+    if (sound) {
+      const rendered = await renderMixedAlphaAudioSamples(score, duration);
+      if (state.vidCancelExport || !rendered) return null;
+      if (typeof ensureAudio === 'function') ensureAudio();
+      if (!audioCtx || typeof audioCtx.createMediaStreamDestination !== 'function') {
+        throw Error('当前设备音频上下文不支持透明 WebM 降级混音；请关闭声音导出无声透明版，或改用绿幕');
+      }
+      await audioCtx.resume();
+      const ab = audioCtx.createBuffer(1, rendered.samples.length, rendered.sampleRate);
+      ab.getChannelData(0).set(rendered.samples);
+      fbAudioDest = audioCtx.createMediaStreamDestination();
+      fbAudioSrc = audioCtx.createBufferSource();
+      fbAudioSrc.buffer = ab;
+      fbAudioSrc.connect(fbAudioDest);
+      fbAudioDest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+    }
     const chunks = [];
     const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.max(2500000, w * h * 3) });
     rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
@@ -205,21 +236,36 @@ async function encodeAlphaClip(canvas, paint, score, sound, duration, fps, progr
       rec.onstop = res;
       rec.onerror = (ev) => rej(ev.error || new Error('MediaRecorder 透明录制失败'));
     });
-    rec.start(200);
-    const totalFrames = Math.max(1, Math.ceil(duration * fps));
-    const frameMs = 1000 / fps;
-    for (let i = 0; i < totalFrames; i++) {
-      if (state.vidCancelExport) {
-        try { rec.stop(); } catch (_) {}
-        return null;
+    try {
+      paint(state.vidTrimIn);
+      rec.start(200);
+      if (fbAudioSrc) fbAudioSrc.start();
+      const totalFrames = Math.max(1, Math.ceil(duration * fps));
+      const frameMs = 1000 / fps;
+      const t0 = performance.now();
+      for (let i = 0; i < totalFrames; i++) {
+        if (state.vidCancelExport) {
+          try { rec.stop(); } catch (_) {}
+          return null;
+        }
+        const targetSec = sound ? Math.min(duration, (performance.now() - t0) / 1000) : (i / fps);
+        paint(state.vidTrimIn + targetSec);
+        if (i % 4 === 0 || i === totalFrames - 1) progress(Math.round(((i + 1) / totalFrames) * 100));
+        if (sound) {
+          const nextMs = (i + 1) * frameMs;
+          const waitMs = Math.max(0, nextMs - (performance.now() - t0));
+          await new Promise((r) => setTimeout(r, waitMs));
+        } else {
+          await new Promise((r) => setTimeout(r, Math.min(20, frameMs * 0.5)));
+        }
       }
-      paint(state.vidTrimIn + i / fps);
-      if (i % 4 === 0 || i === totalFrames - 1) progress(Math.round(((i + 1) / totalFrames) * 100));
-      await new Promise((r) => setTimeout(r, Math.min(20, frameMs * 0.5)));
+      rec.stop();
+      await stopped;
+      return new Blob(chunks, { type: 'video/webm' });
+    } finally {
+      if (fbAudioSrc) { try { fbAudioSrc.stop(); fbAudioSrc.disconnect(); } catch (_) {} }
+      stream.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) {} });
     }
-    rec.stop();
-    await stopped;
-    return new Blob(chunks, { type: 'video/webm' });
   }
   if (!(await canEncodeAlpha(w, h, sound)))
     throw Error('当前设备无法以所选尺寸编码透明 WebM，可降低分辨率或选择绿幕');

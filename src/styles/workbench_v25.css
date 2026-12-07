@@ -12600,7 +12600,19 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
 }
 [data-ui-scheme="dark"] .osf-jy-aud-pill.is-on { color: #7DD3FC; }
 [data-ui-scheme="dark"] #osfJyVidAud.is-on { color: #6EE7B7; }
-.osf-jy-aud-pill.is-muted { opacity: 0.52; text-decoration: line-through; }
+.osf-jy-aud-pill.is-muted {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.24);
+  color: #334155;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+[data-ui-scheme="dark"] .osf-jy-aud-pill.is-muted {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #CBD5E1;
+}
 
 .osf-jy-next-btn {
   height: 26px;

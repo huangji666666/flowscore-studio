@@ -1,5 +1,12 @@
 # 流动谱面工作箱（FlowScore Studio）版本日志
 
+## 2026-12-07 · v29.7.1 纯黑视频预览底、修复顶部更新横幅假报与多轨混音/导出审查修复
+
+- **移除合成吉他/箱体占位背景，改用纯黑画布**：删除 `getOrBuildSynthetic4KFrame` 中手绘棕色琴箱、圆形音孔、品丝与琴弦，移除「4K实景演示」伪实景选项并隐藏测试画面按钮；未导入视频、视频空段及画幅示意框统一填充纯净 `#000000` 纯黑底（未自定义墨色时自动反白谱面保证清晰可读）。
+- **根治顶部「检测到云端新版本」循环弹窗与热更新**：修复 `CURRENT_APP_VERSION` 遗漏停留在 `29.6.0` 导致线上持续误报 `v29.7.0` 更新的问题，所有页面与导出版本号改为构建期从 `package.json` 自动注入（`__OSF_APP_VERSION__`）；云端热检同时比对版本号与 `buildHash`，并在 Service Worker 检测到 `waiting` / `updatefound` 时提示一键激活刷新（无待激活 Worker 时自动清理旧缓存并重载）。
+- **修复 v29.7.0 审查发现的 8 项 P1 播放/混音/导出问题**：修复第 5 步混音台播放键调用未定义 `togglePlayback`；MediaRecorder 合成导出接入 `MixMasterEngine.LiveMixBus` 通道与母带输出；透明 WebM 降级录制在开启声音时接入离线混音音轨并按实时时钟推进；短片循环 PCM 音轨改为滚动续排突破 25 轮上限；片段减速自动顺移后邻避免吞画叠音；统一 `editBpm` 对轨变速下的播放与导出媒体时钟；`loadLocalVideoFile` 的 `loadedmetadata` 校验导入代次并清理待加载元素与 Blob URL；`>220MB` 未解码大视频在第 5 步降级试听按 `resolveVideoFrameAt` 寻址并在空段/定格暂停。
+- **细节完善**：视频/分离音频上下文栏新增「波纹删除」入口；BPM 面板「精确套用」尊重「保持原速 / 仅对轨变速」单选项；SRT 导入导出保留原始换行与合法短时码；`renderVideoCompositeFrame` 临时状态改用 `try...finally` 恢复避免缺字异常污染预览；静音按钮移除 `opacity: 0.52` 改用高对比划线样式满足 6 套主题 WCAG AA 对比度。
+
 ## 2026-12-07 · v29.7.0 剪映式全端常驻多轨工作台、音画无损分离绑定、BPM 零裁剪对轨、双路声音开关与矢量图文包装
 
 - **谱面页桌面 + 手机双路独立声音开关**：桌面底栏与手机浮动播控条同步新增「谱面音 / 原片音」双独立 inline SVG 开关，与 `score.audioSync.mix.synthMuted` / `videoMuted`、`state.audioEnabled` 实时双向联动；修复 `syncStageBackdropVideoTime()` 硬编码 `v.muted = Boolean(hasBgmAudio)` 覆盖用户静音设置的问题。

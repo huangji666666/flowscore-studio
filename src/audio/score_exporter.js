@@ -371,7 +371,7 @@ ${tables.rhythmsXml}
     zip.file('VERSION', '7.0');
     zip.file('meta.json', JSON.stringify({
       title: score?.title || '流动谱面工作箱 曲谱',
-      generator: 'FlowScore Studio (流动谱面工作箱) v29.6.0',
+      generator: 'FlowScore Studio (流动谱面工作箱) v__OSF_APP_VERSION__',
       license: 'Open GPIF Export'
     }, null, 2));
     zip.file('Content/score.gpif', buildGpifXml(score));
@@ -489,7 +489,7 @@ ${tables.rhythmsXml}
 <score-partwise version="4.0">
   <work><work-title>${title}</work-title></work>
   <identification>
-    <encoding><software>FlowScore Studio (流动谱面工作箱) v29.6.0 (MIT / SIL OFL 1.1)</software></encoding>
+    <encoding><software>FlowScore Studio (流动谱面工作箱) v__OSF_APP_VERSION__ (MIT / SIL OFL 1.1)</software></encoding>
   </identification>
   <part-list>
     <score-part id="P1"><part-name>${isDrum ? 'Drums' : 'Guitar'}</part-name></score-part>
