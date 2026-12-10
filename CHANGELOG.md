@@ -1,5 +1,11 @@
 # 流动谱面工作箱（FlowScore Studio）版本日志
 
+## 2026-12-11 · v29.7.2 修复 Cloudflare Pages 308 规范跳转导致 Service Worker 缓存二次打开 ERR_FAILED
+
+- **根治 Cloudflare Pages 二次访问 `net::ERR_FAILED`**：Cloudflare Pages 会将 `/index.html`、`/repair.html` 等自动 `308` 规范跳转为无后缀路径（`/`、`/repair`），原 `sw.js` 直接缓存了带 `redirected: true` 的响应，导致激活离线缓存后刷新页面被浏览器按 Fetch 规范拒绝。现改为直接预缓存规范入口 `./`，写入缓存前对任何发生跳转的响应执行 `cleanResponse` 去除 `redirected` 标记及压缩头，同时兼容 `/repair` 与 `/repair.html`、`/OpenScoreFlow_Studio` 与 `/OpenScoreFlow_Studio.html` 离线回退。
+- **自动自愈旧版损坏缓存**：`sw.js` 在原子校验全部资源与 `BUILD_HASH` 完整通过后主动调用 `self.skipWaiting()` 立即接管旧缓存；已打开页面仅在 `controllerchange` 后弹出刷新提示而不强制打断当前编辑，点击「立即更新」时直接重载到已激活的新缓存。
+- **补全 Cloudflare Pages 路径缓存头**：`src/pwa/_headers` 同步为 `/` 与 `/repair` 配置 `Cache-Control`。
+
 ## 2026-12-07 · v29.7.1 纯黑视频预览底、修复顶部更新横幅假报与多轨混音/导出审查修复
 
 - **移除合成吉他/箱体占位背景，改用纯黑画布**：删除 `getOrBuildSynthetic4KFrame` 中手绘棕色琴箱、圆形音孔、品丝与琴弦，移除「4K实景演示」伪实景选项并隐藏测试画面按钮；未导入视频、视频空段及画幅示意框统一填充纯净 `#000000` 纯黑底（未自定义墨色时自动反白谱面保证清晰可读）。

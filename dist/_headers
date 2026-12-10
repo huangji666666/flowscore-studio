@@ -9,8 +9,14 @@
 /version.json
   Cache-Control: no-cache, no-store, must-revalidate
 
+/
+  Cache-Control: public, max-age=0, must-revalidate
+
 /index.html
   Cache-Control: public, max-age=0, must-revalidate
+
+/repair
+  Cache-Control: no-cache, no-store, must-revalidate
 
 /repair.html
   Cache-Control: no-cache, no-store, must-revalidate

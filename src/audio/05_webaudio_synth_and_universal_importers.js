@@ -4396,8 +4396,8 @@
     document.getElementById('btnApplyCloudReload').addEventListener('click', async () => {
      try { const reg=await navigator.serviceWorker?.getRegistration('./');
       if(reg){await reg.update(); const worker=reg.installing||reg.waiting;
-       if(worker){const activate=()=>{if(worker.state==='installed'){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});worker.postMessage('activate');}else if(worker.state==='redundant') showToast('更新未完成，可继续使用当前版本');};worker.addEventListener('statechange',activate);activate();return;}}
-      if (typeof clearStudioStaticCache === 'function') await clearStudioStaticCache();
+       if(worker){const activate=()=>{if(worker.state==='installed'){navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});worker.postMessage('activate');}else if(worker.state==='activated'){location.reload();}else if(worker.state==='redundant') showToast('更新未完成，可继续使用当前版本');};worker.addEventListener('statechange',activate);activate();return;}}
+      if (!window.__osfSwControllerUpdated && typeof clearStudioStaticCache === 'function') await clearStudioStaticCache();
       window.location.reload();
      }catch{showToast('更新未完成，请检查网络后重试');}
     });

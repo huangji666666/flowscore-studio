@@ -1636,5 +1636,89 @@ console.log('[PASS] v29.6.0 Upright Advanced Portrait Mode, Harmonic Audio/Video
   // 4) Ripple delete entry & muted pill AA contrast (no opacity: 0.52)
   assert(read('src/ui/jianying_timeline.js').includes('seg:ripple_delete'), 'JianyingTimeline must expose ripple delete action');
   assert(!read('src/styles/workbench_v25.css').includes('.osf-jy-aud-pill.is-muted { opacity: 0.52'), 'Muted audio pill must not use opacity: 0.52');
+
+  // 5) v29.7.2 Cloudflare Pages 308 pretty-URL redirect resilience in dist/sw.js
+  {
+    const swCode = read('dist/sw.js');
+    const verJson = JSON.parse(read('dist/version.json'));
+    const scope = 'https://flowscore-studio.pages.dev/';
+    const cacheStore = new Map();
+    let skipWaitingCalled = false;
+    const listeners = {};
+    const makeRes = (body, { contentType = 'text/html; charset=utf-8', redirected = false, headers = {} } = {}) => {
+      const hdrs = new Headers({ 'content-type': contentType, ...headers });
+      const res = new Response(body, { status: 200, statusText: 'OK', headers: hdrs });
+      if (redirected) Object.defineProperty(res, 'redirected', { value: true });
+      return res;
+    };
+    const swCtx = vm.createContext({
+      URL, Request, Response, Headers, Set, Map, Promise, Error, console,
+      caches: {
+        async open(k) {
+          if (!cacheStore.has(k)) cacheStore.set(k, new Map());
+          const m = cacheStore.get(k);
+          return {
+            async put(req, res) { m.set(typeof req === 'string' ? req : req.url, res); },
+            async match(req) {
+              const hit = m.get(typeof req === 'string' ? req : req.url);
+              return hit ? hit.clone() : undefined;
+            }
+          };
+        },
+        async keys() { return Array.from(cacheStore.keys()); },
+        async delete(k) { return cacheStore.delete(k); },
+        async match(req) {
+          const key = typeof req === 'string' ? req : req.url;
+          for (const m of cacheStore.values()) {
+            if (m.has(key)) return m.get(key).clone();
+          }
+          return undefined;
+        }
+      },
+      fetch: async (input) => {
+        const u = typeof input === 'string' ? input : input.url;
+        if (u === scope) return makeRes(`<meta name="osf-build-hash" content="${verJson.buildHash}">`, { redirected: false });
+        if (u === scope + 'index.html') return makeRes(`<meta name="osf-build-hash" content="${verJson.buildHash}">`, { redirected: true, headers: { 'content-encoding': 'br', 'content-length': '12' } });
+        if (u === scope + 'OpenScoreFlow_Studio.html') return makeRes('<html></html>', { redirected: true });
+        if (u === scope + 'repair.html') return makeRes('<title>repair</title>', { redirected: true, headers: { 'content-encoding': 'br', 'content-length': '9' } });
+        if (u === scope + 'version.json') return makeRes(JSON.stringify(verJson), { contentType: 'application/json' });
+        if (u === scope + 'manifest.webmanifest') return makeRes('{}', { contentType: 'application/manifest+json' });
+        return makeRes('ok', { contentType: 'application/octet-stream' });
+      }
+    });
+    swCtx.self = {
+      registration: { scope },
+      skipWaiting() { skipWaitingCalled = true; return Promise.resolve(); },
+      clients: { claim: () => Promise.resolve() },
+      addEventListener(type, fn) { listeners[type] = fn; }
+    };
+    vm.runInContext(swCode, swCtx);
+    let installPromise = null;
+    listeners.install({ waitUntil(p) { installPromise = p; } });
+    await installPromise;
+    const activeCache = cacheStore.get(`openscoreflow:${scope}:${verJson.buildHash}`);
+    assert(activeCache && activeCache.size >= 6, 'sw.js must populate build-hashed cache');
+    for (const [k, res] of activeCache.entries()) {
+      assert.equal(Boolean(res.redirected), false, `Cached SW response for ${k} must NOT be redirected (breaks Cloudflare Pages navigation with ERR_FAILED)`);
+      assert.equal(res.headers.get('content-encoding'), null, `Cleaned cached response for ${k} must strip content-encoding`);
+    }
+    assert.equal(skipWaitingCalled, true, 'sw.js must call self.skipWaiting() after atomic hash verification');
+    const runFetch = async (targetUrl, offline = false) => {
+      const prevFetch = swCtx.fetch;
+      if (offline) swCtx.fetch = async () => { throw new Error('offline'); };
+      let respPromise = null;
+      listeners.fetch({
+        request: { url: targetUrl, method: 'GET', mode: 'navigate' },
+        respondWith(p) { respPromise = p; }
+      });
+      const r = await respPromise;
+      swCtx.fetch = prevFetch;
+      return r;
+    };
+    for (const navUrl of [scope, scope + 'index.html', scope + 'OpenScoreFlow_Studio.html', scope + 'OpenScoreFlow_Studio', scope + 'repair.html', scope + 'repair']) {
+      const r = await runFetch(navUrl, navUrl.includes('repair'));
+      assert(r && r.status === 200 && !r.redirected, `Navigation ${navUrl} must return clean 200 non-redirected response`);
+    }
+  }
 }
 console.log('[PASS] v29.7.0 Jianying Always-On Multi-Track Timeline, Bound Video-Audio Detach, Lossless BPM Sync & Vector Overlays Guardrail');
