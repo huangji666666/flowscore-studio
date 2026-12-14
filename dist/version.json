@@ -1,10 +1,10 @@
 {
   "product": "流动谱面工作箱",
   "slug": "flowscore-studio",
-  "version": "29.7.2",
-  "buildDate": "2026-12-10",
-  "buildHash": "4057261c670907131b83453b56b066a77537e6e781ce0c63adc77a2265da3394",
+  "version": "30.3.0",
+  "buildDate": "2026-12-13",
+  "buildHash": "2e78ed6547e8ef703205f5948fba81ad01baf9eb6b49d6120a8f3a832cd10a3e",
   "entry": "index.html",
-  "sizeBytes": 15939596,
-  "sha256": "2ac2458ec6ec0c277ae1b0fd0a24770d44f03b84b591f545bf035a15fb56e1a8"
+  "sizeBytes": 16259660,
+  "sha256": "dc8b8273dd17c4bcae3bca0b9fa4785692d938944b2d8ce373b7b1dbcdf58222"
 }

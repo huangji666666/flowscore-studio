@@ -151,6 +151,7 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
       g.moveTo(x1, y1);
       g.lineTo(x2, y2);
       g.stroke();
+      pal.brush?.stroke(g,x1,y1,x2,y2);
     };
     for (let f = 0; f <= maxFret; f++) {
       const px = fx(f);
@@ -194,15 +195,19 @@ function renderMiniFretboard(c, x, y, w, h, measure, beat, score, pal) {
       H *
       (hit ? 0.085 : 0.061) *
       (1 + (!reducedScoreMotion.matches && age < 0.25 ? 0.22 * Math.exp(-age * 12) : 0));
-    c.beginPath();
-    c.arc(px, py, r, 0, Math.PI * 2);
-    c.fillStyle = hit ? pal.accent : '#416687';
-    if (n.tech !== 'harmonic') c.fill();
-    c.strokeStyle = hit ? '#fff' : '#a5d9ff';
-    c.lineWidth = hit ? H * 0.021 : H * 0.012;
-    c.stroke();
+    if (pal.brush) {
+      c.fillStyle = pal.brush.point(c,px,py,r,hit,n.tech==='harmonic',false,n.voiceIdx>=1);
+    } else {
+      c.beginPath();
+      c.arc(px, py, r, 0, Math.PI * 2);
+      c.fillStyle = hit ? pal.accent : '#416687';
+      if (n.tech !== 'harmonic') c.fill();
+      c.strokeStyle = hit ? '#fff' : '#a5d9ff';
+      c.lineWidth = hit ? H * 0.021 : H * 0.012;
+      c.stroke();
+      c.fillStyle = 'white';
+    }
     c.font = `650 ${r * 1.22}px Inter,sans-serif`;
-    c.fillStyle = 'white';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     scoreFillText(c, n.isDead ? '×' : String(n.fret), px, py);

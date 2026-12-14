@@ -1,11 +1,12 @@
 {
   "name": "flowscore-studio",
-  "version": "29.7.2",
+  "version": "30.3.0",
   "description": "流动谱面工作箱 (FlowScore Studio) — 纯开源离线动态曲谱、音画对轨与多轨混音工作站 (GP/MusicXML/PDF/Image Matte, Vector Drum Stage, Pro-Q3 Multi-Track DAW Mixer, Commercial-Safe OFL Fonts)",
   "type": "module",
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node scripts/test_regression_v19.mjs && node scripts/test_matte.mjs"
+    "test": "node scripts/test_regression_v19.mjs && node scripts/test_matte.mjs && node scripts/test_time_mapping.mjs",
+    "test:browser": "node scripts/test_score_desk.mjs && node scripts/test_import_edit.mjs && node scripts/test_score_roundtrip.mjs"
   }
 }

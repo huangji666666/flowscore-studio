@@ -661,7 +661,7 @@
      if(score.matteOnly) return;
      if (!score || !score.measures || !score.measures.length) return;
      const isDrum = score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit';
-     const isPianoJianpu = score.notationKind === 'jianpu_grand' || score.notationKind === 'jianpu';
+     const isPianoJianpu = score.instrument==='piano' || score.notationKind === 'jianpu_grand' || score.notationKind === 'jianpu';
      if (isDrum) {
       score.measures.forEach((m) => {
        m.chord = m.manualChord || '';
@@ -678,7 +678,8 @@
        m.chord = m.manualChord;
       } else if (m.chord && (hasPrintedChordGrids || score.isPublicDemo)) {
       } else if (!hasPrintedChordGrids && !m.chord) {
-       const inferred = inferMeasureChordSymbol(m, score);
+       const chordTrack=score.creationTemplate==='ensemble' ? score.tracks.indexOf(ScoreTracks.leadTrack(score)) : -1;
+       const inferred = inferMeasureChordSymbol(chordTrack<0?m:{...m,events:m.voiceStreams[chordTrack]}, score);
        if (inferred) m.chord = inferred;
       }
       if (m.chord && !isPianoJianpu) {
@@ -776,7 +777,7 @@
     function getWrittenNoteMidiForNotation(n, score, tuningMidi, applyCapo = false) {
      const track = n.trackId != null && score.tracks?.find(t => t.id === n.trackId);
      if (track && !track.drums && Number.isFinite(track.tuning?.[n.str-1])) {
-      return track.tuning[n.str-1] + (n.fret || 0) + (applyCapo ? track.capo ?? score.capo ?? 0 : 0) + 12;
+      return track.tuning[n.str-1] + (n.fret || 0) + (applyCapo ? track.capo ?? score.capo ?? 0 : 0) + (track.instrument==='uke'?0:12);
      }
      const cap = applyCapo ? (score.capo || 0) : 0;
      const isGuitarLike = score.notationKind !== 'jianpu_grand' && score.notationKind !== 'jianpu' && score.notationKind !== 'staff5_only';
@@ -791,7 +792,7 @@
     function resolveScoreJianpuKeyInfo(score) {
      const mode = state.jianpuKeyMode || 'auto_movable';
      const capo = (score && score.capo) || 0;
-     if (mode === 'fixed_c') {
+     if (mode === 'fixed_c' || (mode==='auto_movable' && score.creationTemplate==='ensemble')) {
       return { tonicPc: 0, useCapoMidi: Boolean(state.concertPitchStaff), label: `1=C${capo > 0 && state.concertPitchStaff ? ' (实音)' : ''}` };
      }
      if (/^\d+$/.test(String(mode))) {
@@ -816,6 +817,17 @@
      const sharpSet = new Set([1, 3, 6, 8, 10]);
      return { num: degMap[pc], sharp: sharpSet.has(pc), oct };
     }
+    // New scores count in the meter denominator. Glyphs and beams use quarter notes.
+    function engravingQuarterScale(score) {
+     return score.creationTemplate ? 4 / score.beatUnit : 1;
+    }
+    function engravingBeatGroup(score, beat) {
+     const compound = score.creationTemplate && score.beatUnit === 8 && score.beatsPerBar >= 6 && score.beatsPerBar % 3 === 0;
+     return Math.floor(beat / (compound ? 3 : 1) + 0.001);
+    }
+    function shortNoteFlags(quarters) {
+     return quarters <= 0.14 ? 3 : quarters <= 0.28 ? 2 : quarters <= 0.55 ? 1 : 0;
+    }
     function drawSingleJianpuTrackRow(c, eventsArr, beatToX, rowMidY, numPx, uScale, pal, activeBeat, isActiveBar, score, tuningMidi, accentOverride, measureBeatsOverride, mIdxForHit = -1) {
      if (!eventsArr || !eventsArr.length) return;
      const tabFont = OFL_FONTS[state.tabFontKey] || OFL_FONTS.inter;
@@ -826,18 +838,17 @@
      const ulY2 = ulY1 + 3.4 * uScale;
      const items = eventsArr.map((ev, eIdx) => {
       const ex = beatToX(ev.beat);
-      const rawDur = ev.dur || 0.5;
+      const rawDur = (ev.dur || 0.5) * engravingQuarterScale(score);
       const isRest = Boolean(ev.isRestEvent || !ev.notes || ev.notes.length === 0);
-      const effDur = (!isRest && ev.notes[0] && ev.notes[0].noteDur) ? Math.min(rawDur, ev.notes[0].noteDur) : rawDur;
-      const isHit = isActiveBar && activeBeat >= ev.beat - 0.05 && activeBeat < ev.beat + Math.max(0.22, rawDur * 0.95);
+      const isHit = isActiveBar && activeBeat >= ev.beat - 0.05 && activeBeat < ev.beat + Math.max(0.22, (ev.dur || 0.5) * 0.95);
       if (isRest) {
-       const restUl = rawDur <= 0.28 ? 2 : (rawDur <= 0.55 ? 1 : 0);
+       const restUl = shortNoteFlags(rawDur);
        return {
         ev, eIdx, ex, effDur: rawDur, isHit, isRest: true,
         chordStack: [{ jNum: 0, jOct: 0, jAcc: 0, nRef: null, nIdx: -1 }],
         ulCnt: restUl,
         dotted: Math.abs(rawDur - 0.75) < 0.05 || Math.abs(rawDur - 1.5) < 0.06 || Math.abs(rawDur - 3.0) < 0.08,
-        beatBucket: Math.floor((ev.beat || 0) + 0.02)
+        beatBucket: engravingBeatGroup(score, ev.beat || 0)
        };
       }
       const noteEntries = ev.notes.map((n, nIdx) => {
@@ -874,9 +885,9 @@
        }
       });
       const topN = ev.notes[0] || {};
-      const ulCnt = topN.underlines !== undefined ? topN.underlines : (rawDur <= 0.28 ? 2 : (rawDur <= 0.55 ? 1 : 0));
+      const ulCnt = topN.underlines !== undefined ? topN.underlines : (shortNoteFlags(rawDur));
       const dotted = Boolean(topN.dotted) || Math.abs(rawDur - 0.75) < 0.05 || Math.abs(rawDur - 1.5) < 0.06 || Math.abs(rawDur - 3.0) < 0.08;
-      return { ev, eIdx, ex, effDur: rawDur, isHit, isRest: false, chordStack, ulCnt, dotted, beatBucket: Math.floor((ev.beat || 0) + 0.02) };
+      return { ev, eIdx, ex, effDur: rawDur, isHit, isRest: false, chordStack, ulCnt, dotted, beatBucket: engravingBeatGroup(score, ev.beat || 0) };
      });
      let gi = 0;
      while (gi < items.length) {
@@ -897,6 +908,13 @@
       c.stroke();
       for (let k = gi; k < gj; k++) {
        if (items[k].ulCnt < 2) continue;
+       if (items[k].ulCnt >= 3) {
+        const y = ulY2 + 3.4 * uScale;
+        c.beginPath();
+        c.moveTo(items[k].ex - padW, y);
+        c.lineTo(k+1 < gj && items[k+1].ulCnt >= 3 ? items[k+1].ex : items[k].ex + padW, y);
+        c.stroke();
+       }
        const hasNext2 = (k + 1 < gj) && items[k + 1].ulCnt >= 2;
        const hasPrev2 = (k > gi) && items[k - 1].ulCnt >= 2;
        c.lineWidth = 1.4 * uScale;
@@ -971,7 +989,7 @@
        c.arc(ex + numPx * 0.44, rowMidY + 0.5 * uScale, 1.85 * uScale, 0, Math.PI * 2);
        c.fill();
       }
-      const lastUlY = ulCnt >= 2 ? ulY2 : (ulCnt === 1 ? ulY1 : (rowMidY + numPx * 0.46));
+      const lastUlY = ulCnt >= 2 ? ulY2 + (ulCnt-2)*3.4*uScale : (ulCnt === 1 ? ulY1 : (rowMidY + numPx * 0.46));
       if (!isRest && primary.jOct < 0) {
        c.fillStyle = mainCol;
        for (let d = 0; d < Math.min(2, -primary.jOct); d++) {
@@ -1106,7 +1124,8 @@
       c.textBaseline = 'bottom';
       scoreFillText(c, chordTxt, mx + clefPad + (measure.bar === 1 && showClefAndTime ? 118 * uScale : 2 * uScale), my - 2 * uScale);
      }
-     const usableW = Math.max(36, mw - clefPad - 12 * uScale);
+     if (measure.sharedPad!=null) clefPad=measure.sharedPad;
+     const usableW = Math.max(36, mw - clefPad - (measure.sharedPad!=null?14:12) * uScale);
      const mEffBeats = getMeasureEffectiveBeats(measure, score);
      const beatToX = (b) => mx + clefPad + (b / Math.max(0.5, mEffBeats)) * usableW;
      const numPx = Math.max(12, Math.round((isDualGrand ? 15.0 : 17.0) * uScale));
@@ -1139,7 +1158,7 @@
       const vsJ = mainCanvas._currentVirtScale;
       mainCanvas._hitMeasures = mainCanvas._hitMeasures || [];
       mainCanvas._hitMeasures.push({
-       mIdx: mIdxJianpu, x0: (mx + clefPad) * vsJ, x1: (mx + mw) * vsJ, y0: my * vsJ, y1: (my + boxH) * vsJ,
+       trackId:score.activeTrackId, mIdx: mIdxJianpu, x0: (mx + clefPad) * vsJ, x1: (mx + mw) * vsJ, y0: my * vsJ, y1: (my + boxH) * vsJ,
        kind:'jianpu', beatEndPx:beatToX(mEffBeats)*vsJ, tabTopPx: null, tabGapPx: null, numStrings: 6
       });
       measure.events.forEach((ev, eIdx) => {
@@ -1157,8 +1176,46 @@
      c.restore();
      return { clefPad, usableW, sysBot: my + boxH };
     }
+    function isWrittenEnsemble(score) {
+     return score.creationTemplate==='ensemble' && score.activeTrackId==null && score.tracks.length>1 &&
+       !isParallelSplitActive(score) && (!state.voiceDisplayMode || state.voiceDisplayMode==='merged');
+    }
+    function writtenLaneHeight(track,staff,gap,tab,unit) {
+     const mode=track.displayMode;
+     return computeStaffModeHeight(mode,staff,gap,tab,unit,false,false) +
+       (mode==='tab_jianpu'?30:mode==='jianpu'?28:mode.includes('jianpu')||mode==='all3'?16:4)*unit;
+    }
+    // All staves in a system share the same time axis, including bars with only rests.
+    function drawWrittenEnsemble(c,score,m,x,y,width,staff,gap,tab,pal,beat,active,unit,first) {
+     const original=state.staffMode;
+     const margin=first?Math.min(width*.21,62*unit):0;
+     const sharedPad=(first?(m.bar===1?60:44):14)*unit;
+     let top=y,geom;
+     try {
+      score.tracks.forEach((track,i)=>{
+       const lane={...m,sourceMeasure:m,projectedTrack:track.drums?'drums':'pitched',events:m.voiceStreams[i],voiceStreams:null,
+         sharedPad,chord:i?'':m.chord,sectionLabel:i?'':m.sectionLabel,chordMarks:i?[]:m.chordMarks};
+       state.staffMode=track.displayMode;
+       const view=ScoreTracks.view(score,track);
+       geom=drawStandardMeasureEngraving(c,view,lane,x+margin,top,width-margin,staff,gap,tab,pal,beat,active,unit,first);
+       if (first) {
+        c.save();
+        c.fillStyle=pal.inkSub;
+        c.font=`600 ${Math.max(7,Math.min(12*unit,(margin-5)/track.name.length))}px Inter, "OpenScoreFlow CJK", sans-serif`;
+        c.textAlign='left';c.textBaseline='middle';
+        scoreFillText(c,track.name,x,(top+geom.sysBot)/2);
+        c.restore();
+       }
+       top+=writtenLaneHeight(track,staff,gap,tab,unit)+36*unit;
+      });
+     } finally {state.staffMode=original;}
+     return {...geom,clefPad:margin+geom.clefPad};
+    }
     function drawStandardMeasureEngraving(c, score, measure, mx, my, mw, staff5H, gapMid, tabH, pal, activeBeat, isActiveBar, uScale, showClefAndTime) {
-     if(score.tracks?.some(t=>t.drums) && !measure.projectedTrack){
+     if (!measure.projectedTrack && isWrittenEnsemble(score) && measure.voiceStreams && state.cameraMode!=='standing') {
+      return drawWrittenEnsemble(c,score,measure,mx,my,mw,staff5H,gapMid,tabH,pal,activeBeat,isActiveBar,uScale,showClefAndTime);
+     }
+     if(score.creationTemplate!=='ensemble' && score.tracks?.some(t=>t.drums) && !measure.projectedTrack){
       const sourceMeasure=measure.sourceMeasure||measure;
       const projection=drums=>({...measure,sourceMeasure,projectedTrack:drums?'drums':'pitched',events:measure.events.map(e=>({...e,sourceEvent:e,notes:(e.notes||[]).filter(n=>Boolean(n.drumRole)===drums)})).filter(e=>e.notes.length||e.isRestEvent)});
       const args=[mw,staff5H,gapMid,tabH,pal,activeBeat,isActiveBar,uScale,showClefAndTime];
@@ -1194,6 +1251,7 @@
       for (let i = 0; i < 5; i++) {
        const ly = s5Top + i * s5Gap;
        c.beginPath(); c.moveTo(mx, ly); c.lineTo(mx + mw, ly); c.stroke();
+       pal.brush?.stroke(c,mx,ly,mx+mw,ly,i);
       }
      }
      const numStrings = (TUNING_PRESETS[score.tuningKey] && TUNING_PRESETS[score.tuningKey].strings) || 6;
@@ -1204,6 +1262,7 @@
       for (let s = 0; s < numStrings; s++) {
        const ly = tabTop + s * tabGap;
        c.beginPath(); c.moveTo(mx, ly); c.lineTo(mx + mw, ly); c.stroke();
+       pal.brush?.stroke(c,mx,ly,mx+mw,ly,s);
       }
      }
      let clefPad = 14 * uScale;
@@ -1213,6 +1272,8 @@
       c.beginPath(); c.moveTo(mx, my); c.lineTo(mx, sysBot); c.stroke();
       const kSharps = score.keySharps || 0;
       const ksExtra = showStd && kSharps > 0 ? kSharps * 7.5 * uScale : 0;
+      const writing = c.prefix === 'writer' || score.creationTemplate;
+      const meterPad = writing && showStd ? 16 * uScale : 0;
       if (showStd) {
        if (score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit') {
         c.fillStyle = pal.ink;
@@ -1221,23 +1282,23 @@
         c.fillRect(mx + 8 * uScale, pBarY, 2.6 * uScale, pBarH);
         c.fillRect(mx + 13.5 * uScale, pBarY, 2.6 * uScale, pBarH);
        } else {
-        c.font = `${Math.round(staff5H * 1.48)}px serif`;
+        c.font = `${Math.round(staff5H * (writing ? 1.16 : 1.48))}px serif`;
         c.fillStyle = pal.ink; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-        scoreFillText(c, '𝄞', mx + 4 * uScale, s5Bot - 2 * uScale);
+        scoreFillText(c, score.instrument==='bass'?'𝄢':'𝄞', mx + 4 * uScale, s5Bot - 2 * uScale);
        }
        if (kSharps > 0) {
         const sharpYOffsets = [0, 1.5 * s5Gap, -0.5 * s5Gap, 1.0 * s5Gap];
         c.font = `700 ${Math.round(11 * uScale)}px serif`;
         c.textBaseline = 'middle';
         for (let ks = 0; ks < Math.min(4, kSharps); ks++) {
-         scoreFillText(c, '♯', mx + (21 + ks * 7.2) * uScale, s5Top + sharpYOffsets[ks]);
+         scoreFillText(c, '♯', mx + (21 + ks * 7.2 + (writing ? 12 : 0)) * uScale, s5Top + sharpYOffsets[ks]);
         }
        }
        if (measure.bar === 1) {
         c.font = `700 ${Math.round(staff5H * 0.56)}px ${titleFont}`;
         c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-        scoreFillText(c, String(score.beatsPerBar), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.44);
-        scoreFillText(c, String(score.beatUnit), mx + 30 * uScale + ksExtra, s5Top + staff5H * 0.94);
+        scoreFillText(c, String(score.beatsPerBar), mx + 30 * uScale + ksExtra + meterPad, s5Top + staff5H * 0.44);
+        scoreFillText(c, String(score.beatUnit), mx + 30 * uScale + ksExtra + meterPad, s5Top + staff5H * 0.94);
        }
       }
       if (showTab) {
@@ -1248,7 +1309,7 @@
        scoreFillText(c, 'A', mx + 13 * uScale, tabTop + tabH * 0.50);
        scoreFillText(c, 'B', mx + 13 * uScale, tabTop + tabH * 0.80);
       }
-      clefPad = (measure.bar === 1 ? 44 : 28) * uScale + ksExtra;
+      clefPad = (measure.bar === 1 ? 44 : 28) * uScale + ksExtra + meterPad + (c.prefix==='writer' && showStd ? 9*uScale : 0);
      }
      c.strokeStyle = pal.ink;
      if (measure.isFinalBar) {
@@ -1329,7 +1390,7 @@
        c.fillStyle = pal.ink;
       scoreFillText(c, `Capo. fret ${score.capo}`, mx + clefPad, my - 6 * uScale + (measure.chord ? -36 * uScale : 0));
       }
-      if (score.letRing && showStd && showTab) {
+      if (c.prefix !== 'writer' && score.letRing && showStd && showTab) {
        const lrY = s5Bot + gapMid * 0.42;
        let lrX0 = mx + 6 * uScale;
        if (measure.bar === 1) {
@@ -1345,6 +1406,7 @@
        c.restore();
       }
      }
+     if (measure.sharedPad!=null) clefPad=measure.sharedPad;
      const usableW = Math.max(40, mw - clefPad - 14 * uScale);
      const mEffBeatsStd = getMeasureEffectiveBeats(measure, score);
      const beatToX = (b) => mx + clefPad + (b / Math.max(0.5, mEffBeatsStd)) * usableW;
@@ -1377,11 +1439,12 @@
      }
      const renderedEvents = measure.events.map((ev, eIdx) => {
       const ex = beatToX(ev.beat);
+      const duration = ev.dur * engravingQuarterScale(score);
       const isHit = isActiveBar && activeBeat >= ev.beat - 0.04 && activeBeat < ev.beat + Math.max(0.22, ev.dur * 0.95);
       const isSelectedForEdit = (state.tapEditMode || state.activeMobileTab === 'editor') && state.edSelectedBarIdx === mIdxInScore && state.edSelectedEvIdx === eIdx;
       if (ev.isRestEvent || !ev.notes || ev.notes.length === 0) {
        const mid5Y = s5Top + 2 * s5Gap;
-       return { ev, eIdx, ex, isHit, isSelectedForEdit, isRest: true, pitchItems: [], topNoteY: mid5Y, botNoteY: mid5Y, stemDown: false, stemEndY: mid5Y };
+       return { ev, duration, eIdx, ex, isHit, isSelectedForEdit, isRest: true, pitchItems: [], topNoteY: mid5Y, botNoteY: mid5Y, stemDown: false, stemEndY: mid5Y };
       }
       let minStep = 99, maxStep = -99;
       const pitchItems = ev.notes.map((n, nIdx) => {
@@ -1445,6 +1508,7 @@
        }
        const midi = getWrittenNoteMidiForNotation(n, score, tuningMidi, state.concertPitchStaff) - 12;
        const info = midiToDiatonicStepAndSharp(midi);
+       if (score.instrument==='bass') info.step+=12;
        minStep = Math.min(minStep, info.step);
        maxStep = Math.max(maxStep, info.step);
        return { ...n, nIdx, midi, step: info.step, isSharp: info.isSharp, isDead: false };
@@ -1453,14 +1517,15 @@
       const botNoteY = s5Bot - minStep * (s5Gap * 0.5);
       const stemDown = isDrumScore ? (maxStep <= 2) : ((minStep + maxStep) * 0.5 >= 3.5);
       const stemEndY = stemDown ? (botNoteY + 21 * uScale) : (topNoteY - 22 * uScale);
-      return { ev, eIdx, ex, isHit, isSelectedForEdit, isRest: false, pitchItems, topNoteY, botNoteY, stemDown, stemEndY };
+      return { ev, duration, eIdx, ex, isHit, isSelectedForEdit, isRest: false, pitchItems, topNoteY, botNoteY, stemDown, stemEndY };
      });
      if (showStd) {
       let idx = 0;
       while (idx < renderedEvents.length) {
        const first = renderedEvents[idx];
        if (first.isRest) { idx++; continue; }
-       if (first.ev.dur > 0.52) {
+       if (first.duration >= 3.9) { idx++; continue; }
+       if (first.duration > 0.52) {
         const sx = first.stemDown ? (first.ex - 4.0 * uScale * densityFactor) : (first.ex + 4.0 * uScale * densityFactor);
         c.strokeStyle = first.isHit ? pal.accent : pal.ink;
         c.lineWidth = 1.15 * uScale;
@@ -1471,10 +1536,10 @@
         idx++;
         continue;
        }
-       const beatBucket = Math.floor(first.ev.beat + 0.001);
+       const beatBucket = engravingBeatGroup(score, first.ev.beat);
        const group = [first];
        let j = idx + 1;
-       while (j < renderedEvents.length && !renderedEvents[j].isRest && renderedEvents[j].ev.dur <= 0.52 && Math.floor(renderedEvents[j].ev.beat + 0.001) === beatBucket) {
+       while (j < renderedEvents.length && !renderedEvents[j].isRest && renderedEvents[j].duration <= 0.52 && engravingBeatGroup(score, renderedEvents[j].ev.beat) === beatBucket) {
         group.push(renderedEvents[j]);
         j++;
        }
@@ -1505,19 +1570,21 @@
         c.lineTo(group[group.length - 1].stemX, group[group.length - 1].beamAttachY);
         c.stroke();
         const beamOffset = groupStemDown ? (-4.6 * uScale) : (4.6 * uScale);
-        for (let k = 0; k < group.length; k++) {
-         if (group[k].ev.dur <= 0.26) {
-          const hasNext16 = k + 1 < group.length && group[k + 1].ev.dur <= 0.26;
-          const hasPrev16 = k > 0 && group[k - 1].ev.dur <= 0.26;
+        for (let level = 2; level <= 3; level++) {
+         for (let k = 0; k < group.length; k++) {
+          if (shortNoteFlags(group[k].duration) < level) continue;
+          const offset = beamOffset * (level-1);
+          const hasNextBeam = k + 1 < group.length && shortNoteFlags(group[k + 1].duration) >= level;
+          const hasPreviousBeam = k > 0 && shortNoteFlags(group[k - 1].duration) >= level;
           c.lineWidth = 2.6 * uScale;
           c.beginPath();
-          if (hasNext16) {
-           c.moveTo(group[k].stemX, group[k].beamAttachY + beamOffset);
-           c.lineTo(group[k + 1].stemX, group[k + 1].beamAttachY + beamOffset);
-          } else if (!hasPrev16) {
+          if (hasNextBeam) {
+           c.moveTo(group[k].stemX, group[k].beamAttachY + offset);
+           c.lineTo(group[k + 1].stemX, group[k + 1].beamAttachY + offset);
+          } else if (!hasPreviousBeam) {
            const stub = (k === group.length - 1 ? -6.5 : 6.5) * uScale * densityFactor;
-           c.moveTo(group[k].stemX, group[k].beamAttachY + beamOffset);
-           c.lineTo(group[k].stemX + stub, group[k].beamAttachY + beamOffset);
+           c.moveTo(group[k].stemX, group[k].beamAttachY + offset);
+           c.lineTo(group[k].stemX + stub, group[k].beamAttachY + offset);
           }
           c.stroke();
          }
@@ -1526,10 +1593,14 @@
         const g = group[0];
         c.strokeStyle = g.isHit ? pal.accent : pal.ink;
         c.lineWidth = 1.7 * uScale;
-        c.beginPath();
-        c.moveTo(g.stemX, g.beamAttachY);
-        c.quadraticCurveTo(g.stemX + 6.5 * uScale, g.beamAttachY + (groupStemDown ? -5 : 5) * uScale, g.stemX + 5 * uScale, g.beamAttachY + (groupStemDown ? -10 : 10) * uScale);
-        c.stroke();
+        const dy = (groupStemDown ? -5 : 5) * uScale;
+        for (let flag = 0; flag < shortNoteFlags(g.duration); flag++) {
+         const y = g.beamAttachY + flag*dy;
+         c.beginPath();
+         c.moveTo(g.stemX, y);
+         c.quadraticCurveTo(g.stemX + 6.5 * uScale, y+dy, g.stemX + 5 * uScale, y+2*dy);
+         c.stroke();
+        }
        }
        idx = j;
       }
@@ -1576,13 +1647,14 @@
          const nhRy = 3.1 * uScale * densityFactor * gMul;
          c.translate(ex, ny); c.rotate(-0.30);
          c.beginPath(); c.ellipse(0, 0, nhRx, nhRy, 0, 0, Math.PI * 2);
-         const nhCol = isSelNote5 ? '#D97706' : (isHit ? pal.accent : pal.ink);
-         if (ev.dur >= 1.9) {
+         const nhCol = isSelNote5 ? '#D97706' : (isHit ? pal.accent : pal.brush?.note || pal.ink);
+         if (re.duration >= 1.9) {
           c.strokeStyle = nhCol; c.lineWidth = (isSelNote5 ? 1.9 : 1.4) * uScale; c.stroke();
          } else {
           c.fillStyle = nhCol;
           if (p.isGhost && !isHit && !isSelNote5) c.globalAlpha = 0.78;
           c.fill();
+          pal.brush?.shade(c,0,0,nhRx,nhRy,nhCol);
          }
          c.restore();
          if (state.staff5NoteHelper && state.staff5NoteHelper !== 'off' && !p.isDead && !isDrumScore) {
@@ -1660,7 +1732,7 @@
          c.stroke();
          c.restore();
         }
-        c.fillStyle = isHit ? '#FFFFFF' : (isSelTabNote ? '#D97706' : (strDynCol || (isSecVoice ? pal.accent : pal.ink)));
+        c.fillStyle = isHit ? (pal.brush?.contrast(pal.accent) || '#FFFFFF') : (isSelTabNote ? '#D97706' : (pal.brush?.note || strDynCol || (isSecVoice ? pal.accent : pal.ink)));
         c.textAlign = 'center'; c.textBaseline = 'middle';
         scoreFillText(c, txt, ex, ty + 0.5 * uScale);
         if (c.canvas === mainCanvas && !state.isExporting && mainCanvas._currentVirtScale && mIdxInScore >= 0) {
@@ -1675,7 +1747,7 @@
        });
       }
       if (re.isRest) {
-       const d = ev.dur;
+       const d = re.duration;
        if (showStd) {
         const mid5 = s5Top + 2 * s5Gap;
         if(!state.isExporting && mIdxInScore>=0 && c.canvas===mainCanvas){const v=mainCanvas._currentVirtScale;mainCanvas._hitNotes.push({mIdx:mIdxInScore,eIdx:re.eIdx,nIdx:-1,kind:'staff',event:ev,note:null,x0:(ex-6*uScale)*v,x1:(ex+6*uScale)*v,y0:(mid5-7*uScale)*v,y1:(mid5+7*uScale)*v});}
@@ -1705,7 +1777,7 @@
         scoreFillText(c, d >= 1.8 ? '𝄻' : (d >= 0.85 ? '𝄽' : '𝄾'), ex, midTab);
        }
       }
-      if (ev.remark && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
+      if (c.prefix !== 'writer' && ev.remark && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
        c.save();
        const remPx = Math.max(9, Math.round(10.5 * uScale));
        c.font = `700 ${remPx}px Inter, "Noto Sans SC", sans-serif`;
@@ -1918,7 +1990,7 @@
         const maxS = Math.max(...reObj.pitchItems.map(p => p.str || 1));
         return tabTop + (Math.min(numStrings, maxS) - 1) * tabGap + 5.5 * uScale;
        };
-       if (first.ev.dur > 0.55) {
+       if (first.duration > 0.55) {
         c.strokeStyle = first.isHit ? pal.accent : pal.inkSub;
         c.lineWidth = 1.05 * uScale;
         c.beginPath();
@@ -1928,10 +2000,10 @@
         bIdx++;
         continue;
        }
-       const beatBucket = Math.floor(first.ev.beat + 0.02);
+       const beatBucket = engravingBeatGroup(score, first.ev.beat);
        const grp = [first];
        let jj = bIdx + 1;
-       while (jj < renderedEvents.length && !renderedEvents[jj].isRest && renderedEvents[jj].ev.dur <= 0.55 && Math.floor(renderedEvents[jj].ev.beat + 0.02) === beatBucket) {
+       while (jj < renderedEvents.length && !renderedEvents[jj].isRest && renderedEvents[jj].duration <= 0.55 && engravingBeatGroup(score, renderedEvents[jj].ev.beat) === beatBucket) {
         grp.push(renderedEvents[jj]);
         jj++;
        }
@@ -1943,29 +2015,19 @@
         c.lineTo(g.ex, stemBotY);
         c.stroke();
        });
-       if (grp.length >= 2) {
+       for (let level = 1; level <= 3; level++) {
+        const y = stemBotY - (level-1)*3.8*uScale;
         c.strokeStyle = pal.ink;
-        c.lineWidth = 2.4 * uScale;
-        c.beginPath();
-        c.moveTo(grp[0].ex, stemBotY);
-        c.lineTo(grp[grp.length - 1].ex, stemBotY);
-        c.stroke();
+        c.lineWidth = (level === 1 ? 2.4 : 2.1) * uScale;
         for (let k = 0; k < grp.length; k++) {
-         if (grp[k].ev.dur <= 0.30) {
-          const hasNxt = k + 1 < grp.length && grp[k + 1].ev.dur <= 0.30;
-          const hasPrv = k > 0 && grp[k - 1].ev.dur <= 0.30;
-          c.lineWidth = 2.1 * uScale;
-          c.beginPath();
-          if (hasNxt) {
-           c.moveTo(grp[k].ex, stemBotY - 3.8 * uScale);
-           c.lineTo(grp[k + 1].ex, stemBotY - 3.8 * uScale);
-          } else if (!hasPrv) {
-           const st = (k === grp.length - 1 ? -5.5 : 5.5) * uScale * densityFactor;
-           c.moveTo(grp[k].ex, stemBotY - 3.8 * uScale);
-           c.lineTo(grp[k].ex + st, stemBotY - 3.8 * uScale);
-          }
-          c.stroke();
-         }
+         if (shortNoteFlags(grp[k].duration) < level) continue;
+         const next = k+1 < grp.length && shortNoteFlags(grp[k+1].duration) >= level;
+         if (!next && k && shortNoteFlags(grp[k-1].duration) >= level) continue;
+         const stub = (k ? -5.5 : 5.5) * uScale * densityFactor;
+         c.beginPath();
+         c.moveTo(grp[k].ex, y);
+         c.lineTo(next ? grp[k+1].ex : grp[k].ex + stub, y);
+         c.stroke();
         }
        }
        bIdx = jj;
@@ -2007,7 +2069,7 @@
       const vocNumPx = Math.max(10, Math.round(13.2 * uScale));
       if(c.canvas===mainCanvas&&!state.isExporting&&mIdxInScore>=0){
        const vs=mainCanvas._currentVirtScale;
-       mainCanvas._hitMeasures.push({kind:'jianpu',mIdx:mIdxInScore,x0:beatToX(0)*vs,x1:beatToX(mEffBeatsStd)*vs,beatEndPx:beatToX(mEffBeatsStd)*vs,y0:(vocMidY-9*uScale-stackExtra)*vs,y1:finalSysBot*vs});
+       mainCanvas._hitMeasures.push({trackId:score.activeTrackId,kind:'jianpu',mIdx:mIdxInScore,x0:beatToX(0)*vs,x1:beatToX(mEffBeatsStd)*vs,beatEndPx:beatToX(mEffBeatsStd)*vs,y0:(vocMidY-9*uScale-stackExtra)*vs,y1:finalSysBot*vs});
       }
       drawSingleJianpuTrackRow(c, jSrcEvs, beatToX, vocMidY, vocNumPx, uScale * 0.88, pal, activeBeat, isActiveBar, score, tuningMidi, '#0071E3', mEffBeatsStd, mIdxInScore);
      } else if (false) {
@@ -2038,7 +2100,7 @@
       const vs = mainCanvas._currentVirtScale;
       mainCanvas._hitMeasures = mainCanvas._hitMeasures || [];
       mainCanvas._hitMeasures.push({
-       mIdx: mIdxInScore,
+       trackId:score.activeTrackId, mIdx: mIdxInScore,
        x0: (mx + clefPad) * vs,
        x1: (mx + mw) * vs,
        y0: my * vs,
@@ -2230,6 +2292,7 @@
      const fxMode = state.standingFxMode || 'combo_cinema';
      const tabFont = OFL_FONTS[state.tabFontKey] || OFL_FONTS.inter;
      const titleFont = OFL_FONTS[state.titleFontKey] || OFL_FONTS.garamond;
+     const brush = pal.brush;
      const useDarkSurface = state.theme === 'alpha-light' || state.theme === 'midnight-gold' || state.theme === 'screen-black';
      c.save();
      if (!pureAlpha) {
@@ -2261,7 +2324,7 @@
       const chordTxt = (!showFlags || showFlags.chordName) && curM && curM.chord ? ` · ${curM.chord}` : '';
       const barTxt = (!showFlags || showFlags.barNum) ? ` · 第 ${curM ? curM.bar : 1} 小节` : '';
       c.font = `700 ${Math.max(11, Math.round(13.5 * uScale))}px ${titleFont}`;
-      c.fillStyle = useDarkSurface ? '#F8FAFC' : pal.ink;
+      c.fillStyle = brush ? brush.line : useDarkSurface ? '#F8FAFC' : pal.ink;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       const modeTitle = isWaterfall ? (isFlowUp ? '钢琴上引浮升瀑布' : '钢琴下引落帧瀑布') : '钢琴立式定格卡';
@@ -2290,7 +2353,7 @@
         const g = midiToKeyGeom.get(wm);
         if (g) {
          const gx = kbX + g.u0 * kbW;
-         c.strokeStyle = useDarkSurface ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.06)';
+         c.strokeStyle = brush ? hexToRgbaStr(brush.line,.16) : useDarkSurface ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.06)';
          c.lineWidth = 1.0 * uScale;
          c.beginPath(); c.moveTo(gx, fallTopY); c.lineTo(gx, fallBotY); c.stroke();
         }
@@ -2304,7 +2367,7 @@
         ? (fallTopY + (relB / lookaheadBeats) * fallH)
         : (fallBotY - (relB / lookaheadBeats) * fallH);
        const isBarLine = (gb % Math.max(1, score.beatsPerBar)) === 0;
-       c.strokeStyle = isBarLine
+       c.strokeStyle = brush ? hexToRgbaStr(brush.line,isBarLine ? .32 : .11) : isBarLine
         ? (useDarkSurface ? 'rgba(56,189,248,0.28)' : 'rgba(0,113,227,0.20)')
         : (useDarkSurface ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)');
        c.lineWidth = (isBarLine ? 1.4 : 0.8) * uScale;
@@ -2332,25 +2395,26 @@
        }
        const isStriking = startRel <= 0.04 && endRel >= 0;
        const rhBase = pal.accent || '#0071E3';
-       const baseCol = it.isLH
+       const baseCol = brush ? (isStriking ? brush.hit : brush.note) : it.isLH
         ? (isStriking ? '#2DD4BF' : '#0D9488')
         : (isStriking ? '#38BDF8' : rhBase);
        c.save();
-       c.globalAlpha = isStriking ? 0.98 : 0.86;
+       c.globalAlpha *= isStriking ? 0.98 : 0.86;
        c.fillStyle = baseCol;
-       c.strokeStyle = '#FFFFFF';
+       c.strokeStyle = brush ? brush.line : '#FFFFFF';
        c.lineWidth = (isStriking ? 1.6 : 0.9) * uScale;
        c.beginPath();
        if (c.roundRect) c.roundRect(bx, yTop, bw, bh, Math.max(0, Math.min(6 * uScale, bw * 0.35)));
        else c.rect(bx, yTop, bw, bh);
        c.fill();
        c.stroke();
+       brush?.shade(c,bx+bw/2,yTop+bh/2,bw/2,bh/2,baseCol);
        if (labelMode !== 'none' && bh >= 13 * uScale && bw >= 10 * uScale) {
         const pName = NOTE_NAMES_12[((it.midi % 12) + 12) % 12] + (Math.floor(it.midi / 12) - 1);
         const jName = it.jianpuNum !== undefined ? String(it.jianpuNum) : NOTE_NAMES_12[((it.midi % 12) + 12) % 12];
         const lbl = labelMode === 'pitch' ? pName : (labelMode === 'both' ? `${jName}·${pName}` : jName);
         c.font = `700 ${Math.max(8, Math.round(9.8 * uScale))}px ${tabFont}`;
-        c.fillStyle = '#FFFFFF';
+        c.fillStyle = brush ? brush.contrast(baseCol) : '#FFFFFF';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         scoreFillText(c, lbl, bx + bw * 0.5, yTop + bh * 0.5);
@@ -2372,7 +2436,7 @@
        const midX = 0.5 * (xA + xB);
        const arcH = Math.min(fallH * 0.85, Math.max(18 * uScale, Math.abs(xB - xA) * 0.38));
        c.save();
-       c.strokeStyle = '#0071E3';
+       c.strokeStyle = brush ? brush.line : '#0071E3';
        c.globalAlpha = 0.58;
        c.lineWidth = 1.6 * uScale;
        c.setLineDash([3.5 * uScale, 2.5 * uScale]);
@@ -2392,7 +2456,9 @@
       const imprinted = !isWaterfall && stampedMeasureKeys.get(m);
       const depressY = hit ? 2.5 * uScale : 0;
       drawSafeBottomRoundedKey(c, kx, kbY + depressY, kw, kbH - depressY, 5 * uScale);
-      if (hit) {
+      if (brush) {
+       c.fillStyle = hit ? brush.hit : hexToRgbaStr(brush.note,imprinted ? .32 : .06);
+      } else if (hit) {
        c.fillStyle = hit.isLH ? '#0D9488' : '#0071E3';
       } else if (imprinted) {
        c.fillStyle = imprinted.isLH ? 'rgba(13, 148, 136, 0.22)' : 'rgba(56, 189, 248, 0.24)';
@@ -2402,14 +2468,14 @@
         : '#FFFFFF';
       }
       c.fill();
-      c.strokeStyle = hit ? '#FFFFFF' : 'rgba(29,29,31,0.28)';
+      c.strokeStyle = brush ? brush.line : hit ? '#FFFFFF' : 'rgba(29,29,31,0.28)';
       c.lineWidth = (hit ? 1.8 : 1.0) * uScale;
       c.stroke();
       const pc = ((m % 12) + 12) % 12;
       const oct = Math.floor(m / 12) - 1;
       if (kw >= 11 * uScale) {
        c.font = `700 ${Math.max(8, Math.round(9.5 * uScale))}px ${tabFont}`;
-       c.fillStyle = hit ? '#FFFFFF' : (pc === 0 ? '#0071E3' : '#6E6E73');
+       c.fillStyle = brush ? (hit ? brush.contrast(brush.hit) : brush.line) : hit ? '#FFFFFF' : (pc === 0 ? '#0071E3' : '#6E6E73');
        c.textAlign = 'center';
        c.textBaseline = 'bottom';
        scoreFillText(c, pc === 0 ? `C${oct}` : (jianpuWhiteMap[pc] || ''), kx + kw * 0.5, kbY + kbH - 4 * uScale);
@@ -2417,15 +2483,15 @@
       if (imprinted && !hit && kw >= 11 * uScale) {
        c.beginPath();
        c.arc(kx + kw * 0.5, kbY + kbH * 0.62, Math.min(kw * 0.36, 8.5 * uScale), 0, Math.PI * 2);
-       c.fillStyle = imprinted.isLH ? '#0D9488' : '#0071E3';
+       c.fillStyle = brush ? brush.note : imprinted.isLH ? '#0D9488' : '#0071E3';
        c.fill();
        c.font = `700 ${Math.max(7, Math.round(8.5 * uScale))}px ${tabFont}`;
-       c.fillStyle = '#FFFFFF';
+       c.fillStyle = brush ? brush.contrast(brush.note) : '#FFFFFF';
        c.textBaseline = 'middle';
        scoreFillText(c, String(imprinted.order), kx + kw * 0.5, kbY + kbH * 0.62);
       }
       if (hit && fxMode !== 'off') {
-       renderDeterministicPointFX(c, kx + kw * 0.5, isFlowUp ? (kbY + kbH - 5 * uScale) : (kbY + 6 * uScale), hit.dtSec, hit.durSec, hit.seed, uScale, hit.isLH ? '#2DD4BF' : (pal.accent || '#38BDF8'), fxMode);
+       renderDeterministicPointFX(c, kx + kw * 0.5, isFlowUp ? (kbY + kbH - 5 * uScale) : (kbY + 6 * uScale), hit.dtSec, hit.durSec, hit.seed, uScale, brush ? brush.hit : hit.isLH ? '#2DD4BF' : (pal.accent || '#38BDF8'), fxMode);
       }
      });
      for (let m = lo; m <= hi; m++) {
@@ -2437,9 +2503,9 @@
       const hit = activeKeyHits.get(m);
       const imprinted = !isWaterfall && stampedMeasureKeys.get(m);
       drawSafeBottomRoundedKey(c, kx, kbY, kw, bh, 3.5 * uScale);
-      c.fillStyle = hit ? (hit.isLH ? '#14B8A6' : '#38BDF8') : (imprinted ? '#3B82F6' : '#1D1D1F');
+      c.fillStyle = brush ? (hit ? brush.hit : brush.line) : hit ? (hit.isLH ? '#14B8A6' : '#38BDF8') : (imprinted ? '#3B82F6' : '#1D1D1F');
       c.fill();
-      c.strokeStyle = hit ? '#FFFFFF' : 'rgba(255,255,255,0.22)';
+      c.strokeStyle = brush ? brush.line : hit ? '#FFFFFF' : 'rgba(255,255,255,0.22)';
       c.lineWidth = 0.9 * uScale;
       c.stroke();
       if (hit && fxMode !== 'off') {
@@ -2451,20 +2517,21 @@
     function drawSingleStandingBoardCard(c, score, measure, mIdx, cardX, cardY, cardW, cardH, isMainCard, beatInBar, timeSec, pal, uScale, recordHits, morphToMain = null) {
      if (!measure) return;
      const morph = morphToMain !== null ? Math.max(0, Math.min(1, morphToMain)) : (isMainCard ? 1.0 : 0.0);
-     const pureAlpha = Boolean(state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
+     const pureAlpha = Boolean(pal.brush || state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
      if (isDrumTrack(score)) {
       drawStandingDrumPadCard(c, score, measure, mIdx, cardX, cardY, cardW, cardH, morph > 0.5, beatInBar, timeSec, pal, uScale, pureAlpha);
       return;
      }
      const numStrings = (score.customTuningMidi && score.customTuningMidi.length) || (TUNING_PRESETS[score.tuningKey] && TUNING_PRESETS[score.tuningKey].strings) || 6;
-     const titleFont = OFL_FONTS[state.titleFontKey] || OFL_FONTS.garamond;
      const tabFont = OFL_FONTS[state.tabFontKey] || OFL_FONTS.inter;
      const stStyle = state.standingStyle || 'dual_deck';
      const fxMode = state.standingFxMode || 'combo_cinema';
+     const dual = stStyle === 'dual_deck';
      const isMono3D = stStyle === 'monolith_3d';
      const showShiftArcs = stStyle !== 'imprint_pure';
      const secPerBeat = getSecPerBeat(score);
-     const barStartSec = getMeasureStartBeat(score, mIdx) * secPerBeat;
+     const measureBeats = getMeasureEffectiveBeats(measure, score);
+     const progress = Math.min(1, Math.max(0, beatInBar / measureBeats));
      const segment = segmentAt(measure, score, isMainCard ? beatInBar : 0);
      const { baseFret, rows, flatNotes } = segment.geometry;
      const uniqueNodes = visibleSegmentNodes(segment,beatInBar,score);
@@ -2474,19 +2541,19 @@
       c.globalAlpha *= enterFade;
      }
      if (!pureAlpha) {
-      const rad = 18 * uScale;
+      const rad = 19 * uScale;
       c.beginPath();
       if (c.roundRect) c.roundRect(cardX, cardY, cardW, cardH, rad);
       else c.rect(cardX, cardY, cardW, cardH);
       c.fillStyle = isMono3D
        ? (pal.bg === '#000000' ? 'rgba(20,24,34,0.92)' : 'rgba(24,24,29,0.90)')
        : pal.cardBg;
-      c.strokeStyle = morph > 0.5 ? pal.accent : pal.cardBorder;
-      c.lineWidth = (1.0 + 0.65 * morph) * uScale;
+      c.strokeStyle = dual ? pal.cardBorder : pal.accent;
+      c.lineWidth = 1.15 * uScale;
       c.fill();
       c.stroke();
      }
-     const useLightInk = (isMono3D && !pureAlpha) || state.theme === 'alpha-light' || state.theme === 'midnight-gold' || state.theme === 'screen-black';
+     const useLightInk = !pal.brush && ((isMono3D && !pureAlpha) || state.theme === 'alpha-light' || state.theme === 'midnight-gold' || state.theme === 'screen-black');
      const inkCol = useLightInk ? '#F5F5F7' : pal.ink;
      const subCol = useLightInk ? 'rgba(245,245,247,0.72)' : pal.inkSub;
      const lineCol = useLightInk ? 'rgba(255,255,255,0.34)' : pal.staffLine;
@@ -2494,21 +2561,37 @@
      const chordStr = (!state._activeOverlayFlags || state._activeOverlayFlags.chordName)
       ? segment.name
       : '';
-     const capoTag = score.capo > 0 ? ` · Capo${score.capo}` : '';
-     const hdrFontPx = Math.round((12.0 + 3.5 * morph) * uScale);
-     c.font = `700 ${hdrFontPx}px ${titleFont}`;
-     c.fillStyle = morph > 0.5 ? accentCol : subCol;
-     c.textAlign = 'center';
-     c.textBaseline = 'top';
-     if (!state._activeOverlayFlags || state._activeOverlayFlags.barNum || chordStr) {
-      const prefix = morph < 0.45 ? '下小节预备 · ' : '';
-      const hdrTxt = chordStr ? `${prefix}${chordStr} · 第${measure.bar}小节${ morph > 0.5 ? capoTag : '' }` : `${prefix}第 ${measure.bar} 小节${ morph > 0.5 ? capoTag : '' }`;
-      scoreFillText(c, hdrTxt, cardX + cardW * 0.5, cardY + 6 * uScale);
+     // Separate the chord, bar number and capo from the nut and open strings.
+     const pad = cardW * .078;
+     if (dual && !pureAlpha) {
+      c.save();
+      c.globalAlpha *= .17 * morph;
+      c.strokeStyle = accentCol;
+      c.lineWidth = 1.6 * uScale;
+      c.beginPath();
+      if (c.roundRect) c.roundRect(cardX, cardY, cardW, cardH, 19*uScale);
+      else c.rect(cardX, cardY, cardW, cardH);
+      c.stroke(); c.restore();
      }
-     const gx0 = cardX + cardW * (isMono3D ? 0.20 : 0.15);
-     const gw  = cardW * (isMono3D ? 0.64 : 0.70);
-     const gy0 = cardY + cardH * 0.22;
-     const gh  = cardH * 0.63;
+     const showBar = !state._activeOverlayFlags || state._activeOverlayFlags.barNum;
+     const info = [score.capo > 0 ? `Capo ${score.capo}` : '', showBar ? `M${String(measure.bar ?? mIdx + 1).padStart(2,'0')}` : ''].filter(Boolean).join('  ');
+     const headerY = cardY + cardH * .099;
+     c.textBaseline = 'middle';
+     c.textAlign = 'right';
+     c.font = `600 ${12.5*uScale}px Inter, sans-serif`;
+     c.fillStyle = subCol;
+     const infoWidth = cardW * (score.capo ? .46 : .24);
+     if (info) scoreFillText(c, info, cardX + cardW - pad, headerY, infoWidth);
+     if (chordStr) {
+      c.textAlign = 'left';
+      c.font = `700 ${22*uScale}px ${tabFont}`;
+      c.fillStyle = dual ? accentCol : inkCol;
+      scoreFillText(c, chordStr, cardX + pad, headerY, cardW - 2*pad - (info ? infoWidth + 8*uScale : 0));
+     }
+     const gx0 = cardX + cardW * (isMono3D ? .2 : .126);
+     const gw = cardW * (isMono3D ? .64 : .705);
+     const gy0 = cardY + cardH * .232;
+     const gh = cardH * .53;
      const cols = Math.max(1, numStrings - 1);
      const dx = gw / cols;
      const dy = gh / rows;
@@ -2526,35 +2609,26 @@
       return { x: px, y: py };
      };
      const nL = mapBoardPt(0, 0), nR = mapBoardPt(cols, 0);
-     if (baseFret > 1) {
-      c.strokeStyle = inkCol;
-      c.lineWidth = 2.0 * uScale;
-      c.beginPath(); c.moveTo(nL.x, nL.y); c.lineTo(nR.x, nR.y); c.stroke();
-      c.font = `700 ${Math.round(11 * uScale)}px Inter, sans-serif`;
-      c.fillStyle = accentCol;
-      c.textAlign = 'right';
-      c.textBaseline = 'middle';
-      scoreFillText(c, `${baseFret}品`, nL.x - 6 * uScale, nL.y + dy * 0.5);
-     } else {
-      c.strokeStyle = inkCol;
-      c.lineWidth = 4.2 * uScale;
-      c.lineCap = 'round';
-      c.beginPath(); c.moveTo(nL.x, nL.y); c.lineTo(nR.x, nR.y); c.stroke();
-     }
+     c.strokeStyle = inkCol;
+     c.lineWidth = (baseFret > 1 ? 2 : 3.4) * uScale;
+     c.lineCap = 'round';
+     c.beginPath(); c.moveTo(nL.x, nL.y); c.lineTo(nR.x, nR.y); c.stroke();
+     pal.brush?.stroke(c,nL.x,nL.y,nR.x,nR.y,0);
      for (let r = 1; r <= rows; r++) {
       const pL = mapBoardPt(0, r), pR = mapBoardPt(cols, r);
       c.strokeStyle = lineCol;
       c.lineWidth = 1.15 * uScale;
       c.beginPath(); c.moveTo(pL.x, pL.y); c.lineTo(pR.x, pR.y); c.stroke();
+      pal.brush?.stroke(c,pL.x,pL.y,pR.x,pR.y,r);
       const realFret = baseFret + r - 1;
-      c.font = `600 ${Math.round(8.2 * uScale)}px Inter, sans-serif`;
+      c.font = `600 ${Math.min(dy*.68, 11*uScale)}px Inter, sans-serif`;
       c.fillStyle = subCol;
       c.textAlign = 'left';
       c.textBaseline = 'middle';
-      scoreFillText(c, `${realFret}`, pR.x + 5 * uScale, (nL.y + (r - 0.5) * dy));
+      scoreFillText(c, `${realFret}`, pR.x + 16 * uScale, (nL.y + (r - 0.5) * dy));
       if ([3, 5, 7, 9, 12, 15, 17].includes(realFret)) {
        const midPt = mapBoardPt(cols * 0.5, r - 0.5);
-       c.fillStyle = useLightInk ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.06)';
+       c.fillStyle = pal.brush ? hexToRgbaStr(inkCol,.17) : useLightInk ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.06)';
        c.beginPath(); c.arc(midPt.x, midPt.y, 3.0 * uScale, 0, Math.PI * 2); c.fill();
       }
      }
@@ -2562,8 +2636,7 @@
      let activeLyricOrRemarkNow = measure.sectionLabel || '';
      if (isMainCard) {
       flatNotes.forEach((item) => {
-       const evHitSec = barStartSec + item.ev.beat * secPerBeat;
-       const dt = timeSec - evHitSec;
+       const dt = (beatInBar - item.ev.beat) * secPerBeat;
        const durS = Math.max(0.24, (item.n.noteDur || item.ev.dur || 0.5) * secPerBeat);
        if (dt >= -0.02 && dt <= durS) {
         const env = Math.exp(-Math.max(0, dt) * 4.2);
@@ -2578,14 +2651,14 @@
       const pT = mapBoardPt(col, 0), pB = mapBoardPt(col, rows);
       const amp = activeStrAmp.get(strNum) || 0;
       c.strokeStyle = amp > 0.05 ? accentCol : (useLightInk ? 'rgba(235,240,248,0.72)' : subCol);
-      c.lineWidth = ((col < numStrings * 0.5 ? 1.65 : 1.15) + (amp > 0.05 ? 1.2 : 0)) * uScale;
+      c.lineWidth = (1.75 - .85 * col / cols + amp * 1.15) * uScale;
       c.beginPath();
-      if (amp > 0.05) {
+      if (amp > .05 && !reducedScoreMotion.matches && fxMode !== 'off') {
        const segs = 16;
        for (let k = 0; k <= segs; k++) {
         const f = k / segs;
         const pt = mapBoardPt(col, f * rows);
-        const wave = Math.sin(f * Math.PI) * Math.sin(timeSec * 58 + strNum * 1.9) * 3.4 * uScale * amp;
+        const wave = Math.sin(f * Math.PI) * Math.sin(timeSec * 58 + strNum * 1.9) * 1.45 * uScale * amp;
         if (k === 0) c.moveTo(pt.x + wave, pt.y);
         else c.lineTo(pt.x + wave, pt.y);
        }
@@ -2594,11 +2667,12 @@
        c.lineTo(pB.x, pB.y);
       }
       c.stroke();
-      c.font = `600 ${Math.round(9.0 * uScale)}px Inter, sans-serif`;
+      pal.brush?.stroke(c,pT.x,pT.y,pB.x,pB.y,col+6);
+      c.font = `600 ${11 * uScale}px Inter, sans-serif`;
       c.fillStyle = subCol;
       c.textAlign = 'center';
       c.textBaseline = 'top';
-      scoreFillText(c, `${strNum}弦`, pB.x, pB.y + 5 * uScale);
+      scoreFillText(c, String(strNum), pB.x, pB.y + 7 * uScale);
      }
      if (showShiftArcs && uniqueNodes.length > 1) {
       const byStr = new Map();
@@ -2616,11 +2690,11 @@
         const rB = b.fret === 0 ? 0 : (b.fret - baseFret + 0.5);
         const pA = mapBoardPt(col, Math.max(0, rA));
         const pB = mapBoardPt(col, Math.max(0, rB));
-        const yA = a.fret === 0 ? (nL.y - 10.5 * uScale) : pA.y;
-        const yB = b.fret === 0 ? (nL.y - 10.5 * uScale) : pB.y;
+        const yA = pA.y;
+        const yB = pB.y;
         c.save();
         c.strokeStyle = accentCol;
-        c.globalAlpha = 0.35 + 0.30 * morph;
+        c.globalAlpha *= 0.25 + 0.22 * morph;
         c.lineWidth = 1.35 * uScale;
         c.setLineDash([3 * uScale, 2.5 * uScale]);
         c.beginPath();
@@ -2636,11 +2710,11 @@
       const relRow = nd.fret === 0 ? 0 : (nd.fret - baseFret + 0.5);
       const pt = mapBoardPt(col, Math.max(0, Math.min(rows, relRow)));
       const drawX = pt.x;
-      const drawY = nd.fret === 0 ? (nL.y - 10.5 * uScale) : pt.y;
+      const drawY = pt.y;
       let isNowHit = false, isAlreadyPlayed = false, activeDtSec = 99, activeDurSec = 0.25;
       if (isMainCard) {
        for (const h of nd.hits) {
-        const dt = timeSec - (barStartSec + h.beat * secPerBeat);
+        const dt = (beatInBar - h.beat) * secPerBeat;
         const dSec = Math.max(0.01, h.dur * secPerBeat);
         if (dt >= -0.03 && dt <= dSec) {
          isNowHit = true;
@@ -2652,15 +2726,24 @@
         }
        }
       }
-      const baseR = 7.4 + 2.0 * morph;
-      const dotR = (isNowHit ? (baseR + 2.2) : baseR) * uScale;
-      const nodeCol = nd.voiceIdx >= 1 ? '#F59E0B' : accentCol;
+      const pulse = isNowHit && !reducedScoreMotion.matches && fxMode !== 'off' ? Math.exp(-Math.max(0,activeDtSec)*10) : 0;
+      const hasOpenPair = (nd.fret === 0 || relRow === .5) && uniqueNodes.some(other =>
+       other.str === nd.str && other.fret === (nd.fret === 0 ? baseFret : 0));
+      const dotR = Math.min((10 + 1.4 * pulse) * uScale, dx * .44, dy * (hasOpenPair ? .24 : .45));
+      const secondary = nd.voiceIdx >= 1;
+      const nodeCol = pal.brush ? (isNowHit ? pal.brush.hit : pal.brush.note) : secondary ? (useLightInk ? '#FBBF24' : '#B35D00') : accentCol;
       if (isMainCard && fxMode !== 'off' && activeDtSec < 50) {
-       renderDeterministicPointFX(c, drawX, drawY, activeDtSec, activeDurSec, mIdx * 97 + nodeIdx * 17 + nd.str, uScale, nodeCol, fxMode);
-       if(!reducedScoreMotion.matches && activeDtSec>=0 && activeDtSec<.24 && (fxMode==='combo_cinema'||fxMode==='glow')){
-        const wave=Math.sin(activeDtSec*115)*Math.exp(-activeDtSec*15)*3*uScale;
-        c.save();c.lineWidth=1.1*uScale;c.strokeStyle=nodeCol;c.globalAlpha=.55*Math.exp(-activeDtSec*8);
-        c.beginPath();c.moveTo(drawX,drawY);c.bezierCurveTo(drawX+wave,drawY-9*uScale,drawX-wave,drawY-19*uScale,drawX,drawY-28*uScale);c.stroke();c.restore();
+       if (dual && fxMode === 'combo_cinema') {
+        if (pulse > .02) {
+         c.save();
+         c.globalAlpha *= pulse * .36;
+         c.strokeStyle = nodeCol;
+         c.lineWidth = 2*uScale;
+         c.beginPath(); c.arc(drawX, drawY, dotR*(1.65-.55*pulse), 0, Math.PI*2); c.stroke();
+         c.restore();
+        }
+       } else {
+        renderDeterministicPointFX(c, drawX, drawY, activeDtSec, activeDurSec, mIdx * 97 + nodeIdx * 17 + nd.str, uScale, nodeCol, fxMode);
        }
       }
       c.save();
@@ -2674,29 +2757,21 @@
        c.moveTo(drawX + xr, drawY - xr); c.lineTo(drawX - xr, drawY + xr);
        c.stroke();
       } else {
-       c.beginPath();
-       const pulse = isNowHit && !reducedScoreMotion.matches && fxMode !== "off" ? .24*Math.cos(activeDtSec*32)*Math.exp(-activeDtSec*12) : 0;
-       c.ellipse(drawX, drawY, dotR*(1+pulse), dotR/(1+pulse), 0, 0, Math.PI*2);
-       if (isNowHit) {
-        c.fillStyle = nodeCol;
-        if(nd.tech!=='harmonic') c.fill();
-        c.strokeStyle = '#FFFFFF';
-        c.lineWidth = 1.6 * uScale;
-        c.stroke();
+       if (pal.brush) {
+        c.fillStyle = pal.brush.point(c,drawX,drawY,dotR,isNowHit,nd.tech==='harmonic',isAlreadyPlayed,secondary);
        } else {
-        c.fillStyle = isAlreadyPlayed
-         ? (useLightInk ? 'rgba(56,189,248,0.26)' : 'rgba(0,113,227,0.15)')
-         : (nd.fret === 0
-           ? (useLightInk ? 'rgba(14,165,233,0.22)' : 'rgba(224,242,254,0.95)')
-           : (useLightInk ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.95)'));
+        c.beginPath();
+        c.arc(drawX, drawY, dotR, 0, Math.PI*2);
+        const solid = isNowHit && nd.tech !== 'harmonic';
+        c.fillStyle = solid ? nodeCol : (useLightInk ? '#19212E' : '#FFFFFF');
         c.fill();
-        c.strokeStyle = nd.voiceIdx >= 1 ? '#F59E0B' : (isAlreadyPlayed ? accentCol : (nd.fret === 0 ? '#0284C7' : (useLightInk ? 'rgba(255,255,255,0.58)' : 'rgba(0,0,0,0.34)')));
+        c.strokeStyle = solid ? (useLightInk ? '#19212E' : '#FFFFFF') : (secondary || nd.fret === 0 ? nodeCol : subCol);
         c.lineWidth = 1.45 * uScale;
         c.stroke();
+        c.fillStyle = solid ? (useLightInk ? '#101820' : '#FFFFFF') : (isAlreadyPlayed ? subCol : inkCol);
        }
        const fretLabel = String(nd.fret);
-       c.font = `700 ${Math.max(8, Math.round((8.4 + 1.4 * morph) * uScale))}px ${tabFont}`;
-       c.fillStyle = isNowHit ? (nd.tech==='harmonic'?nodeCol:'#FFFFFF') : inkCol;
+       c.font = `700 ${dotR*(nd.fret >= 10 ? 1 : 1.29)}px ${tabFont}`;
        c.textAlign = 'center';
        c.textBaseline = 'middle';
        scoreFillText(c, fretLabel, drawX, drawY + 0.4 * uScale);
@@ -2717,23 +2792,29 @@
        });
       }
      });
-     if (morph > 0.55) {
-      if (activeLyricOrRemarkNow && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
-       c.font = `700 ${Math.round(12.5 * uScale)}px ${tabFont}`;
-       c.fillStyle = accentCol;
-       c.textAlign = 'center'; c.textBaseline = 'bottom';
-       scoreFillText(c, activeLyricOrRemarkNow, cardX + cardW * 0.5, cardY + cardH - 16 * uScale);
-      }
-      const bTot = Math.max(1, Math.round(score.beatsPerBar));
-      const curWholeBeat = Math.floor(Math.max(0, beatInBar));
-      const dotSpan = (bTot - 1) * 14 * uScale;
-      const startBX = cardX + cardW * 0.5 - dotSpan * 0.5;
-      const by = cardY + cardH - 8 * uScale;
-      for (let b = 0; b < bTot; b++) {
-       c.beginPath();
-       c.arc(startBX + b * 14 * uScale, by, (b === curWholeBeat ? 3.6 : 2.4) * uScale, 0, Math.PI * 2);
-       c.fillStyle = b === curWholeBeat ? accentCol : lineCol;
-       c.fill();
+     if (activeLyricOrRemarkNow && (!state._activeOverlayFlags || state._activeOverlayFlags.lyricsFingering)) {
+      c.font = `600 ${11.5*uScale}px ${tabFont}`;
+      c.fillStyle = inkCol;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      scoreFillText(c, activeLyricOrRemarkNow, cardX + cardW * .5, cardY + cardH * .89, cardW - 2*pad);
+     }
+     const pulseLength = meterPulseSeconds(score) / secPerBeat;
+     const beatCount = Math.max(1, Math.ceil(measureBeats / pulseLength - 1e-6));
+     const track = cardW - 2 * pad;
+     const lineY = cardY + cardH * .95;
+     const gap = Math.min(4*uScale, track / beatCount * .2);
+     c.lineWidth = Math.min(3.5*uScale, gap);
+     c.lineCap = 'round';
+     for (let b = 0; b < beatCount; b++) {
+      const left = b * pulseLength / measureBeats;
+      const right = Math.min(1, (b+1)*pulseLength / measureBeats);
+      const start = cardX + pad + left * track;
+      const width = Math.max(0, (right-left)*track - gap*1.6);
+      c.strokeStyle = lineCol;
+      c.beginPath(); c.moveTo(start,lineY); c.lineTo(start+width,lineY); c.stroke();
+      if (progress > left) {
+       c.strokeStyle = accentCol;
+       c.beginPath(); c.moveTo(start,lineY); c.lineTo(start+width*Math.min(1,(progress-left)/(right-left)),lineY); c.stroke();
       }
      }
      c.restore();
@@ -2840,7 +2921,7 @@
      const nextM = nextIdx >= 0 ? score.measures[nextIdx] : null;
      const nextNextM = nextNextIdx >= 0 ? score.measures[nextNextIdx] : null;
      const visKind = resolveActiveStandingVisualizerKind(score);
-     const pureAlpha = Boolean(state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
+     const pureAlpha = Boolean(pal.brush || state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
      const stMul = Math.max(0.8, Math.min(4.0, state.standingScale || 1.80));
      if (visKind === 'game3d' && typeof drawGuitarGame3DStage === 'function') {
       const gTop = pureAlpha ? curTop : Math.max(4, curTop);
@@ -2874,20 +2955,20 @@
       return;
      }
      const stStyle = state.standingStyle || 'dual_deck';
-     const isGiantSingle = forceSingleCard || isDrumVis || state.barsPerRowMode === '1bar' || stMul >= 2.15 || stStyle !== 'dual_deck';
-     const useDual = !isGiantSingle && nextM && virtW >= 480;
+     const layeredPair = score.stageLayers?.customActive && score.stageLayers.standingDual?.on;
+     const useDual = stStyle === 'dual_deck' && nBars > 1 && (layeredPair || state.barsPerRowMode !== '1bar');
      const mEffBeats = Math.max(0.5, getMeasureEffectiveBeats(curM, score));
      const handoffBeats = Math.min(0.85, mEffBeats * 0.22);
      const rawPhase = beatInBar >= (mEffBeats - handoffBeats)
       ? Math.max(0, Math.min(1, (beatInBar - (mEffBeats - handoffBeats)) / Math.max(0.05, handoffBeats)))
       : 0;
      const easeU = rawPhase * rawPhase * (3 - 2 * rawPhase); // smoothstep: u(0)=0, u(1)=1, u'(0)=u'(1)=0!
-     const maxAllowH = pureAlpha ? (areaH * Math.min(1.26, 0.65 + stMul * 0.18)) : (areaH * 0.99);
-     const targetH = Math.min(maxAllowH, 235 * uScale * stMul);
-      const cardH = isDrumVis ? Math.min(virtW * 0.9, areaH * 0.94, Math.max(targetH, areaH * 0.76)) : Math.max(145, targetH);
-     const aspectRatioCard = isDrumVis ? 1.12 : 0.94;
-     const cardW = Math.min(virtW * (useDual ? 0.54 : 0.98), cardH * aspectRatioCard);
-     const effUScale = uScale * Math.max(0.85, Math.min(3.4, cardH / 225));
+     const previewRatio = .86;
+     const gap = Math.min(virtW * .038, areaH * .085);
+     const maxW = useDual ? (virtW * .955 - gap) / (1 + previewRatio) : virtW * .96;
+     const cardH = Math.min(areaH * .96, maxW * 1.28, 250 * uScale * stMul);
+     const cardW = Math.min(maxW, cardH * 1.06);
+     const effUScale = Math.min(cardH/224, cardW/207);
      const cardY = curTop + (areaH - cardH) * 0.5;
      const renderChosenCard = (mObj, mIndex, x, y, w, h, isMain, bInBar, uSc, rec, morphVal) => {
       if (isDrumVis) {
@@ -2896,10 +2977,8 @@
        drawSingleStandingBoardCard(c, score, mObj, mIndex, x, y, w, h, isMain, bInBar, timeSec, pal, uSc, rec, morphVal);
       }
      };
-     if (useDual) {
-      const previewRatio = 0.78;
+     if (useDual && nextM) {
       const w1 = cardW * previewRatio, h1 = cardH * previewRatio;
-      const gap = 18 * uScale;
       const totalW = cardW + gap + w1;
       const slot0X = (virtW - totalW) * 0.5;
       const slot0Y = cardY;
@@ -2907,22 +2986,22 @@
       const slot1Y = curTop + (areaH - h1) * 0.5;
       const farRatio = 0.60;
       const w2 = cardW * farRatio, h2 = cardH * farRatio;
-      const slot2X = slot1X + w1 * 0.45;
+      const slot2X = slot1X + w1 + gap;
       const slot2Y = curTop + (areaH - h2) * 0.5;
       const lerp = (a, b, t) => a + (b - a) * t;
-      if (easeU > 0.01 && nextNextM) {
+      if (easeU > 0 && nextNextM) {
        const ex = lerp(slot2X, slot1X, easeU);
        const ey = lerp(slot2Y, slot1Y, easeU);
        const ew = lerp(w2, w1, easeU);
        const eh = lerp(h2, h1, easeU);
        const eu = lerp(effUScale * farRatio, effUScale * previewRatio, easeU);
        c.save();
-       c.globalAlpha *= (0.72 * easeU);
+       c.globalAlpha *= (0.82 * easeU);
        renderChosenCard(nextNextM, nextNextIdx, ex, ey, ew, eh, false, 0, eu, false, 0.0);
        c.restore();
       }
-      if (easeU < 0.995) {
-       const ox = lerp(slot0X, slot0X - cardW * 0.44, easeU);
+      if (easeU < 1) {
+       const ox = lerp(slot0X, slot0X - cardW * .92, easeU);
        const oy = lerp(slot0Y, slot0Y + cardH * 0.05, easeU);
        const ow = lerp(cardW, cardW * 0.86, easeU);
        const oh = lerp(cardH, cardH * 0.86, easeU);
@@ -2932,14 +3011,14 @@
        renderChosenCard(curM, barIdx, ox, oy, ow, oh, true, beatInBar, ou, easeU < 0.5, 1.0 - easeU * 0.3);
        c.restore();
       }
-      const nx = lerp(slot1X, slot0X, easeU);
+      const nx = lerp(slot1X, nextNextM ? slot0X : (virtW-cardW)*.5, easeU);
       const ny = lerp(slot1Y, slot0Y, easeU);
       const nw = lerp(w1, cardW, easeU);
       const nh = lerp(h1, cardH, easeU);
       const nu = lerp(effUScale * previewRatio, effUScale, easeU);
       c.save();
-      c.globalAlpha *= lerp(0.72, 1.0, easeU);
-      renderChosenCard(nextM, nextIdx, nx, ny, nw, nh, easeU > 0.85, 0, nu, easeU >= 0.5, easeU);
+      c.globalAlpha *= lerp(0.82, 1.0, easeU);
+      renderChosenCard(nextM, nextIdx, nx, ny, nw, nh, false, 0, nu, false, easeU);
       c.restore();
      } else {
       const mainX = (virtW - cardW) * 0.5;
@@ -3236,8 +3315,8 @@
       const isDrumLane = Boolean(src?.drums || trk?.drums);
       const effStaffMode = isDrumLane
         ? 'standard'
-        : ((laneCfg?.staffMode && laneCfg.staffMode !== 'follow') ? laneCfg.staffMode : (state.staffMode || 'both'));
-      const laneScore = (trk && Array.isArray(trk.tuning) && trk.tuning.length >= 4)
+        : ((laneCfg?.staffMode && laneCfg.staffMode !== 'follow') ? laneCfg.staffMode : (trk?.displayMode || state.staffMode || 'both'));
+      const laneScore = trk && score.creationTemplate==='ensemble' ? ScoreTracks.view(score,trk) : (trk && Array.isArray(trk.tuning) && trk.tuning.length >= 4)
         ? { ...score, customTuningMidi: trk.tuning, capo: trk.capo ?? score.capo ?? 0 }
         : score;
       return {
@@ -3325,7 +3404,10 @@
         const splitOn = isParallelSplitActive(s);
         const seg = s.motionConfig?.segmentMode || state.barsPerRowMode || 'auto';
         const widthMul = seg === '1bar' ? 0.66 : (seg === '2bar' ? 0.84 : (seg === '4bar' ? 1.15 : 1.0));
-        if (splitOn) {
+        if (isWrittenEnsemble(s)) {
+          const height=s.tracks.reduce((h,t)=>h+modeHeightUnit(t.displayMode)+.30,0);
+          baseAspect=3.15*widthMul/height;
+        } else if (splitOn) {
           const vs = ensureVoiceSplitConfig(s);
           const ctxA = resolveSplitLaneContext(s, vs.laneA, 0);
           const ctxB = resolveSplitLaneContext(s, vs.laneB, 1);
@@ -3541,7 +3623,7 @@
      const score = getActiveScore();
      const _basePal = getPalette();
      const secPerBeat = getSecPerBeat(score);
-     const secPerBar = score.beatsPerBar * secPerBeat;
+     const secPerBar = score.beatsPerBar * meterPulseSeconds(score);
      let isCountIn = false, countInBeat = 1, barIdx = 0, beatInBar = 0, barProg = 0;
      if (timeSec < 0) {
       isCountIn = true;
@@ -3553,9 +3635,10 @@
       beatInBar = loc.beatInBar;
       barProg = loc.barProg;
      }
-     const pal = (typeof resolveDynamicStagePalette === 'function')
+     const dynamicPalette = (typeof resolveDynamicStagePalette === 'function')
       ? resolveDynamicStagePalette(_basePal, score, barIdx, beatInBar, isCountIn)
       : _basePal;
+     const pal = score.stageInk ? StageInk.palette(score, dynamicPalette) : dynamicPalette;
      const activeM = score.measures[barIdx] || score.measures[0];
      const imgs = loadedPageImagesMap.get(score.id) || [];
      if ((score.matteOnly || state.renderSource === 'rawslice' || state.renderSource === 'raw_alpha_dark' || state.renderSource === 'raw_alpha_white') && imgs.length > 0) {
@@ -3797,7 +3880,7 @@
     const fretH = showFret ? (78 * uScale * fretScaleMul * (sl ? Math.max(0.55, Math.min(1.6, Number(sl.miniFret.scale) || 1)) : 1)) : 0;
     const totalAvailH = Math.max(96, virtH - curTop - fretH - (showFret ? 16 : 12));
     let _slExtraAllocH = 0;
-    if (sl && _slExtraKeys.length > 0 && sl.layout === 'stack') {
+    if (sl && _slExtraKeys.length > 0 && (sl.layout === 'stack' || !_slShowNotation)) {
      const noteW = _slShowNotation ? Math.max(18, Number(sl.notation.heightPct) || 55) : 0;
      const extW = _slExtraKeys.reduce((acc, k) => acc + Math.max(16, Number(sl[k].heightPct) || 40), 0);
      const fracExt = extW / Math.max(1, noteW + extW);
@@ -3816,7 +3899,9 @@
      const hasCoupledVocalTrack = score.measures.some(m => m.vocalEvents && m.vocalEvents.length > 0);
      const isGrandPianoJianpu = score.notationKind === 'jianpu_grand' || score.measures.some(m => m.lhEvents && m.lhEvents.length > 0);
      const coupledJpExtra = 46 * uScale;
-     const singleSysH = (state.staffMode === 'both'
+     const ensembleHeight=isWrittenEnsemble(score) ? score.tracks.reduce((h,t)=>h+writtenLaneHeight(t,s5H,midG,tbH,uScale)+36*uScale,-36*uScale) : 0;
+     const fitTracks=ensembleHeight ? Math.min(1,Math.max(30,scoreAreaH-chordTopPad-34)/ensembleHeight) : 1;
+     const singleSysH = ensembleHeight*fitTracks || (state.staffMode === 'both'
       ? (s5H + midG + tbH)
       : (state.staffMode === 'all3'
         ? (s5H + midG + tbH + coupledJpExtra)
@@ -3853,7 +3938,7 @@
         const endI = bi + 1 < brks.length ? brks[bi + 1] - 1 : score.measures.length;
         if (endI > startI) cleanRows.push(score.measures.slice(startI, endI));
        }
-      } else if (aspect <= 0.90) {
+      } else if (aspect <= 0.90 || (ensembleHeight && segMode==='auto')) {
        for (let k = 0; k < score.measures.length;) {
         const pair=score.measures.slice(k,k+2);
         const hasWideLabel=pair.some(m=>m.events.some(e=>e.notes?.some(n=>n.harmonicFret)));
@@ -3877,7 +3962,7 @@
      const balA = vsCfg ? (0.76 + (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneA.scale : 1;
      const balB = vsCfg ? (1.10 - (vsCfg.balancePct - 35) / 30 * 0.34) * vsCfg.laneB.scale : 1;
      const isDualVoiceStack = parallelActive && vsCfg.layout === 'dual_row';
-     const drumHeight = (!parallelActive && score.showDrums && !score.onlyDrums) ? (s5H + 40 * uScale) : 0;
+     const drumHeight = (!ensembleHeight && !parallelActive && score.showDrums && !score.onlyDrums) ? (s5H + 40 * uScale) : 0;
      const laneEstHA = isDualVoiceStack ? computeStaffModeHeight(laneCtxA.effStaffMode, s5H * 0.84 * balA, midG * 0.72 * balA, tbH * 0.84 * balA, uScale * 0.84 * balA, hasCoupledVocalTrack, isGrandPianoJianpu) : singleSysH;
      const laneEstHB = isDualVoiceStack ? computeStaffModeHeight(laneCtxB.effStaffMode, s5H * 0.84 * balB, midG * 0.72 * balB, tbH * 0.84 * balB, uScale * 0.84 * balB, hasCoupledVocalTrack, isGrandPianoJianpu) : 0;
      const effSingleSysH = (isDualVoiceStack ? (laneEstHA + laneEstHB + 26 * uScale * vsCfg.gapScale) : singleSysH) + drumHeight;
@@ -3901,7 +3986,7 @@
       const ry = startY + slot * rowSpacing + (Number(rowOff.dy) || 0);
        const fullRowW = virtW - sidePad * 2;
        const usedRowW = (state.barsPerRowMode !== '1bar' && rowMeasures.length === 1 && cleanRows[0].length >= 3) ? fullRowW * 0.42 : fullRowW;
-       const rowGiantMul = state.barsPerRowMode === '1bar' ? Math.min(1.85, Math.max(1.22, scoreAreaH / Math.max(90, singleSysH * 1.55))) : 1.0;
+       const rowGiantMul = ensembleHeight ? fitTracks : state.barsPerRowMode === '1bar' ? Math.min(1.85, Math.max(1.22, scoreAreaH / Math.max(90, singleSysH * 1.55))) : 1.0;
        const weights = rowMeasures.map(m => Math.max(4, m.events.length));
        const wSum = weights.reduce((a, b) => a + b, 0);
       let curX = sidePad + (Number(rowOff.dx) || 0);
@@ -4182,7 +4267,7 @@
         gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: g2.sysBot * vScale, playheadX: anchorX * vScale };
        }
       } else {
-       const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H, midG, tbH, pal, beatInBar, idx === barIdx, uScale, idx === 0);
+       const geomS = drawStandardMeasureEngraving(c, score, m, mx, ry, barW, s5H*fitTracks, midG*fitTracks, tbH*fitTracks, pal, beatInBar, idx === barIdx, uScale*fitTracks, idx === 0);
        if (idx === barIdx) {
         gpActiveBarGeom = { barLeft: mx * vScale, barRight: (mx + barW) * vScale, my0: ry * vScale, my1: geomS.sysBot * vScale, playheadX: anchorX * vScale };
        }
@@ -4197,7 +4282,7 @@
      }
      // v29.5.0 Multi-layer Overlay Stage (stack or pip): game3d / standingDual / pianoWaterfall / drumStage
      if (sl && _slExtraKeys.length > 0) {
-      const pureAlphaLayer = Boolean(state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
+      const pureAlphaLayer = Boolean(pal.brush || state.standingPureAlpha) || (!pal.bg && (state.theme === 'alpha-light' || state.theme === 'alpha-ink'));
       const isDarkStage = state.theme === 'screen-black' || state.theme === 'alpha-light';
       const drawOneExtraLayer = (lKey, lx, ly, lw, lh, cfgL) => {
        if (lw < 40 || lh < 40) return;
@@ -4207,7 +4292,7 @@
        c.save();
        c.globalAlpha *= lAlpha;
        if (lOffY) c.translate(0, lOffY);
-       if (sl.layout === 'pip' && _slShowNotation) {
+       if (!pal.brush && sl.layout === 'pip' && _slShowNotation) {
         c.fillStyle = isDarkStage ? 'rgba(12,16,24,0.72)' : 'rgba(255,255,255,0.82)';
         c.strokeStyle = isDarkStage ? 'rgba(255,255,255,0.20)' : 'rgba(15,23,42,0.14)';
         c.lineWidth = 1.2;
@@ -4232,7 +4317,13 @@
         try {
          state.standingInstrumentMode = 'guitar_grid';
          c.translate(lx, 0);
-         drawStandingChordGridStage(c, score, barIdx, beatInBar, Math.max(0, timeSec), lw, ly, lh, pal, uScale * lScale, lw < 460);
+         const hitStart = mainCanvas._hitEvents?.length || 0;
+         drawStandingChordGridStage(c, score, barIdx, beatInBar, Math.max(0, timeSec), lw, ly, lh, pal, uScale * lScale);
+         for (let i = hitStart; i < mainCanvas._hitEvents?.length; i++) {
+          const hit = mainCanvas._hitEvents[i];
+          hit.x0 += lx * vScale; hit.x1 += lx * vScale;
+          hit.y0 += lOffY * vScale; hit.y1 += lOffY * vScale;
+         }
         } finally {
          state.standingInstrumentMode = prevStandingMode;
         }
@@ -4300,7 +4391,8 @@
     let metroDrawInfo = null;
      if (!state._suppressInnerMetronome && typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
      metroDrawInfo = MotionFxEngine.drawGraphicalMetronomeOverlay(c, realW, realH, score, barIdx, beatInBar, isCountIn, {
-       accentHex: pal.accent,
+      brush: pal.brush,
+      accentHex: pal.accent,
       isDarkBg: state.theme === 'screen-black' || state.theme === 'alpha-light',
       barGeom: gpActiveBarGeom
       });

@@ -365,6 +365,9 @@ function refreshProjectWorkspace(changed) {
     const baseDesign = structuredClone(defaultDesign);
     const savedDesign = s.designSettings && typeof s.designSettings === 'object' ? structuredClone(s.designSettings) : {};
     Object.assign(state, baseDesign, savedDesign);
+    if (!savedDesign.theme && !s.stageAppearance && window.WorkbenchShell?.getStagePreviewBg() === 'checker') {
+      state.theme = 'alpha-ink';
+    }
     for (const objKey of ['vidOvBox', 'overlayShowFlags', 'cropMargins', 'rowPadOffsets']) {
       const baseObj = baseDesign[objKey];
       const savedObj = savedDesign[objKey];
@@ -390,6 +393,7 @@ function refreshProjectWorkspace(changed) {
     if (!savedDesign.standingInstrumentMode && (s.isPublicDemo || s.designCamera === 'standing')) {
       state.standingInstrumentMode = s.designStandingInstrument || 'auto';
     }
+    state.renderSource = s.matteOnly ? (getEffectivePageMatte(s,0)?.inkMode === 'white' ? 'raw_alpha_white' : 'raw_alpha_dark') : s.designSource || 'engraved';
     state.vidOverlayKind = s.matteOnly ? 'orig_alpha' : (s.designOverlay === 'ribbon' && s.designOverlayExplicit !== 'ribbon' ? 'follow_stage' : (s.designOverlay || 'follow_stage'));
   }
   if (changed && s.matteOnly && key === 'editor') {

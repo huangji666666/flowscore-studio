@@ -54,29 +54,69 @@ function ensureScoreAudioSync(score) {
   return score.audioSync;
 }
 
-function getScoreBeatTimeSec(score, bar1Based, beatOffset) {
-  const measures = score?.measures || [];
-  const spb = 60 / Math.max(30, Number(score?.bpm) || 96);
-  const idx = Math.max(0, Math.min(measures.length, Math.floor((bar1Based || 1) - 1)));
-  let totalBeats = 0;
-  for (let i = 0; i < idx; i++) {
-    const m = measures[i];
-    totalBeats += typeof getMeasureEffectiveBeats === 'function'
-      ? getMeasureEffectiveBeats(m, score)
-      : (Number(m?.effectiveBeats) || Number(score?.beatsPerBar) || 4);
-  }
-  return (totalBeats + (Number(beatOffset) || 0)) * spb;
+function scoreBeatSeconds(score) {
+  if (score && typeof getSecPerBeat === 'function' && Number(score.bpm)) return getSecPerBeat(score);
+  return (60 / Math.max(30, Number(score?.bpm) || 96)) * (score?.eventTimeUnit === 'quarter' ? 1 : 4 / (score?.beatUnit || 4));
 }
 
-function buildMonotonicTimeMapPoints(score) {
+function timeMapMeasureBeats(m, score) {
+  return typeof getMeasureEffectiveBeats === 'function'
+    ? getMeasureEffectiveBeats(m, score)
+    : (Number(m?.effectiveBeats) || Number(score?.beatsPerBar) || 4);
+}
+
+function getScoreBeatTimeSec(score, bar1Based, beatOffset) {
+  const measures = score?.measures || [];
+  const idx = Math.max(0, Math.min(measures.length, Math.floor((bar1Based || 1) - 1)));
+  let totalBeats = 0;
+  if (score && typeof getMeasureStartBeat === 'function') {
+    totalBeats = getMeasureStartBeat(score, idx);
+  } else {
+    for (let i = 0; i < idx; i++) totalBeats += timeMapMeasureBeats(measures[i], score);
+  }
+  return (totalBeats + (Number(beatOffset) || 0)) * scoreBeatSeconds(score);
+}
+
+const scoreTimeMapCache = new WeakMap();
+
+// Timeline drags mutate anchors in place. Measure edits can also change every later bar.
+function timeMapMatches(cache, anchors, measures, score) {
+  if (cache.anchors.length !== anchors.length || cache.lengths.length !== measures.length) return false;
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i], old = cache.anchors[i];
+    if (a.bar !== old.bar || a.beat !== old.beat || a.timeSec !== old.timeSec) return false;
+  }
+  for (let i = 0; i < measures.length; i++) {
+    if (timeMapMeasureBeats(measures[i], score) !== cache.lengths[i]) return false;
+  }
+  return true;
+}
+
+function timeMapPoints(score) {
   const sync = ensureScoreAudioSync(score);
   const downbeat = Number(sync.downbeatSec) || 0;
+  const anchors = sync.anchors;
+  const measures = score?.measures || [];
+  const spb = scoreBeatSeconds(score);
+  const cache = scoreTimeMapCache.get(score);
+  if (cache && cache.downbeat === downbeat && cache.spb === spb && timeMapMatches(cache, anchors, measures, score)) {
+    return cache.points;
+  }
   const raw = [{ timeSec: downbeat, scoreSec: 0, bar: 1, beat: 0, isDownbeat: true }];
-  const sorted = [...(sync.anchors || [])]
+  if (!anchors.length) return raw;
+  const starts = [0], lengths = [];
+  for (let i = 0; i < measures.length; i++) {
+    const beats = timeMapMeasureBeats(measures[i], score);
+    lengths.push(beats);
+    starts.push(starts[i] + beats);
+  }
+  const snapshot = anchors.map(({ bar, beat, timeSec }) => ({ bar, beat, timeSec }));
+  const sorted = snapshot
     .filter((a) => Number.isFinite(a.timeSec) && Number.isFinite(a.bar))
     .sort((a, b) => (a.bar - b.bar) || ((a.beat || 0) - (b.beat || 0)));
   for (const a of sorted) {
-    const scoreSec = getScoreBeatTimeSec(score, a.bar, a.beat || 0);
+    const idx = Math.max(0, Math.min(measures.length, Math.floor(a.bar - 1)));
+    const scoreSec = (starts[idx] + (Number(a.beat) || 0)) * spb;
     if (scoreSec <= 0.001) {
       raw[0].timeSec = a.timeSec;
       continue;
@@ -85,61 +125,51 @@ function buildMonotonicTimeMapPoints(score) {
       raw.push({ timeSec: a.timeSec, scoreSec, bar: a.bar, beat: a.beat || 0 });
     }
   }
+  scoreTimeMapCache.set(score, { downbeat, spb, anchors: snapshot, lengths, points: raw });
   return raw;
+}
+
+function buildMonotonicTimeMapPoints(score) {
+  return timeMapPoints(score).map(point => ({ ...point }));
+}
+
+function interpolateTime(points, value, from, to) {
+  let lo = 1, hi = points.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid][from] < value) lo = mid + 1;
+    else hi = mid;
+  }
+  // Beyond the last point continue at the final segment's rate.
+  const a = points[lo - 1], b = points[lo];
+  const ratio = (value - a[from]) / (b[from] - a[from]);
+  return a[to] + ratio * (b[to] - a[to]);
 }
 
 function mediaTimeToScoreTime(scoreOrTime, timeOrScore) {
   const isTimeFirst = typeof scoreOrTime === 'number';
   const mediaSec = isTimeFirst ? scoreOrTime : (Number(timeOrScore) || 0);
   const score = isTimeFirst ? timeOrScore : scoreOrTime;
-  const pts = buildMonotonicTimeMapPoints(score);
+  const pts = timeMapPoints(score);
+  if (mediaSec <= pts[0].timeSec) return 0;
+  if (pts.length > 1) return interpolateTime(pts, mediaSec, 'timeSec', 'scoreSec');
   const tempoScale = Math.max(0.25, Math.min(4, (Number(score?.editBpm) || Number(score?.bpm) || 96) / Math.max(30, Number(score?.bpm) || 96)));
-  if (mediaSec <= pts[0].timeSec) {
-    return Math.max(0, (mediaSec - pts[0].timeSec) * tempoScale);
-  }
-  for (let i = 1; i < pts.length; i++) {
-    if (mediaSec <= pts[i].timeSec) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const ratio = (mediaSec - a.timeSec) / Math.max(0.0001, b.timeSec - a.timeSec);
-      return a.scoreSec + ratio * (b.scoreSec - a.scoreSec);
-    }
-  }
-  const last = pts[pts.length - 1];
-  if (pts.length >= 2) {
-    const prev = pts[pts.length - 2];
-    const tailRate = (last.scoreSec - prev.scoreSec) / Math.max(0.0001, last.timeSec - prev.timeSec);
-    return last.scoreSec + (mediaSec - last.timeSec) * tailRate;
-  }
-  return last.scoreSec + (mediaSec - last.timeSec) * tempoScale;
+  return (mediaSec - pts[0].timeSec) * tempoScale;
 }
 
 function scoreTimeToMediaTime(scoreOrTime, timeOrScore) {
   const isTimeFirst = typeof scoreOrTime === 'number';
   const scoreSec = isTimeFirst ? scoreOrTime : (Number(timeOrScore) || 0);
   const score = isTimeFirst ? timeOrScore : scoreOrTime;
-  const pts = buildMonotonicTimeMapPoints(score);
-  const tempoScale = Math.max(0.25, Math.min(4, (Number(score?.editBpm) || Number(score?.bpm) || 96) / Math.max(30, Number(score?.bpm) || 96)));
+  const pts = timeMapPoints(score);
   if (scoreSec <= 0) return pts[0].timeSec;
-  for (let i = 1; i < pts.length; i++) {
-    if (scoreSec <= pts[i].scoreSec) {
-      const a = pts[i - 1];
-      const b = pts[i];
-      const ratio = (scoreSec - a.scoreSec) / Math.max(0.0001, b.scoreSec - a.scoreSec);
-      return a.timeSec + ratio * (b.timeSec - a.timeSec);
-    }
-  }
-  const last = pts[pts.length - 1];
-  if (pts.length >= 2) {
-    const prev = pts[pts.length - 2];
-    const invRate = (last.timeSec - prev.timeSec) / Math.max(0.0001, last.scoreSec - prev.scoreSec);
-    return last.timeSec + (scoreSec - last.scoreSec) * invRate;
-  }
-  return last.timeSec + (scoreSec - last.scoreSec) / tempoScale;
+  if (pts.length > 1) return interpolateTime(pts, scoreSec, 'scoreSec', 'timeSec');
+  const tempoScale = Math.max(0.25, Math.min(4, (Number(score?.editBpm) || Number(score?.bpm) || 96) / Math.max(30, Number(score?.bpm) || 96)));
+  return pts[0].timeSec + scoreSec / tempoScale;
 }
 
 function getSegmentBpms(score) {
-  const pts = buildMonotonicTimeMapPoints(score);
+  const pts = timeMapPoints(score);
   const baseBpm = Number(score?.bpm) || 96;
   const segments = [];
   for (let i = 1; i < pts.length; i++) {
@@ -515,9 +545,7 @@ function findFirstEffectiveNoteBeat(score) {
         return +(accumBeats + Math.max(0, Number(ev.beat) || 0)).toFixed(4);
       }
     }
-    accumBeats += typeof getMeasureEffectiveBeats === 'function'
-      ? getMeasureEffectiveBeats(m, score)
-      : (Number(m && m.effectiveBeats) || Number(score.beatsPerBar) || 4);
+    accumBeats += timeMapMeasureBeats(m, score);
   }
   return Math.max(0, Number(sync.firstNoteBeatOffset) || 0);
 }
@@ -594,8 +622,7 @@ function autoAlignFirstNoteToAudio(score) {
     ? wave.firstOnsetSec
     : ((Array.isArray(wave.onsetsSec) && wave.onsetsSec.length) ? Number(wave.onsetsSec[0]) || 0 : 0);
   const firstEffectiveBeat = findFirstEffectiveNoteBeat(score);
-  const spb = 60 / Math.max(30, Number(score.bpm) || 96);
-  const firstEffectiveScoreSec = firstEffectiveBeat * spb;
+  const firstEffectiveScoreSec = firstEffectiveBeat * scoreBeatSeconds(score);
   const downbeatSec = +Math.max(0, firstAudioOnsetSec - firstEffectiveScoreSec).toFixed(3);
   return { downbeatSec, firstAudioOnsetSec, firstEffectiveBeat, estimatedBpm: wave.estimatedBpm || null };
 }
@@ -852,13 +879,14 @@ async function autoTrackVariableTempoAnchors(score) {
     if (wave && Array.isArray(wave.onsetsSec) && wave.onsetsSec.length >= 4) {
       const sync = ensureScoreAudioSync(score);
       const maxBars = Math.max(1, (score.measures || []).length);
-      const bpb = Math.max(1, Number(score.beatsPerBar) || 4);
-      const secPerBar = (60 / Math.max(30, Number(score.bpm) || 96)) * bpb;
       const start = wave.firstOnsetSec ?? wave.onsetsSec[0] ?? 0;
       sync.downbeatSec = +start.toFixed(3);
       const anchors = [];
+      const spb = scoreBeatSeconds(score);
+      let beats = 0;
       for (let bar = 3; bar <= maxBars; bar += 2) {
-        const expected = start + (bar - 1) * secPerBar;
+        beats += timeMapMeasureBeats(score.measures[bar - 3], score) + timeMapMeasureBeats(score.measures[bar - 2], score);
+        const expected = start + beats * spb;
         const snapped = snapTimeToNearestOnset(expected, wave.onsetsSec, 0.14);
         if (snapped.snapped) anchors.push({ bar, beat: 0, timeSec: snapped.timeSec });
       }
@@ -1167,6 +1195,7 @@ const BgmRuntime = {
     const entry = this.buffers.get(score.id);
     if (!entry || !entry.buffer) return false;
     ensureAudio();
+    if (!audioCtx) return false;
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const gains = this.getEffectiveMixGains(score);
     const sync = ensureScoreAudioSync(score);

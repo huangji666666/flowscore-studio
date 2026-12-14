@@ -1356,6 +1356,7 @@ html[data-ui-scheme="dark"] .osf-brand-svg .osf-logo-dark,
   }
 
   .osf-mob-score-pill {
+    min-width: 0;
     align-items: center;
     gap: 4px;
     max-width: 48vw;
@@ -4080,7 +4081,7 @@ html[data-ui-scheme="dark"] #appShell[data-v25-shell="1"] .osf-brand-badge,
 
 @media (min-width: 1024px) and (min-height: 620px) {
   .osf-step-export-host {
-    overflow: hidden !important;
+    overflow-y: auto;
   }
   .osf-export-studio-mount {
     height: 100%;
@@ -6920,6 +6921,8 @@ body,
 
 /* Step 5: 3-Row One-Screen Export Hub (Zero Vertical Scroll When Collapsed) */
 .osf-exp-v28 {
+  width: 100%;
+  min-width: 0;
   max-width: 1080px;
   margin: 0 auto;
   padding: 14px 16px;
@@ -11178,6 +11181,69 @@ html[data-ui-scheme="dark"] .osf-dl-element-box.is-game3d-box.is-lit {
   color: #FFFFFF;
 }
 
+/* The stage inspector replaces the toolbar while open. Keep the live frame in view. */
+#osfDirectCanvasLayer:has(+ #osfDirectKnobDock:not([hidden]) .is-stage-layers-card) { display: none !important; }
+#osfDirectKnobDock:has(.is-stage-layers-card) { max-height: none; overflow: visible; }
+.is-stage-layers-card .osf-stage-settings {
+  max-height: min(32dvh, 315px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 2px 3px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.osf-ink-tools { padding: 4px 0; min-width: 0; }
+.osf-ink-presets, .osf-ink-edit { display: flex; flex-wrap: wrap; gap: 6px; }
+.osf-ink-presets button {
+  display: grid; justify-items: center; align-content: center; gap: 4px;
+  border-radius: 10px; border: 1px solid var(--osf-border); background: var(--osf-surface);
+  color: var(--osf-ink); font-weight: 600; font-size: 12px; line-height: 1.25; padding: 5px; min-width: 64px; min-height: 52px;
+}
+.osf-ink-presets button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--osf-accent); border-color: var(--osf-accent); }
+.osf-ink-presets svg { width: 44px; height: 15px; border-radius: 4px; }
+.osf-ink-edit { margin-top: 7px; gap: 4px 10px; }
+.osf-ink-edit label { display:flex; align-items:center; gap:6px; min-height:38px; font-size:12px; font-weight:600; }
+.osf-ink-picker { position:relative; min-width:62px; cursor:pointer; }
+.osf-ink-picker i { display:block; width:28px; height:28px; border:1px solid var(--osf-border); border-radius:50%; }
+.osf-ink-picker:not(.is-hex) input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.osf-ink-picker:focus-within { outline:2px solid var(--osf-accent); border-radius:7px; }
+.osf-ink-picker.is-hex { display:grid; grid-template-columns:20px 1fr; width:82px; gap:3px; }
+.osf-ink-picker.is-hex i { width:20px; height:20px; }
+.osf-ink-picker.is-hex input { grid-column:1/-1; box-sizing:border-box; width:100%; min-width:0; padding:3px; border:1px solid var(--osf-border); border-radius:6px; font:14px monospace; background:var(--osf-surface); color:inherit; }
+.osf-ink-grain { flex: 1 0 160px; max-width: 340px; }
+.osf-ink-grain input { flex:1; min-width:0; width:60px; accent-color:var(--osf-accent); }
+.osf-ink-grain output { min-width:3.6em; text-align:right; font-variant-numeric:tabular-nums; }
+.osf-ink-tools p { margin: 3px 0 0; color:var(--osf-ink-2); font-size:12px; }
+@media (max-width: 590px), (max-height: 540px) {
+  .osf-ink-presets { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); }
+  .osf-ink-presets button { min-width:0; }
+  .osf-ink-edit { justify-content:space-between; }
+  .osf-ink-grain { flex-basis:100%; max-width:none; }
+}
+.is-stage-layers-card .osf-stage-switch .osf-dl-close { margin-left: auto; }
+.is-stage-layers-card .osf-g3-panel { margin: 0; padding: 0; border: 0; }
+.is-stage-layers-card .osf-dl-range input { width: 100%; min-width: 0; height: 26px; margin: 0; }
+.is-stage-layers-card .osf-game-rate { font-size: 13px; font-weight: 600; margin: 6px 0 0; }
+.osf-game-guide { color: var(--osf-ink-2); font-size: 11px; margin-bottom: 7px; }
+.is-stage-layers-card .osf-g3-tabs button, .is-stage-layers-card .osf-dl-chip-row button { min-height: 30px; padding: 0 8px; }
+@media (max-height: 520px) {
+  .is-stage-layers-card .osf-stage-settings { max-height: 20dvh; }
+}
+
+@media (orientation:landscape) and (max-height:540px) and (min-width:640px) and (max-width:960px) {
+  #stageCenterStack:has(#osfDirectKnobDock:not([hidden]) .is-stage-layers-card):has(#liveOriginalCompareBar.hidden):has(#crossStaffAlertBanner.hidden) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(300px,42%);
+    grid-template-rows:minmax(0,1fr);
+    gap:8px;
+  }
+  #stageCenterStack:has(#liveOriginalCompareBar.hidden):has(#crossStaffAlertBanner.hidden) #osfDirectKnobDock:has(.is-stage-layers-card) { grid-column:2; grid-row:1; min-height:0; height:100%; }
+  #osfDirectKnobDock .is-stage-layers-card { box-sizing:border-box; height:100%; }
+  #stageCenterStack:has(#liveOriginalCompareBar.hidden):has(#crossStaffAlertBanner.hidden) #osfDirectKnobDock .osf-stage-settings { max-height:none; min-height:0; }
+  #stageCenterStack:has(#liveOriginalCompareBar.hidden):has(#crossStaffAlertBanner.hidden) #osfDirectKnobDock:has(.is-stage-layers-card) + #canvasOuterBounds { grid-column:1; grid-row:1; height:100%; }
+}
+
 /* v29.5.0 Step 4 Clip Studio Ink Strip, Quick Bar, Dual Trim & Mobile 4-Button Row */
 .osf-sync-ink-strip {
   display: inline-flex;
@@ -13162,4 +13228,33 @@ html[data-ui-scheme="dark"] .osf-wel-log-entry code {
     padding-left: max(12px, calc(50% - 380px));
     padding-right: max(12px, calc(50% - 380px));
   }
+}
+
+/* Keep the transport and workflow buttons in distinct columns at intermediate widths. */
+@media(min-width:1440px) and (max-width:1520px) {
+  .osf-tb-left .osf-brand-name small {display:none;}
+}
+@media(min-width:768px) and (max-width:1439px) {
+  .osf-tb-left .osf-brand-name {display:none;}
+  .osf-v25-topbar .osf-tb-right #osfThemeBtnLabel,
+  .osf-v25-topbar .osf-tb-right #osfBtnLabBeta span {display:none;}
+  .osf-v25-topbar #osfBtnThemeSwitch,.osf-v25-topbar #osfBtnLabBeta {padding-inline:8px;}
+  .osf-v25-topbar .osf-tb-left,.osf-v25-topbar .osf-tb-center {flex-shrink:0;}
+}
+@media(min-width:1024px) and (max-width:1150px) {
+  .osf-v25-topbar #osfBtnAppMode span,.osf-v25-topbar .osf-lcd-time,.osf-v25-topbar .osf-lcd-meta {display:none;}
+  .osf-v25-topbar .osf-lcd-box {min-width:0;}
+}
+@media(min-width:768px) and (max-width:840px) {
+  .osf-v25-topbar .osf-step-seg button {padding-inline:6px;}
+  .osf-v25-topbar #osfBtnAppMode span {display:none;}
+}
+@media(max-width:560px){
+  .osf-exp-row-score .osf-exp-inline-bar {grid-template-columns:repeat(2,minmax(0,1fr));}
+  .osf-exp-row .osf-exp-inline-bar button {height:auto;min-height:31px;white-space:normal;line-height:1.2;}
+  .osf-exp-link-item {flex-direction:column;align-items:stretch;text-align:center;}
+  .osf-exp-link-item strong {flex:auto;}
+  .osf-exp-link-item button {height:30px;}
+  .osf-exp-cta {padding-inline:7px;min-height:44px;}
+  .osf-exp-row .osf-exp-inline-btn {max-width:100%;white-space:normal;overflow-wrap:anywhere;}
 }

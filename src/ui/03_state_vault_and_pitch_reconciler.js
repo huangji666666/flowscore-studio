@@ -160,7 +160,35 @@
       }
      });
     }
-    async function readAllCachedScores() {
+    function readFallbackScores() {
+     const items = JSON.parse(localStorage.getItem(LS_FALLBACK_KEY) || '[]');
+     return Array.isArray(items) ? items.filter(item => item && Array.isArray(item.measures)) : [];
+    }
+    function removeFallbackScore(id) {
+     const list = readFallbackScores();
+     const remaining = list.filter(item => item.id !== id);
+     if (remaining.length !== list.length) localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(remaining));
+    }
+    async function restoreCachedScore(item, unpackGp) {
+     if (typeof item._originalSourceBytes === 'string') {
+      try {
+       item._originalSourceBytes = Uint8Array.from(atob(item._originalSourceBytes), c => c.charCodeAt(0));
+      } catch (_) { delete item._originalSourceBytes; }
+     }
+     const bytes = item._originalSourceBytes;
+     if (unpackGp && bytes?.byteLength && !item._originalGpifXml && item._originalSourceExt === 'gp') {
+      try {
+       const zip = await window.JSZip.loadAsync(bytes);
+       const entry = zip.file('Content/score.gpif') || zip.file(/\.gpif$/i)[0];
+       if (entry) item._originalGpifXml = await entry.async('string');
+      } catch (_) {
+       // Keep the original bytes even when the archive cannot be unpacked here.
+      }
+     }
+     return normalizeScoreSchemaV2(item);
+    }
+    async function readAllCachedScores({unpackGp = true} = {}) {
+     const scores = new Map();
      const db = await openCacheIdb();
      if (db) {
       try {
@@ -171,27 +199,27 @@
         req.onerror = () => resolve([]);
         tx.onabort = () => resolve([]);
        });
-       return items
-        .filter((item) => item && typeof item === 'object' && Array.isArray(item.measures))
-        .map(normalizeScoreSchemaV2)
-        .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+       for (const item of items) {
+        if (item && Array.isArray(item.measures)) scores.set(item.id, item);
+       }
       } catch (_) {}
       finally {
        try { db.close(); } catch (_) {}
       }
      }
      try {
-      const raw = localStorage.getItem(LS_FALLBACK_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed)
-       ? parsed.filter((item) => item && typeof item === 'object' && Array.isArray(item.measures)).map(normalizeScoreSchemaV2)
-       : [];
-     } catch (_) {
-      return [];
-     }
+      for (const item of readFallbackScores()) {
+       const existing = scores.get(item.id);
+       if (!existing || (item._cachedAt || item.savedAt || 0) > (existing._cachedAt || existing.savedAt || 0)) {
+        scores.set(item.id, item);
+       }
+      }
+     } catch (_) {}
+     const items = Array.from(scores.values()).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+     return Promise.all(items.map(item => restoreCachedScore(item, unpackGp)));
     }
     async function persistScoreToBrowserCache(score) {
-     if (!score || score.isPublicDemo) return;
+     if (!score || score.isPublicDemo) return false;
      normalizeScoreSchemaV2(score);
      score.savedAt = score.savedAt || Date.now();
      const serializable = {
@@ -218,8 +246,20 @@
       audioSync: score.audioSync || null,
       layoutConfig: score.layoutConfig || null,
       measures: score.measures,
-      savedAt: score.savedAt
+      savedAt: score.savedAt,
+      _cachedAt: Date.now()
      };
+     // GP archives already contain score.gpif. Keep one binary source and the import baseline.
+     const sourceExt = score.sourceFormat === 'gp_zip' ? 'gp' : String(score._originalSourceExt || '').toLowerCase();
+     if (score._originalSourceBytes?.byteLength && ['gp', 'gpx', 'gp3', 'gp4', 'gp5'].includes(sourceExt)) {
+      serializable._originalSourceBytes = score._originalSourceBytes;
+      serializable._originalSourceExt = sourceExt;
+      serializable._originalSourceName = score._originalSourceName;
+      if (score._initialFingerprint) serializable._initialFingerprint = score._initialFingerprint;
+     }
+     if (score._originalGpifXml && (sourceExt === 'gpx' || (sourceExt === 'gp' && !serializable._originalSourceBytes))) {
+      serializable._originalGpifXml = score._originalGpifXml;
+     }
      const db = await openCacheIdb();
      if (db) {
       try {
@@ -230,16 +270,29 @@
         tx.onerror = () => resolve(false);
         tx.onabort = () => resolve(false);
        });
-       if(saved) return;
+       if (saved) {
+        try { removeFallbackScore(score.id); } catch (_) {}
+        return true;
+       }
       } catch (_) {}
       finally {
        try { db.close(); } catch (_) {}
       }
      }
      try {
-      const list = state.cachedVault.map(s => s.id===score.id ? serializable : s);
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(list));
-     } catch (_) {showToast('本地存储空间不足，本次修改仅在当前页面保留');}
+      const list = readFallbackScores().filter(item => item.id !== score.id);
+      if (serializable._originalSourceBytes) {
+       const bytes = new Uint8Array(serializable._originalSourceBytes);
+       let raw = '';
+       for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+       serializable._originalSourceBytes = btoa(raw);
+      }
+      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify([serializable, ...list]));
+      return true;
+     } catch (_) {
+      if (typeof showToast === 'function') showToast('本地存储空间不足，本次修改仅在当前页面保留');
+      return false;
+     }
     }
     async function deleteScoreFromBrowserCache(scoreId) {
      if (typeof invalidateMatteCache === 'function') invalidateMatteCache(scoreId);
@@ -262,7 +315,7 @@
       }
      }
      try {
-      localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state.cachedVault.filter(s => s.id !== scoreId)));
+      removeFallbackScore(scoreId);
      } catch (_) {}
     }
     async function clearAllBrowserCacheVault() {
@@ -489,6 +542,7 @@
     function getActiveScore() {
      const hit = state.cachedVault.find(s => s.id === state.activeScoreId);
      if (hit) return hit;
+     if (state.demoDraft?.id === state.activeScoreId) return state.demoDraft;
      if (typeof BUILTIN_DEMO_PACK !== 'undefined' && Array.isArray(BUILTIN_DEMO_PACK)) {
       const demoHit = BUILTIN_DEMO_PACK.find(d => d.id === state.activeScoreId);
       if (demoHit) return demoHit;
@@ -580,7 +634,7 @@
     }
     function getSecPerBeat(score) {
      const s = score || getActiveScore();
-     return (60 / Math.max(30, s.bpm)) * (4 / (s.beatUnit || 4));
+     return (60 / Math.max(30, s.bpm)) * (s.eventTimeUnit === 'quarter' ? 1 : 4 / (s.beatUnit || 4));
     }
     function getMeasureEffectiveBeats(m, score) {
      return (m && typeof m.effectiveBeats === 'number' && m.effectiveBeats > 0)
@@ -619,11 +673,12 @@
     }
     function getExactScoreDurationSec(score) {
      const s = score || getActiveScore();
-     const totalB = Math.max(1, getMeasureStartBeat(s, (s.measures || []).length));
+     const totalB = getMeasureStartBeat(s, (s.measures || []).length) || 1;
      return totalB * getSecPerBeat(s);
     }
     async function initBrowserCacheVault() {
-     const cached = await readAllCachedScores();
+     // Only edited GP exports need to inflate the original GPIF from its archive.
+     const cached = await readAllCachedScores({unpackGp:false});
      state.cachedVault = cached;
      const countLbl = document.getElementById('cachedCountLabel');
      if (countLbl) countLbl.textContent = String(cached.length);
@@ -651,7 +706,13 @@
        const labelBtn = document.createElement('button');
        labelBtn.type = 'button';
        labelBtn.className = 'flex items-center gap-1.5 truncate max-w-[180px]';
-       labelBtn.innerHTML = `<span class="truncate">${item.badge || item.title}</span><span class="opacity-65 font-mono text-[10px]">${item.bpm}BPM</span>`;
+       const title = document.createElement('span');
+       title.className = 'truncate';
+       title.textContent = item.title || item.badge;
+       const tempo = document.createElement('span');
+       tempo.className = 'opacity-65 font-mono text-[10px]';
+       tempo.textContent = `${item.bpm}BPM`;
+       labelBtn.append(title, tempo);
        labelBtn.addEventListener('click', () => selectScoreById(item.id));
        const delBtn = document.createElement('button');
        delBtn.type = 'button';
@@ -733,6 +794,7 @@
     }
     async function selectScoreById(id) {
      stopPlayback();
+     if (state.activeScoreId !== id) delete state.demoDraft;
      state.activeScoreId = id;
      const s = getActiveScore();
      normalizeScoreSchemaV2(s);
@@ -762,6 +824,7 @@
      state.origSmoothedCamY = null;
      refreshAllScoreChordsAndDiagrams(s);
      await hydrateScoreImages(s);
+     if (getActiveScore() !== s) return;
      if (typeof BgmRuntime !== 'undefined' && BgmRuntime && typeof BgmRuntime.hydrateScoreBgm === 'function') {
       BgmRuntime.hydrateScoreBgm(s).then(() => {
        if (getActiveScore().id === s.id) {
@@ -809,15 +872,15 @@
       copy.savedAt = Date.now();
       state.cachedVault.unshift(copy);
       state.activeScoreId = copy.id;
-      await persistScoreToBrowserCache(copy);
+      const saved = await persistScoreToBrowserCache(copy);
       renderVaultBar();
-      showToast('已将副本存入浏览器本地缓存谱库');
+      if (saved) showToast('已将副本存入浏览器本地缓存谱库');
       return;
      }
      cur.savedAt = Date.now();
-     await persistScoreToBrowserCache(cur);
+     const saved = await persistScoreToBrowserCache(cur);
      renderVaultBar();
-     showToast(`已更新本地缓存：「${cur.title}」`);
+     if (saved) showToast(`已更新本地缓存：「${cur.title}」`);
     }
     function renderTuningPills() {
      const s = getActiveScore();

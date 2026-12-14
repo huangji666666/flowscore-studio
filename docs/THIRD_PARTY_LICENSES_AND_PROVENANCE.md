@@ -8,6 +8,8 @@ rc.4 随包嵌入 `@visioncortex/vtracer@1.0.0-alpha.4` 的 WASM 和 wasm-bindge
 
 | 发布资源 | 来源 | 许可及用途 |
 | --- | --- | --- |
+| React 18.3.1 | [npm 官方发行包](https://registry.npmjs.org/react/-/react-18.3.1.tgz) | MIT。液态玻璃导航与对照页组件。 |
+| React DOM 18.3.1 | [npm 官方发行包](https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz) | MIT。挂载和卸载组件。 |
 | pdfjs-dist 4.10.38 | https://github.com/mozilla/pdf.js | Apache-2.0。发布包的浏览器模块与 worker，按需在本地启动。 |
 | JSZip 3.10.1 | https://github.com/Stuk/jszip | MIT/GPL 双授权，本项目选择 MIT。解压 GPIF 与 MXL。保留发行版内嵌声明。 |
 | mp4-muxer 5.2.2 | https://github.com/Vanilagy/mp4-muxer | MIT。MP4 封装。 |
@@ -17,6 +19,8 @@ rc.4 随包嵌入 `@visioncortex/vtracer@1.0.0-alpha.4` 的 WASM 和 wasm-bindge
 | EB Garamond 拉丁字符 500 | https://github.com/georgd/EB-Garamond | SIL OFL 1.1。取自 `@fontsource/eb-garamond`。 |
 | OpenScoreFlow CJK（Noto Sans CJK SC Regular 子集） | https://github.com/notofonts/noto-cjk/tree/Sans2.004 | SIL OFL 1.1。包含 GB2312 一级常用字、应用自有中文标签和常用标点。 |
 | OpenScoreFlow Music（Bravura 子集） | https://github.com/steinbergmedia/bravura/tree/bravura-1.392 | SIL OFL 1.1。包含 Unicode 音乐符号，子集使用项目字族名，原始版权及许可证随包提供。 |
+
+`src/vendor/react-18.3.1/runtime.js` 依次内嵌两个发行包中的 `umd/react.production.min.js` 和 `umd/react-dom.production.min.js`。外层函数提供私有 `self`，隔离宿主的 React、CommonJS 和 AMD 全局变量。更新时保留两段原始发行代码的许可头，并将各包的 `LICENSE` 分别保存为同目录的 `react-LICENSE` 和 `react-dom-LICENSE`。
 
 图片识谱采用项目内的几何分类与字模。v20 未随包分发神经网络权重、中文字体文件或第三方曲库。HEIC 解码能力随浏览器而异。
 

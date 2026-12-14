@@ -1,0 +1,193 @@
+.osfg-tabs, .osfg-tabs * { box-sizing: border-box; }
+.osfg-tabs {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+}
+.osfg-tabs canvas {
+  position: absolute;
+  display: block;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  pointer-events: none;
+}
+.osfg-tabs {
+  display: flex;
+  flex: none;
+  height: 52px;
+  min-width: 0;
+  border-radius: 26px;
+  background: #e5effd;
+  box-shadow: inset 0 0 0 1px #204e8014, 0 2px 6px #2140780d;
+  color: #374760;
+  font: 550 14px/1.2 Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  container-type: inline-size;
+}
+.osfg-tabs > button {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  position: relative;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.osfg-tabs > button {
+  flex: 1 1 0%;
+  height: 100%;
+  border-radius: 26px;
+  text-shadow: 0 1px 2px #fff9;
+}
+.osfg-tabs .osfg-icon {
+  display: grid;
+  place-items: center;
+  width: min(37.4%, 43px);
+  flex-shrink: 0;
+}
+.osfg-tabs > button > span:last-child { flex: 1; padding-right: 6px; text-align: center; }
+.osfg-tabs > button[aria-selected=true] { color: #004ead; font-weight: 700; }
+.osfg-tabs > button:active { color: #003579; }
+.osfg-tabs > button:focus-visible {
+  outline: 2px solid #0071e3;
+  outline-offset: -3px;
+}
+.osfg-tabs:not([data-renderer=webgl2]) > button[aria-selected=true] {
+  background: #ffffffa8;
+  box-shadow: inset 0 0 0 2px #fff, inset 0 -2px 7px #0071e322;
+}
+.osfg-tabs svg { display: block; width: 18px; height: 18px; flex: none; }
+[data-ui-theme=dark] .osfg-tabs, [data-ui-theme=obsidian] .osfg-tabs { color: #dce7f4; background: #18273e; }
+:is([data-ui-theme=dark],[data-ui-theme=obsidian]) .osfg-tabs > button { text-shadow: 0 1px 3px #1119; }
+:is([data-ui-theme=dark],[data-ui-theme=obsidian]) .osfg-tabs > button[aria-selected=true] { color: #fff; }
+:is([data-ui-theme=dark],[data-ui-theme=obsidian]) .osfg-tabs:not([data-renderer=webgl2]) > button[aria-selected=true] {
+  background: #347aca96;
+  box-shadow: inset 0 0 0 1px #ffffff8a;
+}
+@container (max-width: 310px) {
+  .osfg-tabs > button { font-size: 13px; }
+  .osfg-tabs svg { width: 16px; height: 16px; }
+}
+
+.osfg-tabs[data-renderer=css] .osfg-lens { display:none; }
+
+/* Material and color are independent preferences. */
+#osfThemePopover {
+  background:var(--osf-surface) !important;
+  width: min(268px, calc(100vw - 18px));
+  max-height: calc(100dvh - 66px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.osfg-choice, .osfg-status { display:flex; gap:5px; align-items:center; }
+.osfg-choice { padding:3px; background:var(--osf-surface-subtle); border-radius:20px; }
+.osfg-choice button {
+  border:0; border-radius:22px; background:transparent; cursor:pointer;
+  font-size:13px; font-weight:600; color:var(--osf-ink); min-height:36px; flex:1;
+}
+.osfg-status { font-size:11px; color:var(--osf-ink-2); padding-inline:6px; justify-content:space-between; }
+.osfg-choice button[aria-pressed=true] { background:var(--osf-accent); color:#fff; }
+.osfg-choice button { min-height:44px; padding:0 5px; }
+.osfg-status { padding-block:6px; font-size:12px; }
+.osfg-nav, .osfg-nav canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.osfg-nav { isolation:isolate; overflow:hidden; border-radius:inherit; display:none; }
+.osfg-nav canvas { display:block; max-width:none; }
+.osfg-nav .osfg-art { opacity:.42; }
+#osfModeSwitch, #osfMobileNav { isolation:isolate; }
+#osfModeSwitch { position:relative; }
+@media (min-height:541px), (min-width:961px), (orientation:portrait) {
+  #osfMobileNav { position:relative; }
+}
+html[data-glass=webgl2] #osfModeSwitch { border-radius:30px; }
+html[data-glass=webgl2] .osfg-nav[data-renderer=webgl2] { display:block; }
+html[data-glass=webgl2] :is(#osfModeSwitch,#osfMobileNav) > button:is([data-step],[data-mstep]) {
+  position:relative; z-index:1; background:transparent; color:var(--osf-ink-2); box-shadow:none; border-radius:30px;
+}
+html[data-glass=webgl2] :is(#osfModeSwitch,#osfMobileNav) > button:is([aria-pressed=true],[aria-current=page]) {
+  color:var(--osfg-active); font-weight:750;
+}
+html[data-glass=webgl2] { --osfg-active:#004381; --osfg-ink:#203752; --osfg-wash:rgba(255,255,255,.65); --osfg-edge:#94b9d84a; }
+html[data-glass=webgl2]:is([data-ui-theme=dark],[data-ui-theme=obsidian]) {
+  --osfg-active:#fff; --osfg-ink:#e5f2ff; --osfg-wash:rgba(15,26,43,.46); --osfg-edge:#9fceff40;
+}
+/* These images are rendered by the same WebGL shader as the navigation lens. */
+html[data-glass=webgl2] #appShell :is(
+  .osf-pane-tabs, .osf-mob-sheet-tabs, .osf-g3-tabs, .osf-daw-subtabs, .osf-daw-trk-picker,
+  .osf-daw-plug-tabs, .osf-daw-ab-seg, .osf-jy-subtabs, .osf-wel-os-tabs, .osf-ov-mode-seg,
+  .osf-frame-aspect-grid, .osf-type-grid, [class*="osf-seg-"], .osf-dl-chip-row, .osf-exp-inline-bar,
+  .desk-shortcuts, .desk-line, .writer-tools, .writer-beats, .osf-demo-test-pills, .osfg-choice,
+  .osf-wizard-bar, .osf-daw-tr-right
+) > button:not(:disabled,.osf-btn-primary,.desk-main,.osf-wiz-next,.is-danger),
+html[data-glass=webgl2] #appShell :is(
+  .osf-win-drag-bar, .osf-dl-hotspot, .osf-dl-pill, .osf-dl-fx-badge, .osf-mob-score-pill,
+  .osf-scb-overview-btn, .osf-theme-btn, .osf-appmode-group, .osf-daw-preset-cta,
+  .osf-frel-pill, .osf-dl-element-box, .osf-jy-tbtn:not(.is-danger), .osf-jy-chip-btn,
+  .osf-jy-aud-pill, .osf-mob-aud-pill, .osf-icon-btn:not(:disabled), .osf-daw-mini-pill
+) {
+  --osfg-skin:var(--osfg-pill);
+  color:var(--osfg-ink); border-color:var(--osfg-edge);
+  background:linear-gradient(var(--osfg-wash),var(--osfg-wash)),var(--osfg-skin) center / 100% 100% no-repeat;
+  box-shadow:inset 0 0 0 1px var(--osfg-edge), 0 2px 4px #132d5110;
+  border-radius:100px;
+  transition:scale .24s cubic-bezier(.15,1.55,.38,1), box-shadow .16s;
+}
+html[data-glass=webgl2] #appShell :is(.osf-icon-btn:not(:disabled), .osf-theme-btn, .osf-play-btn) { --osfg-skin:var(--osfg-round); }
+html[data-glass=webgl2] #appShell :is(.osf-appmode-group,.osf-dl-element-box,.osf-frel-pill) > button { background:transparent; color:inherit; }
+html[data-glass=webgl2] #appShell :is(.osf-dl-element-box.is-lit,.osf-frel-pill.is-active,.osf-mob-aud-pill.is-on,.osf-jy-aud-pill.is-on),
+html[data-glass=webgl2] #appShell :is(
+  .osf-pane-tabs, .osf-mob-sheet-tabs, .osf-g3-tabs, .osf-daw-subtabs, .osf-daw-trk-picker,
+  .osf-daw-plug-tabs, .osf-daw-ab-seg, .osf-jy-subtabs, .osf-wel-os-tabs, .osf-ov-mode-seg,
+  .osf-frame-aspect-grid, .osf-type-grid, [class*="osf-seg-"], .osf-dl-chip-row, .osf-exp-inline-bar,
+  .writer-tools, .writer-beats, .osf-jy-toolbar, .osfg-choice
+) > button:is([aria-selected=true],[aria-pressed=true],.is-active):not(:disabled,.is-danger) {
+  background:var(--osfg-pill) center / 100% 100% no-repeat;
+  color:var(--osfg-active); border-color:#2082e8aa; font-weight:700;
+  box-shadow:inset 0 0 0 1.4px #2082e895,0 2px 5px #0071e321;
+}
+html[data-glass=webgl2] #appShell :is(.osf-play-btn,.osf-jy-play,.osf-daw-tr-play,.osf-wiz-next,.desk-main,.osf-exp-cta):not(:disabled) {
+  background-image:var(--osfg-pill); background-blend-mode:soft-light; border-radius:100px; background-size:100% 100%;
+  box-shadow:inset 0 1px 2px #ffffff80,0 2px 7px #00509b26;
+}
+html[data-glass=webgl2] #appShell :is(.osf-v25-topbar,.osf-v25-mobnav,.osf-wizard-bar,.osf-dl-edge-row,.osf-dl-chip-row,.osf-g3-tabs,.osf-pane-tabs,.osf-daw-subtabs,.osf-jy-toolbar,.osf-exp-inline-bar,.desk-line) button:active:not(:disabled) { scale:.94; }
+html[data-glass=static] .osfg-nav { display:block; }
+html[data-glass=static] .osfg-nav-lens { display:none; }
+html[data-glass=static] :is(#osfModeSwitch,#osfMobileNav) > button { position:relative; z-index:1; }
+html[data-glass=static] :is(#osfModeSwitch,#osfMobileNav) > button:is([aria-pressed=true],[aria-current=page]),
+.osfg-tabs[data-renderer=css] > button[aria-selected=true] > span {
+  background:color-mix(in srgb,var(--osf-surface) 60%,transparent);
+  -webkit-backdrop-filter:blur(9px) saturate(145%);
+  backdrop-filter:blur(9px) saturate(145%);
+  box-shadow:inset 0 1px 1px #ffffffb0,inset 0 0 0 1px #87afd341,0 2px 6px #10396224;
+  color:var(--osf-accent);
+}
+html[data-ui-theme] .osfg-tabs[data-renderer=css] > button[aria-selected=true] { background:none; box-shadow:none; }
+.osfg-tabs[data-renderer=css] > button[aria-selected=true] > span { border-radius:99px; display:grid; place-items:center; height:38px; margin:0 2px; padding:0; }
+.osfg-tabs[data-renderer=css] > button[aria-selected=true] .osfg-icon { width:min(32%,36px); height:auto; aspect-ratio:1; }
+@media (max-width:767px), (max-height:540px) and (max-width:960px) {
+  #appShell[data-v26-step=stage] #stageCenterStack { box-sizing:border-box; padding-bottom:50px; }
+}
+
+#osfRightTabs.is-inspector { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+html[data-glass=webgl2] #appShell .osf-dl-element-box.is-ghost { border-style:dashed; border-color:var(--osf-border-strong); }
+html[data-glass=webgl2] #appShell .osf-dl-element-box.is-ghost .osf-dl-el-check { color:var(--osf-ink-2); }
+html[data-glass=webgl2] #appShell :is(.osf-play-btn,.osf-jy-play,.osf-daw-tr-play):not(:disabled) { background-image:var(--osfg-round); }
+html[data-glass=webgl2] #appShell .osfg-tabs > button[aria-selected=true] { background:transparent; box-shadow:none; }
+html[data-glass=webgl2] #appShell :is(.osf-daw-subtabs,.osf-jy-toolbar,.osf-exp-inline-bar) button:is([aria-selected=true],[aria-pressed=true]) { outline:1px solid var(--osf-accent); outline-offset:-2px; }
+
+:has(> .osfg-touch) { isolation:isolate; }
+button:has(> .osfg-touch), :is(.osf-dl-element-box,.osf-appmode-group,.osf-frel-pill):has(> .osfg-touch) { position:relative; }
+.osfg-touch { position:absolute; inset:0; z-index:-1; pointer-events:none; width:100%; height:100%; border-radius:inherit; }

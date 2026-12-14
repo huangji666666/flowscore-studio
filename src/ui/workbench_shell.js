@@ -64,7 +64,7 @@
 
   const STEP_ORDER = ['import', 'confirm', 'stage', 'sync', 'mix', 'export'];
   const STEP_META = {
-    import: { num: '1', short: '导入', nextLabel: '下一步：画幅与比例' },
+    import: { num: '1', short: '开始', nextLabel: '下一步：画幅与比例' },
     confirm: { num: '2', short: '画幅', nextLabel: '下一步：谱面设计' },
     stage: { num: '3', short: '谱面', nextLabel: '下一步：剪辑与对轨' },
     sync: { num: '4', short: '剪辑', nextLabel: '下一步：简易混音' },
@@ -164,6 +164,7 @@
   };
 
   function triggerCurrentPlayToggle() {
+    if (activeStep === 'import' && ScoreDesk.isEditing()) return ScoreDesk.play();
     if (state.activeWorkspace === 'videostudio') {
       document.getElementById('btnVidPlayPause')?.click();
     } else if (state.isPlaying) {
@@ -175,6 +176,7 @@
   }
 
   function triggerRewind() {
+    if (activeStep === 'import' && ScoreDesk.isEditing()) return ScoreDesk.rewind();
     if (state.activeWorkspace === 'videostudio') {
       state._synthVidTime = state.vidTrimIn || 0;
       if (state.vidElement && !state.vidUsingSynthetic4K) state.vidElement.currentTime = state.vidTrimIn || 0;
@@ -213,6 +215,8 @@
       window.MixStudioPage?.stopMeters?.();
     }
     const score = getScore();
+    const fromWriter = prevStep === 'import' && ScoreDesk.isEditing();
+    if (prevStep === 'import' && step !== 'import') ScoreDesk.leave();
     activeStep = step;
     if (step === 'confirm') confirmStepOpts = opts || {};
     if (prevStep === 'confirm' && score && score.confirmMeta) {
@@ -222,6 +226,7 @@
     }
 
     if (step === 'import') {
+      ScoreDesk.choose(opts.page || 'import');
       activeMode = 'matte';
       mobileSheetOpen = false;
       stopPlayback?.();
@@ -259,7 +264,7 @@
     } else if (step === 'sync') {
       activeMode = 'sync';
       stopPlayback?.();
-      const carryScoreSec = (prevStep === 'stage' && typeof state !== 'undefined')
+      const carryScoreSec = ((prevStep === 'stage' || fromWriter) && typeof state !== 'undefined')
         ? Math.max(0, Number(state.currentTimeSec) || 0)
         : null;
       if (score && typeof state !== 'undefined') {
@@ -349,7 +354,7 @@
 
   function renderCurrentStepViews() {
     if (activeStep === 'import' && els.stepImportView && window.WorkflowPages) {
-      window.WorkflowPages.renderImportStep(els.stepImportView);
+      ScoreDesk.render(els.stepImportView);
     } else if (activeStep === 'confirm' && els.stepConfirmView && window.WorkflowPages) {
       window.WorkflowPages.renderConfirmStep(els.stepConfirmView, confirmStepOpts);
     } else if (activeStep === 'mix' && els.stepMixView && window.MixStudioPage) {
@@ -361,7 +366,7 @@
 
   function updateWizardBar() {
     if (!els.wizardBar) return;
-    if (activeStep === 'export' || activeStep === 'mix' || activeStep === 'sync') {
+    if (activeStep === 'import' || activeStep === 'export' || activeStep === 'mix' || activeStep === 'sync') {
       els.wizardBar.hidden = true;
       if (els.wizardSyncBar) els.wizardSyncBar.hidden = true;
       return;
@@ -424,16 +429,8 @@
         state.vidAspectMode = score.frameSetup.mode;
       }
     }
-    if (info.scoreCount > 0) {
-      if (activeStep === 'import') {
-        renderCurrentStepViews();
-        updateWizardBar();
-      } else {
-        goStep('confirm', { mode: 'frame' });
-      }
-    } else {
-      refresh();
-    }
+    if (info.scoreCount > 0 && score) ScoreDesk.edit(score);
+    else refresh();
   }
 
   function switchMode(mode) {
@@ -517,6 +514,11 @@
     if (els.mainEl) els.mainEl.hidden = fullStep;
     const isSyncStep = activeStep === 'sync';
     if (els.mobTransport) els.mobTransport.hidden = fullStep || isSyncStep;
+    if (els.stageCompareBar) {
+      const editor = els.stageCompareBar.querySelector('#osfWriteScore');
+      editor.hidden = false;
+      editor.textContent = getScore()?.creationTemplate ? '写谱' : '编辑乐谱';
+    }
     if (els.stageCompareBar) els.stageCompareBar.hidden = fullStep || isSyncStep;
     if (els.topOverviewStrip) els.topOverviewStrip.hidden = fullStep || !overviewOpen;
     els.shell.classList.toggle('osf-overview-open', !fullStep && overviewOpen);
@@ -791,7 +793,7 @@
         const curBg = typeof clipBackground === 'function' ? clipBackground() : (state?.vidOvBox?.background || 'white');
         const isRealOn = curBg === 'video' && hasRealVid;
         const box = state?.vidOvBox || {};
-        const activeInk = (box.customInkActive && box.inkColor) ? String(box.inkColor).toUpperCase() : (curBg === 'black' ? '#FFFFFF' : String(stagePalette(score)?.ink || '#1D1D1F').toUpperCase());
+        const activeInk = StageInk.active(score) ? StageInk.read(score).line.toUpperCase() : (box.customInkActive && box.inkColor) ? String(box.inkColor).toUpperCase() : (curBg === 'black' ? '#FFFFFF' : String(stagePalette(score)?.ink || '#1D1D1F').toUpperCase());
         const opPct = Math.round((box.scoreOpacity ?? 1) * 100);
         const bgSelectVal = isRealOn ? 'real_video' : (curBg === 'video' ? 'black' : curBg);
         const bgChoices = [];
@@ -1157,6 +1159,7 @@
     actions.querySelector('.osf-act-import-score').onclick = () => flowId('fileInputScore')?.click();
     actions.querySelector('.osf-act-import-bgm').onclick = () => window.TimelineDock?.importBgm?.();
 
+    actions.append(flowButton('新建乐谱', () => goStep('import', {page:'create'})), flowButton('乐谱库', () => goStep('import', {page:'library'})));
     const searchBox = document.createElement('input');
     searchBox.type = 'search';
     searchBox.className = 'osf-side-search';
@@ -1252,11 +1255,12 @@
       trCard.className = 'studio-subcard';
       trCard.innerHTML = '<div class="osf-card-head"><span>声部与音轨</span></div><div class="osf-track-list"></div>';
       const tList = trCard.querySelector('.osf-track-list');
-      for (const t of score.tracks) {
+      const list = score.creationTemplate==='ensemble' ? [{id:'',name:'总谱'},...score.tracks] : score.tracks;
+      for (const t of list) {
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = t.name || `音轨 ${t.id}`;
-        b.setAttribute('aria-pressed', String(String(score.activeTrackId) === String(t.id)));
+        b.setAttribute('aria-pressed', String(String(score.activeTrackId??'') === String(t.id)));
         b.onclick = () => {
           const sel = flowId('scoreTrack');
           if (sel) {
@@ -1363,6 +1367,20 @@
     layerCard.className = 'studio-subcard';
     layerCard.innerHTML = '<div class="osf-card-head"><span>显示谱种自由组合</span></div><div class="osf-preset-grid osf-layer-btns"></div>';
     const layerHost = layerCard.querySelector('.osf-layer-btns');
+    if (score.creationTemplate==='ensemble') {
+      layerHost.className='score-notation-list';
+      for (const track of score.tracks) {
+        const name=document.createElement('strong');
+        name.textContent=track.name;
+        layerHost.append(name,ScoreTracks.notationPicker(track,()=>{
+          ScoreTracks.select(score,score.activeTrackId);
+          syncNotationLayers();
+          resizeStage();
+          syncTransportUI();
+          persistScoreToBrowserCache(score);
+        }));
+      }
+    }
     const layers = [
       ['standard', '五线谱'],
       ['tab', '六线谱'],
@@ -1371,7 +1389,7 @@
     ];
     const drumOnly = isDrumTrack(score);
     const curBits = drumOnly ? 0 : Math.max(0, notationModes.indexOf(state.staffMode));
-    for (const [k, label] of layers) {
+    for (const [k, label] of score.creationTemplate==='ensemble'?[]:layers) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
@@ -2290,7 +2308,7 @@
     }
     if (rerenderPanels) {
       if (activeStep === 'import' && els.stepImportView && window.WorkflowPages) {
-        window.WorkflowPages.renderImportStep(els.stepImportView);
+        ScoreDesk.render(els.stepImportView);
       } else if (activeStep === 'confirm' && els.stepConfirmView && window.WorkflowPages) {
         window.WorkflowPages.renderConfirmStep(els.stepConfirmView, confirmStepOpts);
       } else if (activeStep === 'export' && els.stepExportBody) {
@@ -2305,8 +2323,7 @@
 
   function promptEnableLabBeta(onConfirmed) {
     if (!els.labDialog) {
-      window.WorkflowPrefs?.setLabBetaEnabled?.(true);
-      syncLabBetaUI(true);
+      window.WorkflowPrefs?.setLabBetaEnabled?.(true, {recognize:!onConfirmed});
       if (typeof onConfirmed === 'function') onConfirmed();
       return;
     }
@@ -2449,6 +2466,7 @@
 
   function updateLcd(score, sec, playbackFrame = false) {
     if (!score || !els.lcdBar) return;
+    if (activeStep === 'import' && playbackFrame && state.isPlaying) ScoreDesk.move(sec);
     const spb = typeof getSecPerBeat === 'function' ? getSecPerBeat(score) : (60 / (score.bpm || 96));
     const t = Math.max(0, Number(sec) || 0);
     let barNum = 1;
@@ -2484,6 +2502,7 @@
   }
 
   function syncPlayButtons(playing) {
+    ScoreDesk.playback(playing);
     const html = svgEl(playing ? ICONS.pause : ICONS.play);
     if (els.btnPlay) els.btnPlay.innerHTML = html;
     if (els.mobBtnPlay) els.mobBtnPlay.innerHTML = html;
@@ -2588,7 +2607,7 @@
           <span id="osfMobScoreTitle">曲谱工程</span>${svgEl(ICONS.chevron)}
         </button>
         <div id="osfModeSwitch" class="osf-mode-seg osf-step-seg osf-desk-only" role="tablist" aria-label="制作流程">
-          <button type="button" data-step="import" aria-pressed="true">1 导入</button>
+          <button type="button" data-step="import" aria-pressed="true">1 开始</button>
           <button type="button" data-step="confirm" aria-pressed="false">2 画幅</button>
           <button type="button" data-step="stage" aria-pressed="false">3 谱面</button>
           <button type="button" data-step="sync" aria-pressed="false">4 剪辑</button>
@@ -2628,9 +2647,15 @@
         <button type="button" id="osfBtnWelcomeGuide" class="osf-guide-btn is-attention" title="查看公告 · 添加到桌面与版本说明">公告</button>
         <button type="button" id="osfBtnLabBeta" class="osf-lab-top-btn" aria-pressed="false" title="开启或关闭实验性功能 Beta（图片谱转 GP 与高阶器乐舞台）">${svgEl(ICONS.flask)}<span>实验性 Beta</span></button>
         <div class="osf-theme-wrap">
-          <button type="button" id="osfBtnThemeSwitch" class="osf-theme-btn" aria-haspopup="true" aria-expanded="false" title="切换外观主题（6套明暗配色）"><i class="osf-theme-btn-dot" id="osfThemeBtnDot" aria-hidden="true"></i><span id="osfThemeBtnLabel">简约亮白</span></button>
+          <button type="button" id="osfBtnThemeSwitch" class="osf-theme-btn" aria-haspopup="true" aria-expanded="false" title="外观设置" aria-label="外观设置"><i class="osf-theme-btn-dot" id="osfThemeBtnDot" aria-hidden="true"></i><span id="osfThemeBtnLabel">简约亮白</span></button>
           <div id="osfThemePopover" class="osf-theme-popover apple-glass" hidden>
-            <div class="osf-theme-pop-head">界面外观主题 · 6 套明暗配色</div>
+            <div class="osf-theme-pop-head">玻璃材质</div>
+            <div class="osfg-choice" role="group" aria-label="玻璃材质">
+              <button type="button" data-material-choice="static">CSS 磨砂</button>
+              <button type="button" data-material-choice="liquid">WebGL2 液态</button>
+            </div>
+            <div class="osfg-status" role="status" data-material-status></div>
+            <div class="osf-theme-pop-head">界面配色</div>
             ${THEME_DEFS.map((t) => `
               <button type="button" class="osf-theme-item" data-uitheme="${t.id}" aria-pressed="${t.id === uiTheme}">
                 <span class="osf-theme-swatch" style="background:${t.swatch}"></span>
@@ -2708,6 +2733,7 @@
           <button type="button" id="osfOvNextPage" title="下一页" aria-label="下一页">›</button>
           <button type="button" id="osfOvFollowPage" class="osf-scb-follow" hidden>跟随</button>
         </div>
+        <button type="button" id="osfWriteScore" class="osf-scb-overview-btn" hidden>写谱</button>
         <button type="button" id="osfBtnToggleOverview" class="osf-scb-overview-btn" aria-pressed="false">小节编排与总览 ▾</button>
       </div>
     `;
@@ -2844,7 +2870,7 @@
     mobileNav.className = 'osf-v25-mobnav apple-glass';
     mobileNav.setAttribute('aria-label', '主导航');
     mobileNav.innerHTML = `
-      <button type="button" data-mstep="import" aria-current="page">${svgEl(ICONS.import)}<span>导入</span></button>
+      <button type="button" data-mstep="import" aria-current="page">${svgEl(ICONS.import)}<span>开始</span></button>
       <button type="button" data-mstep="confirm" aria-current="false">${svgEl(ICONS.confirm)}<span>画幅</span></button>
       <button type="button" data-mstep="stage" aria-current="false">${svgEl(ICONS.fx)}<span>谱面</span></button>
       <button type="button" data-mstep="sync" aria-current="false">${svgEl(ICONS.overlay)}<span>剪辑</span></button>
@@ -2866,11 +2892,11 @@
       <div class="osf-lab-dlg-inner">
         <div class="osf-lab-dlg-kicker">EXPERIMENTAL FEATURES · BETA</div>
         <h3>确认开启实验性功能（Beta）？</h3>
-        <p>开启后将解锁图片谱转开源数字谱及专属动态器乐舞台</p>
+        <p>开启后会在本机识别当前图片谱和新导入的图片、PDF。</p>
         <ul class="osf-lab-dlg-list">
-          <li><strong>图片谱转开源数字谱</strong> 将图片或 PDF 曲谱识别转换为无版权风险的 Guitar Pro (.gp) / MusicXML / MIDI 开源格式</li>
-          <li><strong>专属动态器乐舞台</strong> 解锁立式双卡指板、简笔画八垫鼓组与钢琴双向瀑布流</li>
-          <li><strong>精准度提示</strong> 图像识谱受原图清晰度影响，建议转谱后按需核对音符，原生 GP 文件导出保持无损兼容</li>
+          <li>原图会保留，识别出的弦品和节拍请试听校对。</li>
+          <li>识别出音符后，可进入 3D 跟弹、立式指板或导出数字谱。</li>
+          <li>GP、MusicXML 和 MIDI 可以直接编辑和播放。</li>
         </ul>
         <div class="osf-lab-dlg-acts">
           <button type="button" id="osfLabDlgCancel" class="osf-pill-btn">暂不开启</button>
@@ -2974,6 +3000,7 @@
     };
 
     applyUiTheme(uiTheme);
+    window.LiquidGlass.mountWorkbench(els.modeSwitch, els.mobileNav, els.themePopover);
     syncLabBetaUI(false);
 
     // Wire Events
@@ -3004,6 +3031,7 @@
       refreshStageCompareBar();
     };
 
+    stageCompareBar.querySelector('#osfWriteScore').onclick = () => goStep('import', {page: 'write'});
     stageCompareBar.addEventListener('click', (e) => {
       const zModeBtn = e.target.closest('[data-ztarget]');
       if (zModeBtn) {
@@ -3015,10 +3043,11 @@
       const inkBtn = e.target.closest('[data-syncink]');
       if (inkBtn && state?.vidOvBox) {
         const hex = inkBtn.dataset.syncink;
-        state.vidOvBox.inkColor = hex;
-        state.vidOvBox.customInkActive = true;
         const sc = getScore();
-        if (sc) {
+        if (StageInk.active(sc)) StageInk.tint(sc,hex);
+        else if (sc) {
+          state.vidOvBox.inkColor = hex;
+          state.vidOvBox.customInkActive = true;
           sc.stageAppearance ||= { preset: 'transparent' };
           sc.stageAppearance.ink = hex;
           if (hex.toUpperCase() === '#FFFFFF' && sc.stageAppearance.preset === 'transparent') sc.stageAppearance.preset = 'transparentLight';
@@ -3089,10 +3118,14 @@
       } else if (t.id === 'osfScbOvZoomRange') {
         setOverlayScaleVal(Number(t.value) / 100);
       } else if (t.id === 'osfSyncInkPicker' && state?.vidOvBox) {
-        state.vidOvBox.inkColor = t.value;
-        state.vidOvBox.customInkActive = true;
         const sc = getScore();
-        if (sc) { sc.stageAppearance ||= { preset: 'transparent' }; sc.stageAppearance.ink = t.value; }
+        if (StageInk.active(sc)) StageInk.tint(sc,t.value);
+        else if (sc) {
+          state.vidOvBox.inkColor = t.value;
+          state.vidOvBox.customInkActive = true;
+          sc.stageAppearance ||= {preset:'transparent'};
+          sc.stageAppearance.ink = t.value;
+        }
         if (typeof syncAdaptiveCheckerTone === 'function') syncAdaptiveCheckerTone(sc);
         if (state.videoStudioInitialized && typeof renderVideoCompositeFrame === 'function') {
           renderVideoCompositeFrame(getVideoStudioCurrentTime(), false);
@@ -3101,7 +3134,10 @@
     });
     stageCompareBar.addEventListener('change', (e) => {
       const t = e.target;
-      if (t.id === 'osfSyncBgCompact') {
+      if (t.id === 'osfSyncInkPicker') {
+        saveClipPlacement();
+        refreshStageCompareBar();
+      } else if (t.id === 'osfSyncBgCompact') {
         applySyncBackdrop(t.value);
       }
     });
@@ -3506,15 +3542,13 @@
       else els.labDialog?.removeAttribute('open');
     };
     document.getElementById('osfLabDlgConfirm').onclick = () => {
-      window.WorkflowPrefs?.setLabBetaEnabled?.(true);
-      window.WorkflowPrefs?.setLabAutoOcr?.(true);
+      window.WorkflowPrefs?.setLabBetaEnabled?.(true, {recognize:!els.labDialog?._onConfirmed});
       if (els.labDialog?.open) els.labDialog.close();
       else els.labDialog?.removeAttribute('open');
-      syncLabBetaUI(true);
       const cb = els.labDialog?._onConfirmed;
       if (els.labDialog) els.labDialog._onConfirmed = null;
       if (typeof cb === 'function') cb();
-      if (typeof showToast === 'function') showToast('已开启实验性功能 (Beta)，解锁图片谱转 GP 与专属器乐舞台');
+      if (typeof showToast === 'function') showToast('已开启图片和 PDF 自动识谱');
     };
     labDialog.addEventListener('click', (e) => {
       if (e.target === labDialog) {
@@ -3574,7 +3608,7 @@
       });
     }
     document.getElementById('osfMobScoreBtn').onclick = () => {
-      if (isFullCenterStep()) goStep('import');
+      if (isFullCenterStep()) goStep('import', {page:'library'});
       else openMobileSheet('projects', true);
     };
 
@@ -3705,6 +3739,7 @@
     syncStageToVideoBackdrop,
     syncFrameModeToExport,
     syncLabBetaUI,
+    recognizeCurrentImage:()=>recognizeActiveImage(getScore()),
     promptEnableLabBeta,
     applyUiTheme,
     clearAppCacheOnly,

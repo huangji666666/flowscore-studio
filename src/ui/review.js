@@ -79,7 +79,14 @@ let reviewMode = 'single',
   reviewNote = 0,
   overviewObserver;
 const reviewCursor={string:1,pitch:64};
-function reviewTarget(){return getActiveScore().onlyDrums||getActiveScore().notationKind==='drum_5'?'drum':flowId('reviewTarget')?.value||'tab';}
+function reviewTrack(score) {
+  const id=score.activeTrackId ?? (reviewCursor.scoreId===score.id ? reviewCursor.trackId : null);
+  return score.creationTemplate==='ensemble' ? score.tracks.find(t=>t.id===id) : null;
+}
+function reviewTarget(){
+  const s=getActiveScore();
+  return s.onlyDrums || s.notationKind==='drum_5' || reviewTrack(s)?.drums ? 'drum' : flowId('reviewTarget')?.value||'tab';
+}
 function detailedReview(){return flowId('reviewEditMode')?.value==='detail';}
 function reviewPosition(){
   const s=getActiveScore(),p=locateMeasureAtTotalBeats(s,Math.max(0,state.currentTimeSec)/getSecPerBeat(s));
@@ -91,10 +98,11 @@ function detailHit(){
   const {s,m,bar,beat}=reviewPosition(),kind=reviewTarget(),step=gridBeats(s);
   let source=m.rhEvents||m.events;
   if(m.voiceStreams?.length){
+    const selected=reviewTrack(s)?.id ?? s.activeTrackId;
     const index=m.voiceStreams.findIndex((stream,i)=>{
       const n=stream.find(e=>e.notes?.length)?.notes[0],tag=n?.voiceIdx??m.voiceTags?.[i]??i;
       const track=s.tracks?.[Math.floor(tag/4)];
-      return (s.activeTrackId==null||String(n?.trackId??track?.id)===String(s.activeTrackId)) &&
+      return (selected==null||String(n?.trackId??track?.id)===String(selected)) &&
         (!track||!!track.drums===(kind==='drum')) && (state.voiceDisplayMode!=='v2_only'||tag%4===1) && (state.voiceDisplayMode!=='v1_only'||tag%4===0);
     });
     if(index<0)return null;source=m.voiceStreams[index];
@@ -111,17 +119,19 @@ function reviewCanvasPoint(x,y){
     if(!locked&&['tab','staff','jianpu'].includes(hit.kind))flowId('reviewTarget').value=hit.kind;
     const s=getActiveScore(),m=s.measures[hit.mIdx],idx=m.events.findIndex(e=>Math.abs(e.beat-hit.event.beat)<.001);
     if(idx>=0)reviewSeek(hit.mIdx,idx,Math.max(0,m.events[idx].notes?.findIndex(n=>n===hit.note||(n.str===hit.note?.str&&n.fret===hit.note?.fret))??0));
+    if (hit.note?.trackId!=null) Object.assign(reviewCursor,{scoreId:s.id,trackId:hit.note.trackId});
     if(hit.note){reviewCursor.string=hit.note.str||1;reviewCursor.pitch=getWrittenNoteMidiForNotation(hit.note,s,getTuningMidiArray(s),resolveScoreJianpuKeyInfo(s).useCapoMidi);}
     return openDirectNoteEditor(hit);
   }
   if(!detailedReview())return locked;
   const h=(mainCanvas._hitMeasures||[]).find(inside);if(!h)return true;
   const s=getActiveScore(), beats=getMeasureEffectiveBeats(s.measures[h.mIdx],s),step=gridBeats(s);
+  Object.assign(reviewCursor,{scoreId:s.id,trackId:h.trackId});
   const target=h.kind==='jianpu'?'jianpu':h.tabTopPx!=null&&y>=h.tabTopPx-h.tabGapPx?'tab':'staff';
   if(locked&&kind!==target&&kind!=='drum')return true;
   if(!locked)flowId('reviewTarget').value=target;
   if(target==='tab')reviewCursor.string=Math.max(1,Math.min(h.numStrings,1+Math.round((y-h.tabTopPx)/h.tabGapPx)));
-  if(target==='staff'&&h.staffBottom!=null){const diatonic=2+Math.round(2*(h.staffBottom-y)/h.staffGap);reviewCursor.pitch=60+12*Math.floor(diatonic/7)+[0,2,4,5,7,9,11][(diatonic%7+7)%7];}
+  if(target==='staff'&&h.staffBottom!=null){const diatonic=(reviewTrack(s)?.instrument==='bass'?-10:2)+Math.round(2*(h.staffBottom-y)/h.staffGap);reviewCursor.pitch=60+12*Math.floor(diatonic/7)+[0,2,4,5,7,9,11][(diatonic%7+7)%7];}
   const slot=Math.max(0,Math.min(Math.ceil(beats/step)-1,Math.round((x-h.x0)/(h.beatEndPx-h.x0)*beats/step)));
   seekGrid(s,h.mIdx,slot*step);return true;
 }
@@ -159,7 +169,7 @@ function reviewMove(action) {
       else if(beat>=0&&beat<end)seekGrid(s,bar,beat);
     }else if(action==='up'||action==='down'){
       const d=action==='up'?1:-1;
-      if(reviewTarget()==='tab')reviewCursor.string=Math.max(1,Math.min(getTuningMidiArray(s).length,reviewCursor.string-d));
+      if(reviewTarget()==='tab')reviewCursor.string=Math.max(1,Math.min(reviewTrack(s)?.tuning.length || getTuningMidiArray(s).length,reviewCursor.string-d));
       else reviewCursor.pitch=Math.max(0,Math.min(127,reviewCursor.pitch+d));syncTransportUI();
     }else{const hit=detailHit();if(!hit){showToast('请先选择可编辑的声部');return;}
       if(action==='edit')openDirectNoteEditor(hit);else if(hit.note)playGuitarNotes({...hit.event,notes:[hit.note]},s);}
@@ -228,7 +238,8 @@ function drawReviewSelection(context = mainCtx) {
   const n = event?.notes?.[Math.min(reviewNote, event.notes.length - 1)];
   if(detailedReview()){
     const p=reviewPosition(),target=reviewTarget();label.textContent=`第 ${bar+1} 小节 · 第 ${+(p.beat+1).toFixed(3)} 拍 · ${target==='tab'?reviewCursor.string+' 弦':'MIDI '+reviewCursor.pitch}`;
-    const box=(mainCanvas._hitMeasures||[]).find(h=>h.mIdx===bar&&(target==='tab'?h.tabTopPx!=null:target==='jianpu'?h.kind==='jianpu':h.staffBottom!=null));
+    const track=reviewTrack(p.s);
+    const box=(mainCanvas._hitMeasures||[]).find(h=>h.mIdx===bar&&(!track||track.id===h.trackId)&&(target==='tab'?h.tabTopPx!=null:target==='jianpu'?h.kind==='jianpu':h.staffBottom!=null));
     if(box&&!state.isPlaying){const x=box.x0+p.beat/getMeasureEffectiveBeats(p.m,p.s)*(box.beatEndPx-box.x0);context.save();context.setTransform(1,0,0,1,0,0);context.strokeStyle='#0071e3';context.beginPath();context.moveTo(x,box.y0);context.lineTo(x,box.y1);context.stroke();if(target==='tab'){context.beginPath();context.arc(x,box.tabTopPx+(reviewCursor.string-1)*box.tabGapPx,5,0,2*Math.PI);context.stroke();}context.restore();}return;
   }
   label.textContent = `第 ${bar + 1} 小节 · 第 ${+(1 + (event?.beat || 0)).toFixed(2)} 拍 · ${n ? n.drumName || n.drumRole || `${n.str} 弦 ${n.fret} 品` : '休止'}`;

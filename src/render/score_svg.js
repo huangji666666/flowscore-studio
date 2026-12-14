@@ -227,11 +227,29 @@ function showScoreSvg(canvas, context) {
   if (context) {
     const viewBox = `0 0 ${canvas.width} ${canvas.height}`;
     if (svg.getAttribute('viewBox') !== viewBox) svg.setAttribute('viewBox', viewBox);
-    const markup = context.markup();
-    if (svg._scoreMarkup !== markup) {
-      svg.innerHTML = markup;
-      svg._scoreMarkup = markup;
+    // emit() contributes exactly one top-level element per drawing command.
+    // Keep identical staff, lyric and chord nodes alive while the cursor moves.
+    const next = context.elements;
+    const prev = svg._commands;
+    const defs = context.defs.join('');
+    if (!prev || prev.length !== next.length || svg.childElementCount !== next.length + 1) {
+      svg.innerHTML = context.markup();
+    } else {
+      if (defs !== svg._definitions) svg.firstElementChild.innerHTML = defs;
+      const changed = [];
+      for (let i = 0; i < next.length; i++) {
+        if (prev[i] !== next[i]) changed.push(i);
+      }
+      if (changed.length > next.length / 3) {
+        svg.innerHTML = context.markup();
+      } else if (changed.length) {
+        const patch = document.createElementNS(scoreSvgNamespace, 'svg');
+        patch.innerHTML = changed.map(i => next[i]).join('');
+        for (const i of changed) svg.children[i + 1].replaceWith(patch.firstElementChild);
+      }
     }
+    svg._commands = next;
+    svg._definitions = defs;
   }
 }
 
@@ -281,6 +299,7 @@ function computeCheckerToneForInk(inkHex, override = 'auto') {
 
 function resolveEffectiveInkForChecker(score) {
   const s = score || (typeof getActiveScore === 'function' ? getActiveScore() : null);
+  if (s?.stageInk?.mode && StageInk.active(s)) return StageInk.read(s).line;
   const pal = stagePalette(s);
   if (pal?.ink) return pal.ink;
   if (s?.matteOnly && typeof getEffectivePageMatte === 'function') {
@@ -300,7 +319,7 @@ function syncAdaptiveCheckerTone(score) {
   const override = s?.stageAppearance?.checkerTone || (typeof state !== 'undefined' ? state.checkerToneOverride : 'auto') || 'auto';
   const stageInk = resolveEffectiveInkForChecker(s);
   const stageTone = computeCheckerToneForInk(stageInk, override);
-  const vidInk = (typeof state !== 'undefined' && state.vidOvBox?.customInkActive && state.vidOvBox.inkColor)
+  const vidInk = (!s?.stageInk?.mode || !StageInk.active(s)) && (typeof state !== 'undefined' && state.vidOvBox?.customInkActive && state.vidOvBox.inkColor)
     ? state.vidOvBox.inkColor
     : stageInk;
   const vidTone = computeCheckerToneForInk(vidInk, override);
@@ -431,7 +450,7 @@ function stageAppearanceControls(score) {
   const selected = score.stageAppearance?.preset || (preferAlpha ? 'transparent' : 'white');
   const palette = stagePalette(score) || { bg: preferAlpha ? null : '#ffffff', staffLine: '#626872', ink: '#1d1d1f', accent: '#0071e3' };
   const checkerTone = score.stageAppearance?.checkerTone || (typeof state !== 'undefined' ? state.checkerToneOverride : 'auto') || 'auto';
-  const autoResolved = computeCheckerToneForInk(palette.ink || '#1d1d1f', 'auto');
+  const autoResolved = computeCheckerToneForInk(resolveEffectiveInkForChecker(score) || palette.ink || '#1d1d1f', 'auto');
   const dc = score.stageAppearance?.dynamicColor || defaultDynamicColorConfig();
   const dynModes = [
     ['off', '关闭'],
@@ -483,6 +502,7 @@ function bindStageAppearanceControls(root, score, onChange) {
       score.stageAppearance = { preset: nextPreset, checkerTone: button.hasAttribute('data-stage-reset') ? 'auto' : prevTone };
       if (!button.hasAttribute('data-stage-reset') && prevDyn) score.stageAppearance.dynamicColor = prevDyn;
       if (button.hasAttribute('data-stage-reset')) {
+        delete score.stageInk;
         Object.assign(ensureScoreMotionConfig(score), {
           flowMode: score.matteOnly ? 'pointer_scroll' : 'cursor', transitionMode: 'none', playheadStyle: 'line',
           playheadColor: '', backingPlate: 'none', edgeBlurMode: 'hard',
@@ -525,6 +545,7 @@ function bindStageAppearanceControls(root, score, onChange) {
   for (const input of root.querySelectorAll('[data-stage-color]')) {
     input.onchange = () => {
       score.stageAppearance ||= { preset: 'transparent' };
+      if (input.dataset.stageColor !== 'bg' && score.stageInk) StageInk.original(score);
       score.stageAppearance[input.dataset.stageColor] = input.value;
       syncAdaptiveCheckerTone(score);
       onChange();
@@ -534,6 +555,7 @@ function bindStageAppearanceControls(root, score, onChange) {
     btn.onclick = () => {
       const dc = ensureDynamicColorConfig(score);
       dc.mode = btn.dataset.dyncolorMode || 'off';
+      if (dc.mode !== 'off' && score.stageInk) StageInk.original(score);
       onChange();
     };
   }

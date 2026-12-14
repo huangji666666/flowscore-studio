@@ -62,6 +62,7 @@
   let cropOverlayEl = null;
   let activePopover = null; // 'chords' | 'metronome' | 'fretboard' | 'rows' | 'fx' | 'meta' | 'voices' | 'crop' | null
   let showDirectOverlays = true;
+  let stagePanel = 'layers';
   let activeGame3dTab = 'camera'; // 'camera' | 'flow' | 'notes' | 'fx'
   let activeStageLayerSel = 'game3d';
 
@@ -326,6 +327,31 @@
     return 0;
   }
 
+  function useNotationSource(score) {
+    state.renderSource = score.designSource = 'engraved';
+    state.vidOverlayKind = score.designOverlay = 'follow_stage';
+  }
+
+  function gameVisible(score) {
+    const sl = score.stageLayers;
+    return !score.matteOnly && !state.renderSource?.startsWith('raw') && Boolean((sl?.customActive && sl.game3d?.on) || (state?.cameraMode === 'standing' && state?.standingInstrumentMode === 'game3d'));
+  }
+
+  function enterGame(score) {
+    if (score !== getScore()) return;
+    if (score.matteOnly) return ScoreDesk.recognize(score,'game');
+    if (!hasScoreNotes(score.measures)) return showToast('当前轨道还没有音符，请先写入音符或切换轨道');
+    useNotationSource(score);
+    const layers = ensureScoreStageLayers(score);
+    layers.customActive = false;
+    score.designCamera = 'standing';
+    score.designStandingInstrument = state.standingInstrumentMode = 'game3d';
+    score.designOverlay = 'standing';
+    state.vidOverlayKind = 'standing';
+    WorkbenchShell.goStep('stage');
+    redrawStageNow(score);
+  }
+
   function redrawStageNow(score) {
     if (!score) return;
     if (typeof syncTransportUI === 'function') syncTransportUI();
@@ -355,6 +381,7 @@
   function reindexMeasures(score) {
     if (!score || !Array.isArray(score.measures)) return;
     score.measures.forEach((m, idx) => {
+      if (score.creationTemplate==='ensemble') ScoreTracks.updateBar(score,m);
       m.bar = idx + 1;
       m.isFinalBar = idx === score.measures.length - 1;
       if (!score.matteOnly && !Number.isFinite(Number(m.row))) {
@@ -424,6 +451,10 @@
       if (!score.matteOnly) {
         newBarObj.events = [{ beat: 0, dur: score.beatsPerBar || 4, isRestEvent: true, notes: [] }];
       }
+    }
+    if (score.creationTemplate==='ensemble') {
+      if (!copiedMeasureJson) newBarObj=ScoreTracks.measure(score.tracks,idx+1,score.beatsPerBar);
+      else if (newBarObj.voiceStreams?.length!==score.tracks.length) return showToast('复制的小节与当前乐谱轨道不匹配');
     }
     const insertPos = Math.min(score.measures.length, idx + 1);
     pushMeasureHistory(`在第 ${insertPos + 1} 小节处插入`, score, () => {
@@ -587,6 +618,7 @@
     };
     const popKind = popMap[elKey];
     if (!popKind) return false;
+    if (popKind === 'fretboard') stagePanel = elKey === 'game3d' ? 'game' : 'layers';
     if (elKey === 'game3d') activeStageLayerSel = 'game3d';
     showDirectOverlays = true;
     activePopover = popKind;
@@ -1480,7 +1512,7 @@
     const vsCfg = (!score.matteOnly && typeof ensureVoiceSplitConfig === 'function') ? ensureVoiceSplitConfig(score) : null;
     const isSplitOn = Boolean(!score.matteOnly && typeof isParallelSplitActive === 'function' && isParallelSplitActive(score));
     const voiceModeNow = state?.voiceDisplayMode || (isSplitOn ? (vsCfg?.layout || 'dual_row') : 'merged');
-    const canSplitVoices = Boolean(!score.matteOnly && !(score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit'));
+    const canSplitVoices = Boolean((score.creationTemplate==='ensemble' && score.tracks.length>1) || !score.matteOnly && !(score.onlyDrums || score.notationKind === 'drum_5' || score.tuningKey === 'drum_kit'));
     const staffModeNow = state?.staffMode || 'both';
 
     const se = score.stageElements;
@@ -1492,7 +1524,7 @@
       : { barlineFlash: mv.barlineFlash, playheadFlash: false, cornerDots: mv.mode === 'corner_dots', pendulum: mv.mode === 'corner_pendulum' || mv.mode === 'both', conducting: mv.mode === 'conducting' };
     const isMetroOn = Boolean(mvLayers.barlineFlash || mvLayers.playheadFlash || mvLayers.cornerDots || mvLayers.pendulum || mvLayers.conducting);
     const sl = (!score.matteOnly && typeof ensureScoreStageLayers === 'function') ? ensureScoreStageLayers(score) : null;
-    const isGame3dOn = !score.matteOnly && Boolean((sl?.customActive && sl.game3d?.on) || (state?.cameraMode === 'standing' && state?.standingInstrumentMode === 'game3d'));
+    const isGame3dOn = gameVisible(score);
     const isChordOn = score.matteOnly
       ? (score.chordCropMode && score.chordCropMode !== 'off' && (score.chordCrops?.length || 0) > 0)
       : Boolean(state?.showChordDiagrams && !se.hideHeaderChords);
@@ -1713,7 +1745,8 @@
       if (!layerDefs.some((d) => d.k === activeStageLayerSel)) activeStageLayerSel = layerDefs[0].k;
       const selLayerObj = slCur[activeStageLayerSel] || { heightPct: 45, scale: 1, opacity: 1, offsetY: 0 };
       const g3 = typeof ensureScoreGame3DConfig === 'function' ? ensureScoreGame3DConfig(score) : null;
-      const showG3Panel = Boolean(g3 && (isGame3dOn || activeStageLayerSel === 'game3d'));
+      const showG3Panel = g3 && stagePanel === 'game';
+      const flatView = g3?.projection === 'flat';
       let g3Html = '';
       if (showG3Panel) {
         const modeEntries = Object.entries(typeof GAME3D_MODES !== 'undefined' ? GAME3D_MODES : { highway_3d: '3D 经典公路', rocksmith_neck: '3D 把位指板', curved_tunnel: '3D 弧面星环', side_ribbon_3d: '3D 侧飞弹幕' });
@@ -1723,13 +1756,15 @@
         if (activeGame3dTab === 'camera') {
           tabBody = `
             <div class="osf-dl-dock-row">
-              <label class="osf-dl-range"><span>俯仰角</span><input type="range" data-g3-num="pitch" data-unit="°" min="15" max="72" step="1" value="${Math.round(g3.pitch)}"><b>${Math.round(g3.pitch)}°</b></label>
-              <label class="osf-dl-range"><span>视野 FOV</span><input type="range" data-g3-pct="fov" min="45" max="185" step="5" value="${Math.round(g3.fov * 100)}"><b>${Math.round(g3.fov * 100)}%</b></label>
+              ${flatView ? '' : `
+              <label class="osf-dl-range"><span>俯仰角</span><input type="range" data-g3-num="pitch" data-unit="°" min="0" max="88" step="1" value="${Math.round(g3.pitch)}"><b>${Math.round(g3.pitch)}°</b></label>
+              <label class="osf-dl-range"><span>纵深强度</span><input type="range" data-g3-pct="fov" min="45" max="185" step="5" value="${Math.round(g3.fov * 100)}"><b>${Math.round(g3.fov * 100)}%</b></label>
+              `}
               <label class="osf-dl-range"><span>轨宽</span><input type="range" data-g3-pct="trackWidth" min="42" max="98" step="2" value="${Math.round(g3.trackWidth * 100)}"><b>${Math.round(g3.trackWidth * 100)}%</b></label>
               <label class="osf-dl-range"><span>判定线</span><input type="range" data-g3-num="hitLinePct" data-unit="%" min="58" max="90" step="1" value="${Math.round(g3.hitLinePct)}"><b>${Math.round(g3.hitLinePct)}%</b></label>
-              <label class="osf-dl-range"><span>灭点 X</span><input type="range" data-g3-pct="vpX" min="-35" max="35" step="1" value="${Math.round(g3.vpX * 100)}"><b>${Math.round(g3.vpX * 100)}%</b></label>
-              <label class="osf-dl-range"><span>灭点 Y</span><input type="range" data-g3-pct="vpY" min="-25" max="35" step="1" value="${Math.round(g3.vpY * 100)}"><b>${Math.round(g3.vpY * 100)}%</b></label>
-              ${g3.mode === 'curved_tunnel' ? `<label class="osf-dl-range"><span>弧面曲率</span><input type="range" data-g3-num="curvature" data-unit="" min="-100" max="100" step="4" value="${Math.round(g3.curvature)}"><b>${Math.round(g3.curvature)}</b></label>` : ''}
+              <label class="osf-dl-range"><span>水平偏移</span><input type="range" data-g3-pct="vpX" min="-35" max="35" step="1" value="${Math.round(g3.vpX * 100)}"><b>${Math.round(g3.vpX * 100)}%</b></label>
+              <label class="osf-dl-range"><span>垂直偏移</span><input type="range" data-g3-pct="vpY" min="-25" max="35" step="1" value="${Math.round(g3.vpY * 100)}"><b>${Math.round(g3.vpY * 100)}%</b></label>
+              ${!flatView && g3.mode === 'curved_tunnel' ? `<label class="osf-dl-range"><span>弧面曲率</span><input type="range" data-g3-num="curvature" data-unit="" min="-100" max="100" step="4" value="${Math.round(g3.curvature)}"><b>${Math.round(g3.curvature)}</b></label>` : ''}
             </div>
             <div class="osf-dl-chip-row" style="margin-top:4px;">
               <button type="button" data-g3-bool="leftHanded" aria-pressed="${g3.leftHanded}">左手镜像</button>
@@ -1739,12 +1774,14 @@
         } else if (activeGame3dTab === 'flow') {
           tabBody = `
             <div class="osf-dl-dock-row">
-              <label class="osf-dl-range"><span>预视拍数</span><input type="range" data-g3-float="lookaheadBeats" data-unit="拍" min="1.5" max="8" step="0.5" value="${g3.lookaheadBeats}"><b>${g3.lookaheadBeats.toFixed(1)}拍</b></label>
+              <label class="osf-dl-range"><span>基础拍数</span><input type="range" data-g3-float="lookaheadBeats" data-unit="拍" min="1.5" max="12" step="0.5" value="${g3.lookaheadBeats}"><b>${g3.lookaheadBeats.toFixed(1)}拍</b></label>
               <label class="osf-dl-range"><span>网格透明</span><input type="range" data-g3-pct="gridOpacity" min="0" max="100" step="5" value="${Math.round(g3.gridOpacity * 100)}"><b>${Math.round(g3.gridOpacity * 100)}%</b></label>
             </div>
             <div class="osf-dl-chip-row" style="margin-top:4px;">
+              ${flatView ? '' : `
               <span class="osf-dl-row-cap">速度曲线</span>
               ${[['perspective', '透视'], ['linear', '匀速'], ['accel', '加速']].map(([k, l]) => `<button type="button" data-g3-set="speedCurve:${k}" aria-pressed="${g3.speedCurve === k}">${l}</button>`).join('')}
+              `}
               <span class="osf-dl-row-cap" style="margin-left:6px;">细分</span>
               ${[['off', '关'], ['bar', '小节'], ['4th', '4分'], ['8th', '8分'], ['16th', '16分'], ['triplet', '三连']].map(([k, l]) => `<button type="button" data-g3-set="gridSubdiv:${k}" aria-pressed="${g3.gridSubdiv === k}">${l}</button>`).join('')}
             </div>
@@ -1812,10 +1849,13 @@
         }
         g3Html = `
           <div class="osf-g3-panel">
-            <div class="osf-dl-chip-row">
-              <span class="osf-dl-row-cap">3D 模式</span>
-              ${modeEntries.map(([mk, ml]) => `<button type="button" data-g3-set="mode:${mk}" aria-pressed="${g3.mode === mk}">${ml}</button>`).join('')}
+            <div class="osf-dl-chip-row osf-game-camera">
+              <select class="osf-dl-mini-sel" aria-label="游戏模式" data-game-mode>${modeEntries.map(([k,l])=>`<option value="${k}" ${g3.mode===k?'selected':''}>${l}</option>`).join('')}</select>
+              ${[['depth','纵深'],['flat','纯平面']].map(([k,l])=>`<button type="button" data-g3-set="projection:${k}" aria-pressed="${g3.projection===k}">${l}</button>`).join('')}
+              <button type="button" data-game-center>回正</button>
             </div>
+            <label class="osf-dl-range osf-game-rate"><span>视觉流速</span><input type="range" data-g3-pct="scrollRate" min="25" max="200" step="5" value="${Math.round(g3.scrollRate*100)}"><b>${Math.round(g3.scrollRate*100)}%</b></label>
+            <div class="osf-game-guide"><span data-game-window>提前 ${(g3.lookaheadBeats/g3.scrollRate).toFixed(1)} 拍</span> · 音乐速度和落点不变</div>
             <div class="osf-dl-chip-row" style="margin-top:4px;">
               <span class="osf-dl-row-cap">快捷预设</span>
               ${presetEntries.map(([pk, pv]) => `<button type="button" data-g3-preset="${pk}" aria-pressed="${g3.preset === pk}">${pv.label}</button>`).join('')}
@@ -1830,15 +1870,21 @@
       }
       popHtml = `
         <div class="osf-dl-dock-card is-stage-layers-card" data-pop="fretboard">
+          <div class="osf-dl-chip-row osf-stage-switch">
+            <button type="button" data-stage-view="layers" aria-pressed="${stagePanel==='layers'}">叠加舞台</button>
+            <button type="button" data-stage-view="game" aria-pressed="${showG3Panel}">游戏设置</button>
+            <button type="button" data-stage-view="ink" aria-pressed="${stagePanel==='ink'}">笔触材质</button>
+            ${showG3Panel ? `<button type="button" data-sl-toggle="game3d" aria-pressed="${isGame3dOn}">${isGame3dOn ? '已叠加' : '开启游戏'}</button>` : ''}
+            <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+          </div>
+          <div class="osf-stage-settings">
+          ${stagePanel==='ink' ? StageInk.controls(score) : showG3Panel ? g3Html : `
           <div class="osf-dl-pop-head">
-            <div class="osf-dl-pop-title-group">
-              <strong>叠加舞台与 3D 游戏引擎</strong>
-              <span class="osf-dl-meta-tag">可自由多选叠加</span>
-            </div>
+            <strong>图层布局</strong>
             <div class="osf-dl-head-acts">
               <button type="button" class="osf-dl-btn-mini" data-sl-layout="stack" aria-pressed="${slCur.layout !== 'pip'}">上下堆叠</button>
               <button type="button" class="osf-dl-btn-mini" data-sl-layout="pip" aria-pressed="${slCur.layout === 'pip'}">画中画</button>
-              <button type="button" class="osf-dl-close" aria-label="关闭">×</button>
+
             </div>
           </div>
           <div class="osf-dl-chip-row">
@@ -1849,6 +1895,7 @@
             <span class="osf-dl-row-cap">快速组合</span>
             <button type="button" data-dl-stage="off">纯平面谱</button>
             ${!drumTrack ? `<button type="button" data-dl-stage="page_fret">谱面＋底指板</button>` : ''}
+            ${!drumTrack ? `<button type="button" data-dl-stage="guitar_grid">纯立式双卡</button>` : ''}
             <button type="button" data-dl-stage="score_plus_g3">谱面＋3D游戏</button>
             <button type="button" data-dl-stage="game3d">纯3D游戏舞台</button>
             ${Object.entries(drumStageModes).map(([id, label]) => `<button type="button" data-dl-stage="${id}" aria-pressed="${!slCur.customActive && standingMode === id}">${label}</button>`).join('')}
@@ -1872,7 +1919,8 @@
               <label class="osf-dl-range"><span>指板透明度</span><input type="range" id="osfDlFretOp" min="25" max="100" step="5" value="${Math.round((se.fretOpacity ?? 1) * 100)}"><b>${Math.round((se.fretOpacity ?? 1) * 100)}%</b></label>` : ''}
             </div>
           `}
-          ${g3Html}
+          `}
+          </div>
         </div>
       `;
     } else if (activePopover === 'rows') {
@@ -1895,6 +1943,7 @@
       popHtml = `
         <div class="osf-dl-dock-card" data-pop="fx">
           <div class="osf-dl-pop-head"><strong>谱面配色</strong><button type="button" class="osf-dl-close" aria-label="关闭">×</button></div>
+          ${score.matteOnly ? '' : `<div class="osf-dl-chip-row"><button type="button" data-ink-open>笔触材质 · ${StageInk.label(score)}</button>${StageInk.active(score) ? '<span class="osf-dl-row-cap">切回原彩可使用下方谱色</span>' : ''}</div>`}
           ${stageAppearanceControls(score)}
         </div>
       `;
@@ -1925,7 +1974,7 @@
           <div class="osf-dl-chip-row">
             <span class="osf-dl-row-cap">排版</span>
             ${[
-              { id: 'merged', label: '合并单行' },
+              { id: 'merged', label: score.creationTemplate==='ensemble'?'按轨排版':'合并单行' },
               { id: 'dual_row', label: '上下双行并行' },
               { id: 'side_by_side', label: '左右对照' },
               { id: 'v1_only', label: '仅看上行' },
@@ -1933,7 +1982,9 @@
             ].map((it) => `<button type="button" data-dl-vmode="${it.id}" aria-pressed="${voiceModeNow === it.id}">${it.label}</button>`).join('')}
           </div>
           <div class="osf-dl-chip-row">
-            <span class="osf-dl-row-cap">全局谱型</span>
+            ${score.creationTemplate==='ensemble'?`<span class="osf-dl-row-cap">演示轨道</span>
+              ${[{id:'',name:'总谱'},...score.tracks].map(t=>`<button type="button" data-written-track="${esc(t.id)}" aria-pressed="${(score.activeTrackId||'')===t.id}">${esc(t.name)}</button>`).join('')}</div><div class="osf-dl-chip-row">`:''}
+            <span class="osf-dl-row-cap">${score.creationTemplate==='ensemble'?esc(ScoreTracks.leadTrack(score).name):'全局谱型'}</span>
             ${globalNotationChips.map((it) => `<button type="button" data-dl-gstaff="${it.id}" aria-pressed="${staffModeNow === it.id}">${it.label}</button>`).join('')}
           </div>
           <div class="osf-voice-lanes-grid">
@@ -2023,10 +2074,13 @@
     const voiceBadge = splitInfo && splitInfo.hasNativeMulti
       ? (splitInfo.trackCount >= 2 ? `${splitInfo.trackCount}轨` : `${splitInfo.voiceCount}声部`)
       : '';
-    const voiceQuickLabel = isSplitOn
+    const writtenGroup = score.creationTemplate==='ensemble' && score.tracks.length>1;
+    const voiceQuickLabel = writtenGroup && !isSplitOn && voiceModeNow==='merged'
+      ? (score.activeTrackId ? ScoreTracks.leadTrack(score).name : `总谱 · ${score.tracks.length}轨`)
+      : isSplitOn
       ? (vsCfg?.layout === 'side_by_side' ? '左右分声部' : '双行分声部')
       : (voiceModeNow === 'v1_only' ? '仅上行' : (voiceModeNow === 'v2_only' ? '仅下行' : `声部分离${voiceBadge ? ` · ${voiceBadge}` : ''}`));
-    const isVoiceLit = isSplitOn || voiceModeNow === 'v1_only' || voiceModeNow === 'v2_only';
+    const isVoiceLit = writtenGroup || isSplitOn || voiceModeNow === 'v1_only' || voiceModeNow === 'v2_only';
     const paletteActive = Boolean(score.stageAppearance?.preset && score.stageAppearance.preset !== 'transparent');
     const tempoPillCls = tempoCmp?.status === 'mismatch' ? 'is-tempo-warn' : ((tempoCmp?.status === 'matched' || tempoCmp?.status === 'harmonic_match') ? 'is-tempo-ok' : '');
     directLayerEl.innerHTML = `
@@ -2042,8 +2096,8 @@
           <span>${shownBpmVal} BPM${tempoCmp?.status === 'mismatch' ? ` · 测 ${tempoCmp.normalizedBpm}` : ''}</span>
         </button>
 
-        ${canSplitVoices && !drumStage ? `<div class="osf-dl-element-box is-voice ${isVoiceLit ? 'is-lit' : (splitInfo?.hasNativeMulti ? 'is-suggest' : 'is-ghost')} ${activePopover === 'voices' ? 'is-open' : ''}" data-el="voices">
-          <button type="button" class="osf-dl-el-check" data-dl-quick="voices" title="一键拆分双声部 / 双轨并行显示">${isVoiceLit ? SVG_IC.check : ''}<span>${esc(voiceQuickLabel)}</span></button>
+        ${canSplitVoices && (!drumStage || score.creationTemplate==='ensemble') ? `<div class="osf-dl-element-box is-voice ${isVoiceLit ? 'is-lit' : (splitInfo?.hasNativeMulti ? 'is-suggest' : 'is-ghost')} ${activePopover === 'voices' ? 'is-open' : ''}" data-el="voices">
+          <button type="button" class="osf-dl-el-check" data-dl-quick="voices" title="${writtenGroup?'选择总谱或单轨':'一键拆分双声部 / 双轨并行显示'}">${isVoiceLit ? SVG_IC.check : ''}<span>${esc(voiceQuickLabel)}</span></button>
           <button type="button" class="osf-dl-el-gear is-icon-gear" data-dl-open="voices" aria-label="声部与多轨设置" title="设置上下轨道、各自谱型（五线/六线/简谱）与旋钮微调">${SVG_IC.gear}</button>
         </div>` : ''}
 
@@ -2075,11 +2129,11 @@
               <button type="button" class="osf-dl-el-gear is-icon-gear" data-dl-open="fretboard" aria-label="舞台与指板设置" title="切换叠加舞台、立式双卡、鼓组、瀑布流与缩放透明">${SVG_IC.gear}</button>
             </div>
           `}
+        ` : `<button class="osf-dl-pill" data-dl-quick="recognize">${score.noteMeasures ? '恢复音符' : '识别音符'}</button>`}
           <div class="osf-dl-element-box is-game3d-box ${isGame3dOn ? 'is-lit' : 'is-ghost'} ${activePopover === 'fretboard' && activeStageLayerSel === 'game3d' ? 'is-open' : ''}" data-el="game3d">
             <button type="button" class="osf-dl-el-check" data-dl-quick="game3d" title="一键叠加/关闭 3D 纵深节奏游戏轨">${SVG_IC.game}<span>3D游戏</span></button>
-            <button type="button" class="osf-dl-el-gear is-icon-gear" data-dl-quick="game3d-cfg" aria-label="3D游戏参数" title="展开 4 模式 3D 纵深游戏参数（视角/流速/技巧/配色）">${SVG_IC.gear}</button>
+            ${score.matteOnly ? '' : `<button type="button" class="osf-dl-el-gear is-icon-gear" data-dl-quick="game3d-cfg" aria-label="3D游戏参数" title="展开 4 模式 3D 纵深游戏参数（视角/流速/技巧/配色）">${SVG_IC.gear}</button>`}
           </div>
-        ` : ''}
 
         <div class="osf-dl-element-box is-vid-bg ${isVidBgOn ? 'is-lit' : (hasRealVid ? 'is-ghost' : 'is-ghost')} ${activePopover === 'videobg' ? 'is-open' : ''}" data-el="videobg">
           <button type="button" class="osf-dl-el-check" data-dl-quick="videobg" title="${hasRealVid ? (isVidBgOn ? '关闭实时视频叠加' : '在谱面背后实时叠加已导入视频') : '导入实拍视频并直接叠加在谱面下层'}">${SVG_IC.video}<span>视频叠加</span></button>
@@ -2092,7 +2146,10 @@
     `;
 
     if (popHtml) {
+      const oldScroll = knobDockEl.querySelector('.osf-stage-settings')?.scrollTop || 0;
       knobDockEl.innerHTML = popHtml;
+      const settings = knobDockEl.querySelector('.osf-stage-settings');
+      if (settings) settings.scrollTop = oldScroll;
       knobDockEl.hidden = false;
     } else {
       knobDockEl.innerHTML = '';
@@ -2121,6 +2178,7 @@
     directLayerEl.querySelectorAll('[data-dl-open]').forEach((b) => {
       b.onclick = (e) => {
         e.stopPropagation();
+        if (b.dataset.dlOpen === 'fretboard') stagePanel = 'layers';
         togglePopover(b.dataset.dlOpen);
       };
     });
@@ -2129,6 +2187,8 @@
       b.onclick = (e) => {
         e.stopPropagation();
         const act = b.dataset.dlQuick;
+        if (act === 'recognize') return ScoreDesk.recognize(score,'write');
+        if (act === 'game3d' && score.matteOnly) return enterGame(score);
         if (act === 'chords') {
           if (score.matteOnly) {
             if (!score.chordCrops?.length) {
@@ -2164,7 +2224,7 @@
           renderDirectOverlay();
         } else if (act === 'game3d' && typeof ensureScoreStageLayers === 'function') {
           const slNow = ensureScoreStageLayers(score);
-          const wasOn = Boolean((slNow.customActive && slNow.game3d.on) || (state.cameraMode === 'standing' && state.standingInstrumentMode === 'game3d'));
+          const wasOn = gameVisible(score);
           if (wasOn) {
             slNow.game3d.on = false;
             if (state.cameraMode === 'standing' && state.standingInstrumentMode === 'game3d') {
@@ -2174,6 +2234,8 @@
             const anyExtra = slNow.standingDual.on || slNow.pianoWaterfall.on || slNow.drumStage.on || slNow.game3d.on;
             if (!anyExtra) slNow.customActive = false;
           } else {
+            if (!hasScoreNotes(score.measures)) return showToast('当前轨道还没有音符，请先写入音符或切换轨道');
+            useNotationSource(score);
             if (!slNow.customActive) {
               slNow.notation.on = true;
               slNow.miniFret.on = Boolean(state.showFretboard && !se.fretMinimized);
@@ -2191,6 +2253,7 @@
           renderDirectOverlay();
           requestRefitStage();
         } else if (act === 'game3d-cfg') {
+          stagePanel = 'game';
           activeStageLayerSel = 'game3d';
           openPopover('fretboard');
         } else if (act === 'fretboard') {
@@ -2235,6 +2298,10 @@
           redrawStageNow(score);
           renderDirectOverlay();
         } else if (act === 'voices' && typeof ensureVoiceSplitConfig === 'function') {
+          if (score.creationTemplate==='ensemble' && score.tracks.length>1) {
+            togglePopover('voices');
+            return;
+          }
           const vs = ensureVoiceSplitConfig(score);
           const turnOn = !isParallelSplitActive(score);
           vs.enabled = turnOn;
@@ -2247,7 +2314,7 @@
           }
           if (typeof syncScoreActiveVoiceEvents === 'function') syncScoreActiveVoiceEvents(score);
           if (typeof syncMultiVoiceButtonsUI === 'function') syncMultiVoiceButtonsUI();
-          if (typeof showToast === 'function') showToast(turnOn ? '已开启双行并行分声部（点右侧齿轮可分轨与选谱型）' : '已切换为合并单行谱面');
+          if (typeof showToast === 'function') showToast(turnOn ? '已开启双行并行分声部（点右侧齿轮可分轨与选谱型）' : '已恢复默认排版');
           redrawStageNow(score);
           renderDirectOverlay();
           requestRefitStage();
@@ -2564,6 +2631,16 @@
       };
     }
 
+    const inkOpen = popRoot.querySelector('[data-ink-open]');
+    if (inkOpen) inkOpen.onclick = () => { stagePanel = 'ink'; openPopover('fretboard'); };
+    StageInk.bind(popRoot, score, () => { redrawStageNow(score); renderDirectOverlay(); });
+    popRoot.querySelectorAll('[data-stage-view]').forEach(b => {
+      b.onclick = () => {
+        stagePanel = b.dataset.stageView;
+        popRoot.querySelector('.osf-stage-settings').scrollTop = 0;
+        renderDirectOverlay();
+      };
+    });
     // Popover: Fretboard / Standing Stage
     popRoot.querySelectorAll('[data-sl-layout]').forEach((b) => {
       b.onclick = () => {
@@ -2579,6 +2656,8 @@
       b.onclick = () => {
         if (typeof ensureScoreStageLayers !== 'function') return;
         const key = b.dataset.slToggle;
+        if (key === 'game3d' && !hasScoreNotes(score.measures)) return showToast('请先写入音符或切换轨道');
+        useNotationSource(score);
         const slNow = ensureScoreStageLayers(score);
         if (!slNow.customActive) {
           slNow.notation.on = state.cameraMode !== 'standing';
@@ -2623,6 +2702,8 @@
     popRoot.querySelectorAll('[data-dl-stage]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.dlStage;
+        if ((k === 'game3d' || k === 'score_plus_g3') && !hasScoreNotes(score.measures)) return showToast('请先写入音符或切换轨道');
+        useNotationSource(score);
         const slNow = typeof ensureScoreStageLayers === 'function' ? ensureScoreStageLayers(score) : null;
         if (k === 'score_plus_g3' && slNow) {
           slNow.customActive = true;
@@ -2664,6 +2745,7 @@
         } else {
           if (slNow) slNow.customActive = false;
           state.cameraMode = 'standing';
+          if (k === 'guitar_grid') { state.standingStyle = 'dual_deck'; state.barsPerRowMode = 'auto'; }
           state.standingInstrumentMode = k;
         }
         score.designCamera = state.cameraMode;
@@ -2676,6 +2758,19 @@
     });
     if (typeof ensureScoreGame3DConfig === 'function') {
       const g3 = ensureScoreGame3DConfig(score);
+      const mode = popRoot.querySelector('[data-game-mode]');
+      if (mode) mode.onchange = () => {
+        g3.mode = mode.value;
+        g3.preset = 'custom';
+        redrawStageNow(score);
+        renderDirectOverlay();
+      };
+      const center = popRoot.querySelector('[data-game-center]');
+      if (center) center.onclick = () => {
+        Object.assign(g3, { vpX: 0, vpY: 0, hitLinePct: 79, preset: 'custom' });
+        redrawStageNow(score);
+        renderDirectOverlay();
+      };
       popRoot.querySelectorAll('[data-g3-tab]').forEach((b) => {
         b.onclick = () => { activeGame3dTab = b.dataset.g3Tab || 'camera'; renderDirectOverlay(); };
       });
@@ -2697,6 +2792,8 @@
       popRoot.querySelectorAll('[data-g3-set]').forEach((b) => {
         b.onclick = () => {
           const [prop, val] = String(b.dataset.g3Set || '').split(':');
+          if (['palette','colorBy','plateStyle'].includes(prop)) StageInk.original(score);
+          if (prop === 'projection' && val === 'depth' && !g3.pitch) g3.pitch = 32;
           if (prop) { g3[prop] = val; g3.preset = 'custom'; }
           redrawStageNow(score);
           renderDirectOverlay();
@@ -2718,48 +2815,35 @@
           renderDirectOverlay();
         };
       });
-      popRoot.querySelectorAll('[data-g3-num]').forEach((inp) => {
-        inp.oninput = () => {
-          const v = Number(inp.value);
-          g3[inp.dataset.g3Num] = v;
+      // Preview once per animation frame and persist once per completed gesture.
+      let previewFrame = 0;
+      popRoot.querySelectorAll('.osf-g3-panel input').forEach(input => {
+        input.oninput = () => {
+          const {g3Num, g3Float, g3Pct, g3Strcol, unit} = input.dataset;
+          if (g3Strcol !== undefined) { StageInk.original(score); g3.customColors[Number(g3Strcol)] = input.value; }
+          else {
+            const value = Number(input.value);
+            g3[g3Num || g3Float || g3Pct] = g3Pct ? value / 100 : value;
+            input.parentElement.querySelector('b').textContent = value.toFixed(g3Float ? 1 : 0) + (g3Pct ? '%' : unit || '');
+          }
           g3.preset = 'custom';
-          const b = inp.parentElement?.querySelector('b');
-          if (b) b.textContent = `${Math.round(v)}${inp.dataset.unit || ''}`;
-          redrawStageNow(score);
+          popRoot.querySelector('[data-g3-preset][aria-pressed=true]')?.setAttribute('aria-pressed','false');
+          popRoot.querySelector('[data-game-window]').textContent = `提前 ${(g3.lookaheadBeats/g3.scrollRate).toFixed(1)} 拍`;
+          if (!previewFrame && !state.isPlaying) previewFrame = requestAnimationFrame(() => {
+            previewFrame = 0;
+            if (getScore() === score && !state.isPlaying) renderFrameDeterministic(state.currentTimeSec);
+          });
         };
-      });
-      popRoot.querySelectorAll('[data-g3-float]').forEach((inp) => {
-        inp.oninput = () => {
-          const v = Number(inp.value);
-          g3[inp.dataset.g3Float] = v;
-          g3.preset = 'custom';
-          const b = inp.parentElement?.querySelector('b');
-          if (b) b.textContent = `${v.toFixed(1)}${inp.dataset.unit || ''}`;
-          redrawStageNow(score);
-        };
-      });
-      popRoot.querySelectorAll('[data-g3-pct]').forEach((inp) => {
-        inp.oninput = () => {
-          const v = Number(inp.value);
-          g3[inp.dataset.g3Pct] = v / 100;
-          g3.preset = 'custom';
-          const b = inp.parentElement?.querySelector('b');
-          if (b) b.textContent = `${Math.round(v)}%`;
-          redrawStageNow(score);
-        };
-      });
-      popRoot.querySelectorAll('[data-g3-strcol]').forEach((inp) => {
-        inp.oninput = () => {
-          const idx = Number(inp.dataset.g3Strcol);
-          g3.customColors ||= [];
-          g3.customColors[idx] = inp.value;
-          g3.preset = 'custom';
+        input.onchange = () => {
+          cancelAnimationFrame(previewFrame);
+          previewFrame = 0;
           redrawStageNow(score);
         };
       });
       const g3ClearCols = popRoot.querySelector('#osfG3ClearCols');
       if (g3ClearCols) {
         g3ClearCols.onclick = () => {
+          StageInk.original(score);
           g3.customColors = [];
           redrawStageNow(score);
           renderDirectOverlay();
@@ -2814,7 +2898,7 @@
         if (rebuildPop) renderDirectOverlay();
         if (refit) requestRefitStage();
       };
-      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+      popRoot.querySelectorAll('[data-dl-vmode]:not([data-dl-vmode*=":"])').forEach((b) => {
         b.onclick = () => {
           const md = b.dataset.dlVmode;
           state.voiceDisplayMode = md;
@@ -2827,10 +2911,28 @@
           commitVoice(true, true);
         };
       });
+      popRoot.querySelectorAll('[data-written-track]').forEach(b=>{
+        b.onclick=()=>{
+          vs.enabled=false;
+          state.voiceDisplayMode='merged';
+          ScoreTracks.select(score,b.dataset.writtenTrack);
+          syncNotationLayers();
+          commitVoice(true,true);
+        };
+      });
       popRoot.querySelectorAll('[data-dl-gstaff]').forEach((b) => {
+        if (score.creationTemplate==='ensemble') {
+          const track=ScoreTracks.leadTrack(score);
+          if (track.drums || (!track.tuning.length && (notationModes.indexOf(b.dataset.dlGstaff)&2))) b.hidden=true;
+          if (track.tuning.length===4) b.textContent=b.textContent.replace('六','四');
+        }
         b.onclick = () => {
           state.staffMode = b.dataset.dlGstaff;
           score.displayMode = state.staffMode;
+          if (score.creationTemplate==='ensemble') {
+            ScoreTracks.leadTrack(score).displayMode=state.staffMode;
+            ScoreTracks.describe(score);
+          }
           if (typeof syncNotationLayers === 'function') syncNotationLayers();
           commitVoice(true, true);
           window.WorkbenchShell?.refreshAppearancePanels?.();
@@ -2853,7 +2955,7 @@
           commitVoice(true, true);
         };
       });
-      popRoot.querySelectorAll('[data-dl-vmode]').forEach((b) => {
+      popRoot.querySelectorAll('[data-dl-vmode*=":"]').forEach((b) => {
         b.onclick = () => {
           const idx = b.dataset.dlVmode.indexOf(':');
           const key = b.dataset.dlVmode.slice(0, idx);
@@ -3352,6 +3454,7 @@
 
           <div class="osf-wel-scroll clean-scroll">
             <div class="osf-welcome-tips">
+              <div><b>从零写谱</b> 在「开始」选择「新建」，按拍输入并试听。下次从「乐谱库」打开即可续写。</div>
               <div><b>高级模式智能适配</b> 识别电脑窄窗与手机触控，竖屏进入高级模式直接正向渲染，仅提示推荐横屏，不再强行 90° 旋转。</div>
               <div><b>视频/音频自动测速对轨</b> 导入视频或伴奏自动 FFT 测速，自动识别倍频/半频一致（如 180 vs 90），速度偏差（如 95 vs 90）主动提醒一键加速对轨。</div>
               <div><b>全画布元素直点高亮</b> 画幅页、谱面页、剪辑页均可直点/拖动曲名、BPM、和弦图、节拍器与指板，对应按钮即时高亮并独立开关。</div>
@@ -3542,6 +3645,7 @@
   globalScope.StageDirectEditor = {
     boot,
     renderDirectOverlay,
+    enterGame,
     renderMeasureBar,
     scheduleSyncOverlay,
     openPopover,

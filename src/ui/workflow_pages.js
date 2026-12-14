@@ -53,22 +53,18 @@
       const p = this.load();
       return Boolean(p && p.updatedAt);
     },
-    getLabAutoOcr() {
-      const p = this.load();
-      return Boolean(p && p.labAutoOcr);
-    },
-    setLabAutoOcr(flag) {
-      return this.save({ labAutoOcr: Boolean(flag) });
-    },
     getLabBetaEnabled() {
       const p = this.load();
       return Boolean(p && p.labBetaEnabled);
     },
-    setLabBetaEnabled(flag) {
-      const res = this.save({ labBetaEnabled: Boolean(flag) });
+    setLabBetaEnabled(flag, {recognize = true} = {}) {
+      const enabled = Boolean(flag);
+      const changed = this.getLabBetaEnabled() !== enabled;
+      const res = this.save({ labBetaEnabled: enabled });
       if (typeof window !== 'undefined' && window.WorkbenchShell?.syncLabBetaUI) {
         window.WorkbenchShell.syncLabBetaUI();
       }
+      if (changed && enabled && recognize) window.WorkbenchShell?.recognizeCurrentImage();
       return res;
     },
     saveFromScore(score) {
@@ -230,18 +226,18 @@
     wrap.innerHTML = `
       <div class="osf-import-v28-card">
         <div class="osf-import-v28-head">
-          <h1>导入曲谱或实拍视频</h1>
-          <p>拖入图片或 PDF 自动完成透明抠图与小节切分，同时拖入实拍视频即进入同步编辑，导入 GP / MusicXML / MIDI 直接保留原生数字谱轨。</p>
+          <h1>导入乐谱与视频</h1>
+          <p>打开乐谱即可编辑、试听。可同时导入演奏视频，稍后对轨。</p>
         </div>
 
         <div class="osf-dropzone osf-dropzone-v28" id="osfMainDropzone" role="button" tabindex="0" aria-label="拖入或点击选择曲谱与视频文件">
           <div class="osf-dropzone-icon">${svgIcon(W_ICONS.upload)}</div>
-          <div class="osf-dropzone-title">拖入曲谱图片、PDF、GP 文件，或搭配实拍视频一起导入</div>
+          <div class="osf-dropzone-title">拖入乐谱、视频或伴奏</div>
           <div class="osf-dropzone-desc">PNG / JPG / WEBP / PDF · GP3–GP8 / GPX / MusicXML / MIDI · MP4 / MOV / WebM / BGM</div>
           <div class="osf-dropzone-actions">
-            <button type="button" class="osf-btn-primary osf-dz-pick-all">选择曲谱或视频文件</button>
-            <button type="button" class="osf-dz-pick-video">${hasVideo ? '更换实拍视频' : '附带实拍视频'}</button>
-            <button type="button" class="osf-dz-pick-bgm">${hasBgm ? '更换伴奏音频' : '附带伴奏 BGM'}</button>
+            <button type="button" class="osf-btn-primary osf-dz-pick-all">选择文件</button>
+            <button type="button" class="osf-dz-pick-video">${hasVideo ? '更换实拍视频' : '添加视频'}</button>
+            <button type="button" class="osf-dz-pick-bgm">${hasBgm ? '更换伴奏音频' : '添加伴奏'}</button>
           </div>
         </div>
 
@@ -272,7 +268,7 @@
                 <span class="osf-beta-active-pill" id="osfImpBetaActiveBadge">已切换至内置开源识谱算法 · 开源矢量重绘与合成器播放已就绪</span>
                 <button type="button" class="osf-mini-btn" id="osfImpBackToMatte">切回原图抠图</button>
               ` : ''}
-              <button type="button" class="osf-btn-confirm-big" id="osfImportConfirmNext">确认，进入画幅与比例 →</button>
+              <button type="button" class="osf-btn-confirm-big" id="osfImportConfirmNext">打开乐谱</button>
             </div>
           </div>
         ` : ''}
@@ -283,7 +279,7 @@
               <span>实验性功能</span>
               <span class="osf-beta-tag">Beta</span>
             </div>
-            <p>开启后支持将图片谱转为开源数字谱（GP / MusicXML / MIDI），并解锁专属器乐动态舞台与粒子特效。纯图片识别精准度受清晰度影响，建议转谱后按需校对。</p>
+            <p>自动识别图片和 PDF，保留原图供校对。GP 等数字谱直接读取音符。</p>
           </div>
           <label class="osf-switch-pill" aria-label="开启实验性功能 Beta">
             <input type="checkbox" id="osfImportBetaSwitch" ${labOn ? 'checked' : ''}>
@@ -293,7 +289,7 @@
 
         ${(typeof BUILTIN_DEMO_PACK !== 'undefined' && Array.isArray(BUILTIN_DEMO_PACK) && BUILTIN_DEMO_PACK.length) ? `
           <div class="osf-demo-test-strip">
-            <span class="osf-demo-test-label">内置无版权示范谱</span>
+            <span class="osf-demo-test-label">试用示范谱</span>
             <div class="osf-demo-test-pills">
               ${BUILTIN_DEMO_PACK.map((d) => `
                 <button type="button" class="osf-demo-test-btn ${active && active.id === d.id && showAnalysis ? 'is-active' : ''}" data-demoid="${escHtml(d.id)}">${escHtml(d.badge || d.title || '示范谱')}</button>
@@ -302,20 +298,6 @@
           </div>
         ` : ''}
 
-        ${(typeof state !== 'undefined' && Array.isArray(state.cachedVault) && state.cachedVault.length > 0) ? `
-          <div class="osf-demo-test-strip osf-local-vault-strip" id="osfImportLocalVaultStrip">
-            <span class="osf-demo-test-label">本地导入缓存（仅存本机浏览器）</span>
-            <div class="osf-demo-test-pills">
-              ${state.cachedVault.map((it) => `
-                <span class="osf-local-vault-chip ${active && active.id === it.id && showAnalysis ? 'is-active' : ''}">
-                  <button type="button" class="osf-local-vault-open" data-localid="${escHtml(it.id)}">${escHtml(it.badge || it.title || '本地曲谱')}</button>
-                  <button type="button" class="osf-local-vault-del" data-localdel="${escHtml(it.id)}" title="从此浏览器移除" aria-label="移除本地缓存">×</button>
-                </span>
-              `).join('')}
-              <button type="button" class="osf-local-vault-clear" id="osfImportClearVault">清空本地缓存</button>
-            </div>
-          </div>
-        ` : ''}
       </div>
     `;
 
@@ -352,48 +334,17 @@
     const confirmNextBtn = wrap.querySelector('#osfImportConfirmNext');
     if (confirmNextBtn) {
       confirmNextBtn.onclick = () => {
-        window.WorkbenchShell?.goStep?.('confirm', { mode: 'frame' });
+        ScoreDesk.edit(active);
       };
     }
 
     const convertGpBtn = wrap.querySelector('#osfImpConvertGp');
     if (convertGpBtn && active) {
-      convertGpBtn.onclick = async () => {
-        if (typeof switchRasterView !== 'function') return;
-        if (!WorkflowPrefs.getLabBetaEnabled()) {
-          WorkflowPrefs.setLabBetaEnabled(true);
-          window.WorkbenchShell?.syncLabBetaUI?.(false);
-        }
-        convertGpBtn.disabled = true;
-        convertGpBtn.textContent = '正在运行内置开源识谱算法…';
-        try {
-          await switchRasterView(active, 'both');
-          renderImportStep(container);
-          showToast?.('已切换至内置开源识谱算法：支持开源类 GP 播放、乐器谱型转换与导出 GP / MusicXML / MIDI');
-        } catch (err) {
-          showToast?.(`识谱切换失败：${err.message || ''}`);
-          renderImportStep(container);
-        }
-      };
+      convertGpBtn.onclick = () => ScoreDesk.recognize(active,'write');
     }
     const backToMatteBtn = wrap.querySelector('#osfImpBackToMatte');
     if (backToMatteBtn && active) {
-      backToMatteBtn.onclick = () => {
-        active.matteOnly = true;
-        active.betaAlgoActive = false;
-        if (typeof state !== 'undefined') {
-          const pm0 = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(active, 0) : null;
-          const rawKey = pm0?.inkMode === 'white' ? 'raw_alpha_white' : 'raw_alpha_dark';
-          state.renderSource = rawKey;
-          active.designSource = rawKey;
-          active.designOverlay = 'orig_alpha';
-          state.vidOverlayKind = 'orig_alpha';
-        }
-        if (typeof syncTransportUI === 'function') syncTransportUI();
-        if (typeof persistScoreToBrowserCache === 'function' && !active.isPublicDemo) persistScoreToBrowserCache(active);
-        renderImportStep(container);
-        showToast?.('已切回透明原图抠图模式');
-      };
+      backToMatteBtn.onclick = () => switchRasterView(active, 'matte').catch(err=>showToast(err.message));
     }
 
     for (const dBtn of wrap.querySelectorAll('[data-demoid]')) {
@@ -408,45 +359,7 @@
         if (typeof state !== 'undefined' && !hasVideo) {
           state.vidAspectMode = 'score_only';
         }
-        renderImportStep(container);
-      };
-    }
-
-    for (const lBtn of wrap.querySelectorAll('[data-localid]')) {
-      lBtn.onclick = async () => {
-        const targetId = lBtn.dataset.localid;
-        if (typeof selectScoreById === 'function') await selectScoreById(targetId);
-        const cur = getScore();
-        if (cur) {
-          cur._justImported = true;
-          if (!cur.frameSetup) cur.frameSetup = { mode: hasVideo ? 'native_vid' : 'score_only' };
-        }
-        renderImportStep(container);
-      };
-    }
-    for (const delBtn of wrap.querySelectorAll('[data-localdel]')) {
-      delBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const sid = delBtn.dataset.localdel;
-        if (typeof state !== 'undefined' && Array.isArray(state.cachedVault)) {
-          state.cachedVault = state.cachedVault.filter((x) => x.id !== sid);
-        }
-        if (typeof loadedPageImagesMap !== 'undefined') loadedPageImagesMap.delete(sid);
-        if (typeof deleteScoreFromBrowserCache === 'function') await deleteScoreFromBrowserCache(sid);
-        if (typeof state !== 'undefined' && state.activeScoreId === sid && typeof selectScoreById === 'function') {
-          await selectScoreById('public_domain_romance');
-        }
-        if (typeof renderVaultBar === 'function') renderVaultBar();
-        renderImportStep(container);
-        showToast?.('已从本机浏览器缓存移除该曲谱');
-      };
-    }
-    const clrVaultBtn = wrap.querySelector('#osfImportClearVault');
-    if (clrVaultBtn) {
-      clrVaultBtn.onclick = async () => {
-        if (typeof clearAllBrowserCacheVault === 'function') await clearAllBrowserCacheVault();
-        renderImportStep(container);
-        showToast?.('已清空本机浏览器导入缓存');
+        if (container.isConnected && cur?.id === targetId) ScoreDesk.edit(cur);
       };
     }
 
@@ -455,14 +368,19 @@
       betaSw.onchange = () => {
         const nextOn = betaSw.checked;
         WorkflowPrefs.setLabBetaEnabled(nextOn);
-        WorkflowPrefs.setLabAutoOcr(nextOn);
-        renderImportStep(container);
+
         if (typeof showToast === 'function') {
           showToast(nextOn ? '已开启实验性功能 (Beta)，解锁图片谱转 GP 与高阶动态舞台' : '已关闭实验性功能 (Beta)');
         }
       };
     }
 
+    const shortcuts = document.createElement('div');
+    shortcuts.className = 'desk-shortcuts';
+    shortcuts.append(flowButton('直接看谱', () => WorkbenchShell.goStep('stage')),
+      flowButton('直达剪辑', () => WorkbenchShell.goStep('sync')));
+    shortcuts.append(flowButton('画幅设置', () => WorkbenchShell.goStep('confirm')));
+    wrap.append(shortcuts);
     container.append(wrap);
   }
 
@@ -778,6 +696,7 @@
           ${tracks.length > 1 ? `
             <div class="osf-subdivider">主显示音轨（共 ${tracks.length} 轨）</div>
             <div class="osf-track-pill-list">
+              ${score.creationTemplate==='ensemble'?`<button type="button" data-tid="" aria-pressed="${!score.activeTrackId}">总谱</button>`:''}
               ${tracks.map((t) => `<button type="button" data-tid="${escHtml(t.id)}" aria-pressed="${String(score.activeTrackId) === String(t.id)}">${escHtml(t.name || ('音轨 ' + t.id))}</button>`).join('')}
             </div>
           ` : ''}
@@ -2453,7 +2372,8 @@
             <div class="osf-confirm-tracks">
               <div class="osf-card-head"><span>选择主显示音轨（共 ${tracks.length} 轨）</span></div>
               <div class="osf-track-pill-list">
-                ${tracks.map((t) => `<button type="button" data-tid="${escHtml(t.id)}" aria-pressed="${String(score.activeTrackId) === String(t.id)}">${escHtml(t.name || ('音轨 ' + t.id))}</button>`).join('')}
+                ${score.creationTemplate==='ensemble'?`<button type="button" data-tid="" aria-pressed="${!score.activeTrackId}">总谱</button>`:''}
+              ${tracks.map((t) => `<button type="button" data-tid="${escHtml(t.id)}" aria-pressed="${String(score.activeTrackId) === String(t.id)}">${escHtml(t.name || ('音轨 ' + t.id))}</button>`).join('')}
               </div>
             </div>
           ` : ''}
@@ -4155,21 +4075,7 @@
     }
     const revertMatteBtn = wrap.querySelector('#osfFxRevertRawMatte');
     if (revertMatteBtn) {
-      revertMatteBtn.onclick = () => {
-        s.matteOnly = true;
-        s.betaAlgoActive = false;
-        if (typeof state !== 'undefined') {
-          const pm0 = typeof getEffectivePageMatte === 'function' ? getEffectivePageMatte(s, 0) : null;
-          const rawKey = pm0?.inkMode === 'white' ? 'raw_alpha_white' : 'raw_alpha_dark';
-          state.renderSource = rawKey;
-          s.designSource = rawKey;
-          s.designOverlay = 'orig_alpha';
-          state.vidOverlayKind = 'orig_alpha';
-        }
-        if (typeof syncTransportUI === 'function') syncTransportUI();
-        commitFx(true);
-        showToast?.('已切回透明原图抠图');
-      };
+      revertMatteBtn.onclick = () => switchRasterView(s, 'matte').catch(err=>showToast(err.message));
     }
     for (const b of wrap.querySelectorAll('[data-instconv]')) {
       b.onclick = () => {

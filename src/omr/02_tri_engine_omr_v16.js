@@ -804,6 +804,7 @@ const TUNING_PRESETS = {
      opend:    { name: 'Open D 开放调弦',           midi: [62, 57, 54, 50, 45, 38], labels: ['1=D', '2=A', '3=F#', '4=D', '5=A', '6=D'] },
      openg:    { name: 'Open G 开放调弦',           midi: [62, 59, 55, 50, 43, 38], labels: ['1=D', '2=B', '3=G', '4=D', '5=G', '6=D'] },
      halfdown: { name: '全弦降半音 Eb标准',         midi: [63, 58, 54, 49, 44, 39], labels: ['1=Eb', '2=Bb', '3=Gb', '4=Db', '5=Ab', '6=Eb'] },
+     bass4:    { name: '四弦贝斯 E-A-D-G', midi: [43, 38, 33, 28], labels: ['1=G', '2=D', '3=A', '4=E'], strings: 4 },
      ukulele:  { name: '尤克里里标准 G-C-E-A (4弦)', midi: [69, 64, 60, 67],         labels: ['1=A', '2=E', '3=C', '4=G'], strings: 4 },
      ukelowg:  { name: '尤克里里 Low-G 调弦 (4弦)',  midi: [69, 64, 60, 55],         labels: ['1=A', '2=E', '3=C', '4=g'], strings: 4 },
      drum_kit: { name: '标准五线架子鼓组 (GM Percussion)', midi: [49, 42, 51, 48, 38, 36], labels: ['Crash', 'HiHat', 'Ride', 'Tom', 'Snare', 'Kick'], strings: 6, isDrum: true }
@@ -910,7 +911,7 @@ const TUNING_PRESETS = {
       isPublicDemo: true,
       badge: '示范 · 立式双卡指弹',
       title: '指间星河 · 立式把位特效示范',
-      subtitle: '原创分解和弦示范 · 立式动态舞台 + 玫瑰木指板 PBR + 击弦星芒流光',
+      subtitle: '原创分解和弦示范 · 当前把位与下一小节',
       bpm: 108,
       beatsPerBar: 4,
       beatUnit: 4,

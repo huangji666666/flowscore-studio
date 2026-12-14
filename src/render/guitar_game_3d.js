@@ -45,6 +45,11 @@
   };
 
   const GAME3D_PRESETS = {
+    comfort: { label: '舒适跟弹', patch: defaultGame3DConfig() },
+    reading: { label: '平面慢读', patch: {
+      ...defaultGame3DConfig(), projection: 'flat', scrollRate: 0.55, gridSubdiv: '4th',
+      farFog: 0.35, palette: 'mono_ink', hitFx: { ring: true, vibrate: false, flash: false, bounce: false, spark: false }
+    } },
     teaching: {
       label: '清爽教学',
       patch: {
@@ -106,8 +111,10 @@
   function defaultGame3DConfig() {
     return {
       mode: 'highway_3d',
-      preset: 'teaching',
-      pitch: 46,
+      preset: 'comfort',
+      pitch: 32,
+      projection: 'depth',
+      scrollRate: 0.75,
       fov: 1.05,
       vpX: 0,
       vpY: 0.04,
@@ -117,7 +124,7 @@
       leftHanded: false,
       flipStrings: false,
       lookaheadBeats: 4.0,
-      speedCurve: 'perspective', // 'perspective' | 'linear' | 'accel'
+      speedCurve: 'linear', // 'perspective' | 'linear' | 'accel'
       gridSubdiv: '8th', // 'off' | 'bar' | '4th' | '8th' | '16th' | 'triplet'
       gridOpacity: 0.42,
       stringLabelMode: 'both', // 'off' | 'num' | 'note' | 'both'
@@ -139,9 +146,9 @@
       customColors: [],
       plateStyle: 'frosted', // 'transparent' | 'frosted' | 'dark'
       plateOpacity: 0.52,
-      farFog: 0.78,
-      hitFx: { ring: true, vibrate: true, flash: true, bounce: true, spark: true },
-      downbeatShake: 0.20
+      farFog: 0.48,
+      hitFx: { ring: true, vibrate: true, flash: false, bounce: false, spark: false },
+      downbeatShake: 0
     };
   }
 
@@ -153,6 +160,8 @@
       return score.game3dConfig;
     }
     const cfg = score.game3dConfig;
+    // Existing projects keep the original travel time until a speed is chosen.
+    if (cfg.scrollRate === undefined) cfg.scrollRate = 1;
     for (const k of Object.keys(def)) {
       if (cfg[k] === undefined) {
         cfg[k] = k === 'hitFx' ? { ...def.hitFx } : (Array.isArray(def[k]) ? [] : def[k]);
@@ -165,14 +174,16 @@
       if (typeof cfg.hitFx[fk] !== 'boolean') cfg.hitFx[fk] = def.hitFx[fk];
     }
     if (!Array.isArray(cfg.customColors)) cfg.customColors = [];
-    cfg.pitch = Math.max(15, Math.min(72, Number(cfg.pitch) || 46));
+    cfg.projection = cfg.projection === 'flat' ? 'flat' : 'depth';
+    cfg.scrollRate = Math.max(.25, Math.min(2, Number(cfg.scrollRate) || .75));
+    cfg.pitch = Math.max(0, Math.min(88, Number(cfg.pitch) || 0));
     cfg.fov = Math.max(0.45, Math.min(1.85, Number(cfg.fov) || 1.05));
     cfg.vpX = Math.max(-0.35, Math.min(0.35, Number(cfg.vpX) || 0));
-    cfg.vpY = Math.max(-0.25, Math.min(0.35, Number(cfg.vpY) || 0.04));
+    cfg.vpY = Math.max(-0.25, Math.min(0.35, Number(cfg.vpY) || 0));
     cfg.trackWidth = Math.max(0.42, Math.min(0.98, Number(cfg.trackWidth) || 0.84));
     cfg.curvature = Math.max(-100, Math.min(100, Number(cfg.curvature) || 0));
     cfg.hitLinePct = Math.max(58, Math.min(90, Number(cfg.hitLinePct) || 79));
-    cfg.lookaheadBeats = Math.max(1.5, Math.min(8.0, Number(cfg.lookaheadBeats) || 4.0));
+    cfg.lookaheadBeats = Math.max(1.5, Math.min(12, Number(cfg.lookaheadBeats) || 4.0));
     cfg.gridOpacity = Math.max(0, Math.min(1, Number(cfg.gridOpacity ?? 0.42)));
     cfg.noteSize = Math.max(0.6, Math.min(1.5, Number(cfg.noteSize) || 1.02));
     cfg.plateOpacity = Math.max(0, Math.min(1, Number(cfg.plateOpacity ?? 0.52)));
@@ -187,7 +198,9 @@
     const cfg = ensureScoreGame3DConfig(score);
     const p = GAME3D_PRESETS[presetKey];
     if (!p) return cfg;
+    Object.assign(cfg, { projection: 'depth', scrollRate: 1, vpX: 0, vpY: .04 });
     for (const [k, v] of Object.entries(p.patch)) {
+      if (k === 'customColors' || (k === 'mode' && ['comfort','reading'].includes(presetKey))) continue;
       cfg[k] = k === 'hitFx' ? { ...v } : v;
     }
     cfg.preset = presetKey;
@@ -237,10 +250,13 @@
         }
       }
       const picked = DRUM_LANES.filter((dl) => dl.roles.some((r) => used.has(r)));
-      const lanes = picked.length >= 5 ? picked : DRUM_LANES.slice(0, Math.max(5, picked.length || 6));
+      const lanes = picked.length >= 5 ? picked : DRUM_LANES.filter((lane,i) => picked.includes(lane) || i < (picked.length ? 5 : 6));
       return { kind: 'drum', count: lanes.length, lanes: lanes.map((l, i) => ({ idx: i, num: String(i + 1), note: l.label, key: l.key, roles: l.roles, gauge: i === 0 ? 1.8 : 1.0 })) };
     }
-    const isPiano = Boolean(score?.notationKind === 'jianpu_grand' || (score?.notationKind === 'staff_5' && !(score?.measures || []).some((m) => (m.events || []).some((e) => (e.notes || []).some((n) => n.str >= 1 && Number.isFinite(Number(n.fret)))))));
+    const active = score.tracks?.find(t=>String(t.id)===String(score.activeTrackId));
+    const isPiano = active?.instrument === 'piano' || (!active?.tuning?.length && (
+      score.instrument === 'piano' || ['jianpu_grand','jianpu','staff5_only'].includes(score.notationKind) ||
+      !score.measures.some(m=>m.events?.some(e=>e.notes?.some(n=>!n.drumRole && n.str>=1 && Number.isFinite(n.fret))))));
     if (isPiano) {
       const pLabels = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
       return {
@@ -251,7 +267,7 @@
     }
     let tuning = [64, 59, 55, 50, 45, 40];
     if (typeof getTuningMidiArray === 'function') {
-      const arr = getTuningMidiArray(score);
+      const arr = active?.tuning?.length ? active.tuning : getTuningMidiArray(score);
       if (Array.isArray(arr) && arr.length >= 4 && arr.length <= 7) tuning = arr.slice();
     } else if (typeof TUNING_PRESETS !== 'undefined' && score?.tuningKey && TUNING_PRESETS[score.tuningKey]?.midi) {
       tuning = TUNING_PRESETS[score.tuningKey].midi.slice();
@@ -294,7 +310,7 @@
     let acc = 0;
     for (let i = 0; i < measures.length; i++) {
       starts[i] = acc;
-      const eb = Number(measures[i]?.effectiveBeats);
+      const eb = typeof getMeasureEffectiveBeats === 'function' ? getMeasureEffectiveBeats(measures[i], score) : Number(measures[i]?.effectiveBeats);
       acc += (Number.isFinite(eb) && eb > 0) ? eb : defBpb;
     }
     starts[measures.length] = acc;
@@ -316,19 +332,20 @@
       if (mStart > maxBeat) break;
       const m = measures[mi];
       const evs = m.events || m.mergedEvents || [];
-      const allEvs = (laneInfo.kind === 'piano' && Array.isArray(m.lhEvents))
-        ? [...evs, ...m.lhEvents.map((e) => ({ ...e, _lh: true }))]
+      const allEvs = (laneInfo.kind === 'piano' && Array.isArray(m.lhEvents) && Array.isArray(m.rhEvents))
+        ? [...m.rhEvents, ...m.lhEvents.map((e) => ({ ...e, _lh: true }))]
         : evs;
       for (let ei = 0; ei < allEvs.length; ei++) {
         const ev = allEvs[ei];
         if (!ev || ev.isRestEvent || !Array.isArray(ev.notes)) continue;
         const evBeat = mStart + (Number(ev.beat) || 0);
         const evDur = Math.max(0.08, Number(ev.dur) || 0.5);
-        if (evBeat + evDur < minBeat || evBeat > maxBeat) continue;
+        if (evBeat > maxBeat) continue;
         for (let ni = 0; ni < ev.notes.length; ni++) {
           const n = ev.notes[ni];
           if (!n || n.isRest) continue;
           const dur = Math.max(0.08, (typeof n.noteDur === 'number' && n.noteDur > 0) ? n.noteDur : evDur);
+          if (evBeat + dur < minBeat || (laneInfo.kind === 'piano' && (n.drumRole || !Number.isFinite(n.midi)))) continue;
           const tech = String(n.tech || ev.tech || '').toLowerCase();
           const isTie = Boolean(n.isTiedDest || tech === 'tie');
           if (isTie && !cfg.showTie) continue;
@@ -397,10 +414,15 @@
             isGhost: Boolean(n.ghost),
             voiceIdx: Number(n.voiceIdx) || (ev._lh ? 1 : 0),
             label,
+            gapBeats: Infinity,
             slideToFret: null,
             slideToBeat: null,
             seed: mi * 97 + ei * 17 + ni * 3
           };
+          if (prev && evBeat > prev.beat) {
+            item.gapBeats = evBeat - prev.beat;
+            prev.gapBeats = Math.min(prev.gapBeats, item.gapBeats);
+          }
           if (prev && prev.isSlide && evBeat > prev.beat && evBeat - (prev.beat + prev.dur) < 0.75) {
             prev.slideToFret = fret;
             prev.slideToBeat = evBeat;
@@ -413,28 +435,26 @@
     return notes;
   }
 
-  function mapDepthProgress(dt, lookahead, speedCurve, pitchDeg, fov) {
-    // u = 0 at hit line, u = 1 at far vanishing horizon
-    const raw = dt / Math.max(0.5, lookahead);
-    if (raw < -0.25 || raw > 1.08) return null;
-    const clamped = Math.max(-0.22, Math.min(1.06, raw));
-    if (speedCurve === 'linear') {
-      const scale = Math.max(0.18, 1 - clamped * (0.62 * Math.min(1.4, fov)));
-      return { u: clamped, zScale: scale, raw };
-    }
-    const pFactor = 0.75 + ((pitchDeg - 15) / 57) * 1.95 * fov;
-    if (speedCurve === 'accel') {
-      const pos = clamped >= 0 ? Math.pow(clamped, 0.72) : clamped * 0.9;
-      const proj = pos / (1 + Math.max(-0.35, pos) * pFactor);
-      const norm = 1 / (1 + pFactor);
-      const u = proj / norm;
-      const zScale = Math.max(0.14, 1 / (1 + Math.max(-0.25, pos) * pFactor * 1.12));
-      return { u, zScale, raw };
-    }
-    // True perspective z projection
-    const denom = 1 + Math.max(-0.32, clamped) * pFactor;
-    const u = (clamped / denom) * (1 + pFactor);
-    const zScale = Math.max(0.15, 1 / denom);
+  // Travel changes the visible beat window. Never scale the score clock or the hit test.
+  function cameraConfig(config) {
+    const flat = config.projection === 'flat' || config.pitch === 0;
+    const tilt = flat ? 0 : config.pitch / 88;
+    return { ...config, flat, tilt,
+      lookaheadBeats: config.lookaheadBeats / config.scrollRate,
+      perspective: tilt * (1.55 + 1.65 * config.fov) };
+  }
+
+  function mapDepthProgress(dt, cfg) {
+    const raw = dt / cfg.lookaheadBeats;
+    if (raw < -.25 || raw > 1.08) return null;
+    if (cfg.flat) return { u: raw, zScale: 1, raw };
+    const depth = cfg.perspective;
+    const linear = cfg.speedCurve === 'linear';
+    const pos = cfg.speedCurve === 'accel' && raw > 0 ? Math.pow(raw, .78) : raw;
+    // Continue past the strike at its tangent, avoiding a pole behind the camera.
+    const denom = 1 + Math.max(0, pos) * depth;
+    const u = linear ? raw : pos * (1 + depth) / denom;
+    const zScale = linear ? 1 - Math.max(0, raw) * depth / (1 + depth) : 1 / denom;
     return { u, zScale, raw };
   }
 
@@ -455,14 +475,16 @@
     return 0; // 'bar' or 'off'
   }
 
-  function drawNoteShape(c, cx, cy, rw, rh, shape, colorHex, isHit, isGhost, isHarmonic, isDarkSurface) {
+  function noteInk(color, flash) {
+    if (flash) return '#0F172A';
+    const rgb = parseInt(color.slice(1),16);
+    const luma = (rgb >> 16)*.299 + ((rgb>>8)&255)*.587 + (rgb&255)*.114;
+    return luma > 146 ? '#0F172A' : '#FFFFFF';
+  }
+
+  function drawNoteShape(c, cx, cy, rw, rh, shape, colorHex, isHit, isGhost, isHarmonic, isDarkSurface, brush) {
     c.save();
     if (isGhost) c.globalAlpha *= 0.58;
-    const topCol = isHit ? '#FFFFFF' : colorHex;
-    const grad = c.createLinearGradient(cx, cy - rh, cx, cy + rh);
-    grad.addColorStop(0, isHit ? '#FFFFFF' : rgba(colorHex, 0.98));
-    grad.addColorStop(1, rgba(colorHex, isDarkSurface ? 0.78 : 0.88));
-
     c.beginPath();
     if (isHarmonic) {
       // Crisp harmonic diamond
@@ -494,6 +516,19 @@
       else c.rect(cx - rw, cy - rh, rw * 2, rh * 2);
     }
 
+    if (brush) {
+      c.fillStyle = colorHex;
+      c.fill();
+      c.strokeStyle = brush.line;
+      c.lineWidth = Math.max(.8,rh*(isHit ? .21 : .10));
+      c.stroke();
+      brush.shade(c,cx,cy,rw,rh,colorHex);
+      c.restore();
+      return;
+    }
+    const grad = c.createLinearGradient(cx, cy - rh, cx, cy + rh);
+    grad.addColorStop(0, isHit ? '#FFFFFF' : rgba(colorHex, 0.98));
+    grad.addColorStop(1, rgba(colorHex, isDarkSurface ? 0.78 : 0.88));
     // Subtle base drop-rim for 3D elevation
     if (shape !== 'flat') {
       c.save();
@@ -518,10 +553,9 @@
       c.fill();
     }
     c.restore();
-    return topCol;
   }
 
-  function drawHitSparks(c, cx, cy, colorHex, intensity, baseR, seed) {
+  function drawHitSparks(c, cx, cy, colorHex, intensity, baseR, seed, brush) {
     if (intensity <= 0.05) return;
     c.save();
     const count = 8;
@@ -532,7 +566,7 @@
       const px = cx + Math.cos(ang) * dist;
       const py = cy + Math.sin(ang) * dist * 0.62 - progress * baseR * 0.45;
       const r = Math.max(1.1, baseR * 0.15 * intensity);
-      c.fillStyle = i % 2 === 0 ? rgba('#FFFFFF', intensity * 0.9) : rgba(colorHex, intensity * 0.92);
+      c.fillStyle = i % 2 === 0 ? rgba(brush?.hit || '#FFFFFF', intensity * 0.9) : rgba(colorHex, intensity * 0.92);
       c.beginPath();
       c.arc(px, py, r, 0, Math.PI * 2);
       c.fill();
@@ -567,16 +601,16 @@
 
   function drawSideRibbon3D(c, x, y, w, h, score, cfg, laneInfo, starts, notes, curBeat, isDarkSurface, pal, uScale) {
     const hitX = x + w * (0.14 + (1 - (cfg.hitLinePct - 58) / 32) * 0.14);
-    const farX = x + w * 0.97;
-    const spanX = Math.max(40, farX - hitX);
-    const nearH = h * Math.min(0.84, cfg.trackWidth * 0.88);
-    const tiltShrink = Math.max(0.32, 1 - ((cfg.pitch - 15) / 57) * 0.48 * Math.min(1.4, cfg.fov));
+    const farX = x + w * (.85 + cfg.vpX * .36);
+    const spanX = farX - hitX;
+    const nearH = h * cfg.trackWidth * .86;
+    const tiltShrink = 1 / (1 + cfg.perspective * .45);
     const farH = nearH * tiltShrink;
-    const midY = y + h * (0.5 + cfg.vpY * 0.3);
-    const farMidY = midY - h * 0.06 * ((cfg.pitch - 35) / 37);
+    const midY = y + h * .5 + cfg.vpY * (h - nearH * 1.12);
+    const farMidY = midY - h * .08 * cfg.tilt;
 
     const projectSide = (laneFrac, dt) => {
-      const dp = mapDepthProgress(dt, cfg.lookaheadBeats, cfg.speedCurve, cfg.pitch, cfg.fov);
+      const dp = mapDepthProgress(dt, cfg);
       if (!dp) return null;
       const px = hitX + dp.u * spanX;
       const halfH = (nearH * (1 - dp.u) + farH * dp.u) * 0.5;
@@ -590,8 +624,8 @@
       c.save();
       c.beginPath();
       c.moveTo(hitX - 18 * uScale, midY - nearH * 0.56);
-      c.lineTo(farX, farMidY - farH * 0.54);
-      c.lineTo(farX, farMidY + farH * 0.54);
+      c.lineTo(farX, farMidY - farH * 0.56);
+      c.lineTo(farX, farMidY + farH * 0.56);
       c.lineTo(hitX - 18 * uScale, midY + nearH * 0.56);
       c.closePath();
       const bgGrad = c.createLinearGradient(hitX, midY, farX, farMidY);
@@ -624,14 +658,14 @@
           if (!top || !bot) return;
           const fog = computeFogAlpha(top.raw, cfg.farFog);
           c.save();
-          c.strokeStyle = isDarkSurface ? `rgba(255,255,255,${(cfg.gridOpacity * fog * (isBar ? 0.95 : isBeat ? 0.5 : 0.24)).toFixed(3)})` : `rgba(15,23,42,${(cfg.gridOpacity * fog * (isBar ? 0.82 : isBeat ? 0.42 : 0.20)).toFixed(3)})`;
+          c.strokeStyle = cfg.brush ? rgba(cfg.brush.line,cfg.gridOpacity*fog*(isBar ? .96 : isBeat ? .5 : .28)) : isDarkSurface ? `rgba(255,255,255,${(cfg.gridOpacity * fog * (isBar ? 0.95 : isBeat ? 0.5 : 0.24)).toFixed(3)})` : `rgba(15,23,42,${(cfg.gridOpacity * fog * (isBar ? 0.82 : isBeat ? 0.42 : 0.20)).toFixed(3)})`;
           c.lineWidth = Math.max(0.7, (isBar ? 2.1 : isBeat ? 1.2 : 0.8) * top.zScale);
           c.beginPath();
           c.moveTo(top.x, top.y - 4 * top.zScale);
           c.lineTo(bot.x, bot.y + 4 * bot.zScale);
           c.stroke();
           if (isBar && fog > 0.22) {
-            c.fillStyle = isDarkSurface ? rgba('#E2E8F0', fog * 0.72) : rgba('#334155', fog * 0.72);
+            c.fillStyle = cfg.brush ? rgba(cfg.brush.line, fog*.85) : isDarkSurface ? rgba('#E2E8F0', fog * 0.72) : rgba('#334155', fog * 0.72);
             c.font = `600 ${Math.max(8, Math.round(10 * top.zScale * uScale))}px Inter, sans-serif`;
             c.textAlign = 'center';
             c.textBaseline = 'bottom';
@@ -659,7 +693,7 @@
         const intensity = dt <= 0 ? Math.exp(dt * 6.5) : 1 - dt / 0.06;
         if (intensity > laneHit[n.laneIdx]) {
           laneHit[n.laneIdx] = intensity;
-          laneHitColor[n.laneIdx] = mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
+          laneHitColor[n.laneIdx] = cfg.brush?.hit || mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
           laneHitSeed[n.laneIdx] = n.seed;
         }
       }
@@ -671,12 +705,12 @@
       const p0 = projectSide(lf, 0);
       const p1 = projectSide(lf, cfg.lookaheadBeats);
       if (!p0 || !p1) continue;
-      const col = mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
+      const col = cfg.brush?.line || mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
       const vib = cfg.hitFx.vibrate && !_reducedMotionMQ.matches ? laneHit[i] : 0;
       c.save();
       const lg = c.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
-      lg.addColorStop(0, vib > 0.1 ? col : rgba(isDarkSurface ? '#CBD5E1' : '#475569', 0.62));
-      lg.addColorStop(1, rgba(isDarkSurface ? '#CBD5E1' : '#475569', Math.max(0.06, 0.35 * (1 - cfg.farFog))));
+      lg.addColorStop(0, vib > 0.1 ? col : rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#475569'), 0.62));
+      lg.addColorStop(1, rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#475569'), Math.max(0.06, 0.35 * (1 - cfg.farFog))));
       c.strokeStyle = lg;
       c.lineWidth = Math.max(1, laneInfo.lanes[i].gauge * (1.0 + vib * 0.8));
       c.beginPath();
@@ -688,6 +722,7 @@
         c.lineTo(p1.x, p1.y);
       }
       c.stroke();
+      cfg.brush?.stroke(c,p0.x,p0.y,p1.x,p1.y,i);
       c.restore();
 
       // String head labels on left of hit bar
@@ -695,7 +730,7 @@
         const lane = laneInfo.lanes[i];
         const lbl = cfg.stringLabelMode === 'num' ? lane.num : (cfg.stringLabelMode === 'note' ? lane.note : `${lane.num} ${lane.note}`);
         c.save();
-        c.fillStyle = isDarkSurface ? '#E2E8F0' : '#1E293B';
+        c.fillStyle = cfg.brush?.line || (isDarkSurface ? '#E2E8F0' : '#1E293B');
         c.font = `700 ${Math.max(9, Math.round(11 * uScale))}px Inter, "OpenScoreFlow CJK", sans-serif`;
         c.textAlign = 'right';
         c.textBaseline = 'middle';
@@ -720,7 +755,8 @@
     for (const n of sorted) {
       const lf = laneInfo.count > 1 ? n.laneIdx / (laneInfo.count - 1) : 0.5;
       const dt = n.beat - curBeat;
-      const col = mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
+      const isHit = Math.abs(dt) < 0.11;
+      const col = cfg.brush ? (isHit ? cfg.brush.hit : cfg.brush.note) : mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
       if (cfg.showSustain && n.dur > 0.35) {
         const tailEnd = Math.min(curBeat + cfg.lookaheadBeats, n.beat + n.dur * 0.92);
         const tailStart = Math.max(curBeat, n.beat);
@@ -748,25 +784,25 @@
       }
       const pt = projectSide(lf, dt);
       if (!pt) continue;
-      const fog = computeFogAlpha(pt.raw, cfg.farFog);
+      const fog = dt < 0 ? Math.max(0, 1 + dt * 5) : computeFogAlpha(pt.raw, cfg.farFog);
       if (fog <= 0.02) continue;
-      const isHit = Math.abs(dt) < 0.11;
       const bounce = isHit && cfg.hitFx.bounce && !_reducedMotionMQ.matches ? (1 + (1 - Math.abs(dt) / 0.11) * 0.22) : 1;
       const rh = Math.max(4.5, Math.min(15, laneGap * 0.39) * pt.zScale * cfg.noteSize * bounce);
-      const rw = Math.max(6, rh * 1.25);
+      const room = .46 * n.gapBeats * spanX / cfg.lookaheadBeats;
+      const rw = Math.max(4, Math.min(rh * 1.25, room));
       c.save();
       c.globalAlpha *= fog;
-      drawNoteShape(c, pt.x, pt.y, rw, rh, cfg.noteShape, col, isHit && cfg.hitFx.flash, n.isGhost, cfg.showHarmonic && n.isHarmonic, isDarkSurface);
-      if (n.label && rh >= 6.5) {
-        c.fillStyle = (isHit && cfg.hitFx.flash) ? '#0F172A' : '#FFFFFF';
-        c.font = `700 ${Math.max(8, Math.round(rh * 1.08))}px Inter, sans-serif`;
+      drawNoteShape(c, pt.x, pt.y, rw, rh, cfg.noteShape, col, isHit && cfg.hitFx.flash, n.isGhost, cfg.showHarmonic && n.isHarmonic, isDarkSurface, cfg.brush);
+      if (n.label && rh >= 6.5 && rw >= 5) {
+        c.fillStyle = cfg.brush ? cfg.brush.contrast(col) : noteInk(col, isHit && cfg.hitFx.flash);
+        c.font = `700 ${Math.max(8, Math.round(Math.min(rh * 1.08, rw * (n.label.length > 1 ? 1.15 : 1.65))))}px Inter, sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         drawText(c, n.label, pt.x, pt.y + 0.5);
       }
       if ((cfg.showHammerPull && (n.isHammer || n.isPull)) || (cfg.showSlide && n.isSlide) || (cfg.showBend && n.bendKind)) {
         const badge = n.isHammer ? 'H' : (n.isPull ? 'P' : (n.isSlide ? '/' : (n.bendKind === 'full' ? 'B' : '½')));
-        c.fillStyle = isDarkSurface ? '#FDE047' : '#B45309';
+        c.fillStyle = cfg.brush?.line || (isDarkSurface ? '#FDE047' : '#B45309');
         c.font = `800 ${Math.max(7, Math.round(rh * 0.72))}px Inter, sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'bottom';
@@ -793,14 +829,18 @@
         c.restore();
       }
       if (cfg.hitFx.spark && !_reducedMotionMQ.matches) {
-        drawHitSparks(c, p0.x, p0.y, laneHitColor[i], hi, rBase, laneHitSeed[i]);
+        drawHitSparks(c, p0.x, p0.y, laneHitColor[i], hi, rBase, laneHitSeed[i], cfg.brush);
       }
     }
   }
 
   function drawGuitarGame3DStage(c, score, barIdx, beatInBar, timeSec, x, y, w, h, pal = {}, uScale = 1, opts = {}) {
     if (!c || !score || w < 40 || h < 40) return;
-    const cfg = ensureScoreGame3DConfig(score);
+    const cfg = cameraConfig(ensureScoreGame3DConfig(score));
+    if (pal.brush) {
+      cfg.brush = pal.brush;
+      cfg.plateStyle = 'transparent';
+    }
     const starts = collectMeasureOffsets(score);
     const safeBarIdx = Math.max(0, Math.min((score.measures?.length || 1) - 1, Math.floor(barIdx || 0)));
     const curBeat = (starts[safeBarIdx] || 0) + Math.max(0, Number(beatInBar) || 0);
@@ -831,21 +871,20 @@
       return;
     }
 
-    const isCurved = cfg.mode === 'curved_tunnel';
+    const isCurved = !cfg.flat && cfg.mode === 'curved_tunnel';
     const isNeck = cfg.mode === 'rocksmith_neck' && laneInfo.kind === 'string';
     const horizonY = y + h * Math.max(0.06, Math.min(0.42, 0.14 + cfg.vpY * 0.55));
     const hitY = y + h * (cfg.hitLinePct / 100);
-    const spanY = Math.max(36, hitY - horizonY);
-    const bottomCx = x + w * 0.5;
-    const topCx = bottomCx + w * cfg.vpX * 0.55;
-    const bottomW = w * cfg.trackWidth;
-    const topRatio = Math.max(0.16, Math.min(0.72, (0.58 - ((cfg.pitch - 15) / 57) * 0.34) / Math.max(0.65, cfg.fov * 0.88)));
-    const topW = bottomW * topRatio;
-    const curveStrength = isCurved ? (cfg.curvature / 100) * Math.min(w, h) * 0.16 : 0;
+    const spanY = hitY - horizonY;
+    const bottomW = w * cfg.trackWidth / 1.08;
+    const topW = bottomW / (1 + cfg.perspective);
+    const bottomCx = x + w * .5 + (w - bottomW * 1.08) * cfg.vpX;
+    const topCx = x + w * .5 + (w - topW * 1.08) * cfg.vpX;
+    const curveStrength = isCurved ? (cfg.curvature / 100) * Math.min(w, h) * .16 * Math.min(1, cfg.tilt * 2) : 0;
 
     const project = (normX, dt) => {
       // normX in [-1, 1] across track width
-      const dp = mapDepthProgress(dt, cfg.lookaheadBeats, cfg.speedCurve, cfg.pitch, cfg.fov);
+      const dp = mapDepthProgress(dt, cfg);
       if (!dp) return null;
       const u = dp.u;
       const cx = bottomCx * (1 - u) + topCx * u;
@@ -905,14 +944,15 @@
         const isNut = baseFret === 1 && fi === 0;
         c.save();
         const fg = c.createLinearGradient(pNear.x, pNear.y, pFar.x, pFar.y);
-        fg.addColorStop(0, isNut ? (isDarkSurface ? '#F8FAFC' : '#0F172A') : rgba(isDarkSurface ? '#CBD5E1' : '#475569', 0.42));
-        fg.addColorStop(1, rgba(isDarkSurface ? '#CBD5E1' : '#475569', 0.05));
+        fg.addColorStop(0, isNut ? cfg.brush?.line || (isDarkSurface ? '#F8FAFC' : '#0F172A') : rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#475569'), 0.42));
+        fg.addColorStop(1, rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#475569'), 0.05));
         c.strokeStyle = fg;
         c.lineWidth = isNut ? 3.2 : 1.25;
         c.beginPath();
         c.moveTo(pNear.x, pNear.y);
         c.lineTo(pFar.x, pFar.y);
         c.stroke();
+        cfg.brush?.stroke(c,pNear.x,pNear.y,pFar.x,pFar.y,fi);
         c.restore();
         if (fi < fretSpan) {
           const realFret = baseFret + fi;
@@ -920,7 +960,7 @@
           const pLbl = project(midNx, -0.09);
           if (pLbl) {
             c.save();
-            c.fillStyle = inlays.has(realFret) ? (pal.accent || '#0071E3') : (isDarkSurface ? 'rgba(226,232,240,0.72)' : 'rgba(51,65,85,0.72)');
+            c.fillStyle = cfg.brush ? (inlays.has(realFret) ? cfg.brush.hit : cfg.brush.line) : inlays.has(realFret) ? (pal.accent || '#0071E3') : (isDarkSurface ? 'rgba(226,232,240,0.72)' : 'rgba(51,65,85,0.72)');
             c.font = `700 ${Math.max(9, Math.round(11 * uScale))}px Inter, sans-serif`;
             c.textAlign = 'center';
             c.textBaseline = 'top';
@@ -931,7 +971,7 @@
             const pDot = project(midNx, cfg.lookaheadBeats * 0.28);
             if (pDot) {
               c.save();
-              c.fillStyle = isDarkSurface ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.09)';
+              c.fillStyle = cfg.brush ? rgba(cfg.brush.line,.17) : isDarkSurface ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.09)';
               c.beginPath();
               c.ellipse(pDot.x, pDot.y, 7 * pDot.zScale, 3.5 * pDot.zScale, 0, 0, Math.PI * 2);
               c.fill();
@@ -956,7 +996,7 @@
         if (fog <= 0.02) return;
         const alpha = cfg.gridOpacity * fog * (isBar ? 0.95 : isMainBeat ? 0.52 : 0.25);
         c.save();
-        c.strokeStyle = isDarkSurface ? `rgba(255,255,255,${alpha.toFixed(3)})` : `rgba(15,23,42,${alpha.toFixed(3)})`;
+        c.strokeStyle = cfg.brush ? rgba(cfg.brush.line,alpha) : isDarkSurface ? `rgba(255,255,255,${alpha.toFixed(3)})` : `rgba(15,23,42,${alpha.toFixed(3)})`;
         c.lineWidth = Math.max(0.7, (isBar ? 2.2 : isMainBeat ? 1.25 : 0.8) * probe.zScale);
         c.beginPath();
         let firstPt = null;
@@ -969,7 +1009,7 @@
         }
         c.stroke();
         if (isBar && firstPt && fog > 0.20) {
-          c.fillStyle = isDarkSurface ? rgba('#E2E8F0', fog * 0.78) : rgba('#334155', fog * 0.78);
+          c.fillStyle = cfg.brush ? rgba(cfg.brush.line, fog*.85) : isDarkSurface ? rgba('#E2E8F0', fog * 0.78) : rgba('#334155', fog * 0.78);
           c.font = `700 ${Math.max(8, Math.round(10.5 * probe.zScale * uScale))}px Inter, sans-serif`;
           c.textAlign = 'right';
           c.textBaseline = 'middle';
@@ -1005,7 +1045,7 @@
         const inten = dt <= 0 ? Math.exp(dt * 6.4) : 1 - dt / 0.07;
         if (inten > laneHit[n.laneIdx]) {
           laneHit[n.laneIdx] = inten;
-          laneHitColor[n.laneIdx] = mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
+          laneHitColor[n.laneIdx] = cfg.brush?.hit || mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
           laneHitSeed[n.laneIdx] = n.seed;
           if (isNeck && n.fret > 0) {
             const rel = Math.max(0, Math.min(fretSpan - 1, n.fret - baseFret));
@@ -1022,13 +1062,13 @@
         const pNear = project(nx, -0.05);
         const pFar = project(nx, cfg.lookaheadBeats);
         if (!pNear || !pFar) continue;
-        const col = mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
+        const col = cfg.brush?.line || mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
         const vib = cfg.hitFx.vibrate && !_reducedMotionMQ.matches ? laneHit[i] : 0;
         c.save();
         const sg = c.createLinearGradient(pNear.x, pNear.y, pFar.x, pFar.y);
         sg.addColorStop(0, vib > 0.08 ? col : rgba(col, isDarkSurface ? 0.58 : 0.52));
-        sg.addColorStop(0.75, rgba(isDarkSurface ? '#CBD5E1' : '#64748B', 0.36));
-        sg.addColorStop(1, rgba(isDarkSurface ? '#CBD5E1' : '#64748B', Math.max(0.03, 0.25 * (1 - cfg.farFog))));
+        sg.addColorStop(0.75, rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#64748B'), 0.36));
+        sg.addColorStop(1, rgba(cfg.brush?.line || (isDarkSurface ? '#CBD5E1' : '#64748B'), Math.max(0.03, 0.25 * (1 - cfg.farFog))));
         c.strokeStyle = sg;
         c.lineWidth = Math.max(1.1, laneInfo.lanes[i].gauge * (1.1 + vib * 0.95));
         c.beginPath();
@@ -1040,6 +1080,7 @@
           c.lineTo(pFar.x, pFar.y);
         }
         c.stroke();
+        cfg.brush?.stroke(c,pNear.x,pNear.y,pFar.x,pFar.y,i);
         c.restore();
       }
     } else {
@@ -1049,15 +1090,16 @@
         const sy = hitY - neckBandH * 0.45 + (i / Math.max(1, laneInfo.count - 1)) * neckBandH * 0.9;
         const pL = project(-1.02, 0);
         const pR = project(1.02, 0);
-        const col = mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
+        const col = cfg.brush?.line || mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
         const vib = cfg.hitFx.vibrate && !_reducedMotionMQ.matches ? laneHit[i] : 0;
         c.save();
-        c.strokeStyle = vib > 0.08 ? '#FFFFFF' : rgba(col, 0.78);
+        c.strokeStyle = vib > 0.08 ? cfg.brush?.hit || '#FFFFFF' : rgba(col, 0.78);
         c.lineWidth = Math.max(1.1, laneInfo.lanes[i].gauge * (0.95 + vib * 0.9));
         c.beginPath();
         c.moveTo(pL.x, sy);
         c.lineTo(pR.x, sy);
         c.stroke();
+        cfg.brush?.stroke(c,pL.x,sy,pR.x,sy,i);
         if (cfg.stringLabelMode !== 'off') {
           const lane = laneInfo.lanes[i];
           const lbl = cfg.stringLabelMode === 'num' ? lane.num : (cfg.stringLabelMode === 'note' ? lane.note : `${lane.num}${lane.note}`);
@@ -1091,12 +1133,12 @@
         const nx = laneInfo.count > 1 ? (-0.86 + (i / (laneInfo.count - 1)) * 1.72) : 0;
         const p0 = project(nx, 0);
         if (!p0) continue;
-        const col = mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
+        const col = cfg.brush?.line || mapNoteColor(i, { voiceIdx: 0 }, cfg, isDarkSurface, pal.accent);
         const hi = laneHit[i];
         const rw = Math.max(10, Math.min(28, baseLaneW * 0.34));
         const rh = Math.max(4.5, rw * 0.42);
-        c.fillStyle = hi > 0.08 ? rgba(col, 0.42 + hi * 0.48) : (isDarkSurface ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)');
-        c.strokeStyle = hi > 0.08 ? '#FFFFFF' : rgba(col, 0.82);
+        c.fillStyle = cfg.brush ? rgba(cfg.brush.hit,hi > .08 ? .78 : .08) : hi > 0.08 ? rgba(col, 0.42 + hi * 0.48) : (isDarkSurface ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)');
+        c.strokeStyle = hi > 0.08 ? cfg.brush?.hit || '#FFFFFF' : rgba(col, 0.82);
         c.lineWidth = hi > 0.08 ? 2.2 : 1.5;
         c.beginPath();
         c.ellipse(p0.x, p0.y, rw, rh, 0, 0, Math.PI * 2);
@@ -1106,7 +1148,7 @@
         if (cfg.stringLabelMode !== 'off') {
           const lane = laneInfo.lanes[i];
           const lbl = cfg.stringLabelMode === 'num' ? lane.num : (cfg.stringLabelMode === 'note' ? lane.note : `${lane.num}·${lane.note}`);
-          c.fillStyle = isDarkSurface ? '#E2E8F0' : '#1E293B';
+          c.fillStyle = cfg.brush?.line || (isDarkSurface ? '#E2E8F0' : '#1E293B');
           c.font = `700 ${Math.max(9, Math.round(11 * uScale))}px Inter, "OpenScoreFlow CJK", sans-serif`;
           c.textAlign = 'center';
           c.textBaseline = 'top';
@@ -1131,7 +1173,8 @@
     for (const n of sorted) {
       const dt = n.beat - curBeat;
       const nx = noteNormX(n);
-      const col = mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
+      const isHit = Math.abs(dt) < 0.11;
+      const col = cfg.brush ? (isHit ? cfg.brush.hit : cfg.brush.note) : mapNoteColor(n.laneIdx, n, cfg, isDarkSurface, pal.accent);
 
       // Sustain & slide tail
       if (cfg.showSustain && n.dur > 0.32) {
@@ -1178,9 +1221,8 @@
 
       const pt = project(nx, dt);
       if (!pt) continue;
-      const fog = computeFogAlpha(pt.raw, cfg.farFog);
+      const fog = dt < 0 ? Math.max(0, 1 + dt * 5) : computeFogAlpha(pt.raw, cfg.farFog);
       if (fog <= 0.02) continue;
-      const isHit = Math.abs(dt) < 0.11;
       const bounce = isHit && cfg.hitFx.bounce && !_reducedMotionMQ.matches ? (1 + (1 - Math.abs(dt) / 0.11) * 0.24) : 1;
       const isOpenNeckBar = isNeck && n.fret === 0 && !n.isDead;
       const rw = isOpenNeckBar
@@ -1188,22 +1230,23 @@
         : Math.max(7, Math.min(34, baseLaneW * 0.38) * pt.zScale * cfg.noteSize * bounce);
       const rh = isOpenNeckBar
         ? Math.max(3.5, 6.5 * pt.zScale * cfg.noteSize * bounce)
-        : Math.max(4.5, Math.min(18, baseLaneW * 0.21) * pt.zScale * cfg.noteSize * bounce);
+        : Math.max(4.5, Math.min(18 * pt.zScale * cfg.noteSize * bounce,
+            baseLaneW * .21 * pt.zScale * cfg.noteSize * bounce, .46 * n.gapBeats * spanY / cfg.lookaheadBeats));
       const drawY = isNeck
         ? pt.y + ((n.laneIdx / Math.max(1, laneInfo.count - 1)) - 0.5) * Math.min(24, h * 0.07) * pt.zScale
         : pt.y;
 
       c.save();
       c.globalAlpha *= fog;
-      drawNoteShape(c, pt.x, drawY, rw, rh, isOpenNeckBar ? 'flat' : cfg.noteShape, col, isHit && cfg.hitFx.flash, n.isGhost, cfg.showHarmonic && n.isHarmonic, isDarkSurface);
+      drawNoteShape(c, pt.x, drawY, rw, rh, isOpenNeckBar ? 'flat' : cfg.noteShape, col, isHit && cfg.hitFx.flash, n.isGhost, cfg.showHarmonic && n.isHarmonic, isDarkSurface, cfg.brush);
       if (n.label && rh >= 5.2 && !isOpenNeckBar) {
-        c.fillStyle = (isHit && cfg.hitFx.flash) ? '#0F172A' : '#FFFFFF';
+        c.fillStyle = cfg.brush ? cfg.brush.contrast(col) : noteInk(col, isHit && cfg.hitFx.flash);
         c.font = `700 ${Math.max(8, Math.round(rh * 1.15))}px Inter, sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         drawText(c, n.label, pt.x, drawY + 0.5);
       } else if (isOpenNeckBar && cfg.noteLabel !== 'off') {
-        c.fillStyle = '#FFFFFF';
+        c.fillStyle = cfg.brush ? cfg.brush.contrast(col) : noteInk(col, isHit && cfg.hitFx.flash);
         c.font = `700 ${Math.max(8, Math.round(9.5 * pt.zScale))}px Inter, "OpenScoreFlow CJK", sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
@@ -1218,7 +1261,7 @@
       else if (cfg.showBend && n.bendKind) techBadge = n.bendKind === 'full' ? 'B' : '1/2';
       else if (cfg.showTie && n.isTie) techBadge = 'T';
       if (techBadge && pt.zScale > 0.34) {
-        c.fillStyle = isDarkSurface ? '#FDE047' : '#B45309';
+        c.fillStyle = cfg.brush?.line || (isDarkSurface ? '#FDE047' : '#B45309');
         c.font = `800 ${Math.max(8, Math.round(10 * pt.zScale * uScale))}px Inter, sans-serif`;
         c.textAlign = 'center';
         c.textBaseline = 'bottom';
@@ -1247,7 +1290,7 @@
       if (cfg.hitFx.flash) {
         c.save();
         const rg = c.createRadialGradient(p0.x, p0.y, 1, p0.x, p0.y, rBase * 1.35);
-        rg.addColorStop(0, rgba('#FFFFFF', hi * 0.52));
+        rg.addColorStop(0, rgba(cfg.brush?.hit || '#FFFFFF', hi * 0.52));
         rg.addColorStop(0.45, rgba(laneHitColor[i], hi * 0.28));
         rg.addColorStop(1, rgba(laneHitColor[i], 0));
         c.fillStyle = rg;
@@ -1257,7 +1300,7 @@
         c.restore();
       }
       if (cfg.hitFx.spark && !_reducedMotionMQ.matches) {
-        drawHitSparks(c, p0.x, p0.y, laneHitColor[i], hi, rBase * 0.85, laneHitSeed[i]);
+        drawHitSparks(c, p0.x, p0.y, laneHitColor[i], hi, rBase * 0.85, laneHitSeed[i], cfg.brush);
       }
     }
 
@@ -1268,15 +1311,15 @@
       const tagH = 20 * uScale;
       const tx = x + 10 * uScale;
       const ty = y + 8 * uScale;
-      c.fillStyle = isDarkSurface ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.86)';
-      c.strokeStyle = isDarkSurface ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.14)';
+      c.fillStyle = cfg.brush ? 'transparent' : isDarkSurface ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.86)';
+      c.strokeStyle = cfg.brush ? rgba(cfg.brush.line,.28) : isDarkSurface ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.14)';
       c.lineWidth = 1;
       c.beginPath();
       if (c.roundRect) c.roundRect(tx, ty, tagW, tagH, 999);
       else c.rect(tx, ty, tagW, tagH);
       c.fill();
       c.stroke();
-      c.fillStyle = isDarkSurface ? '#F1F5F9' : '#1E293B';
+      c.fillStyle = cfg.brush?.line || (isDarkSurface ? '#F1F5F9' : '#1E293B');
       c.font = `700 ${Math.max(9, Math.round(10 * uScale))}px Inter, "OpenScoreFlow CJK", sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
@@ -1300,6 +1343,7 @@
     PALETTES: GAME3D_PALETTES,
     PRESETS: GAME3D_PRESETS,
     defaultConfig: defaultGame3DConfig,
+    cameraConfig, mapDepthProgress,
     ensureConfig: ensureScoreGame3DConfig,
     applyPreset: applyGame3DPreset,
     resetConfig: resetScoreGame3DConfig,

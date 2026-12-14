@@ -454,6 +454,9 @@
      const ctx = compCanvas.getContext('2d');
      const score = getActiveScore();
      const appearance = stagePalette(score);
+     const inkBackdrop = bg === 'green' ? '#00ff00' : bg === 'black' ? '#000000'
+      : bg === 'white' ? (outTargetCanvas ? '#ffffff' : appearance?.bg || '#ffffff') : null;
+     const brush = score.stageInk ? StageInk.palette(score,{inkBackdrop}).brush : null;
      const vector = !outTargetCanvas ? new ScoreSvgContext(compCanvas, 'clip-live') : null;
      const foreground = vector || ctx;
      let srcElem = null, srcW = cw, srcH = ch;
@@ -498,9 +501,7 @@
      ctx.clearRect(0, 0, cw, ch);
      if (!srcElem) {
       if (bg !== 'alpha') {
-       ctx.fillStyle = bg === 'green'
-        ? '#00ff00'
-        : ((bg === 'black' || bg === 'video') ? '#000000' : (outTargetCanvas ? '#ffffff' : appearance?.bg || '#ffffff'));
+       ctx.fillStyle = inkBackdrop || '#000000';
        ctx.fillRect(0, 0, cw, ch);
       }
      }
@@ -568,11 +569,11 @@
      const isBlackVideoFallback = bg === 'video' && !srcElem;
      const wantWhiteDefault = bg === 'black' || isBlackVideoFallback || box.style === 'pure-white' || box.style === 'frosted-dark';
      const cleanWhite = Boolean(outTargetCanvas && bg === 'white');
-     const chosenInk = (bg === 'black' || (isBlackVideoFallback && !box.customInkActive))
+     const chosenInk = brush ? brush.line : (bg === 'black' || (isBlackVideoFallback && !box.customInkActive))
       ? '#FFFFFF'
       : (box.customInkActive ? box.inkColor : (cleanWhite ? '#1d1d1f' : appearance?.ink || (wantWhiteDefault ? '#FFFFFF' : '#1D1D1F')));
-     const chosenAcc = appearance?.accent || box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
-     state.theme = (chosenInk.toUpperCase() === '#FFFFFF' || wantWhiteDefault) ? 'alpha-light' : 'alpha-ink';
+     const chosenAcc = brush?.hit || appearance?.accent || box.accentColor || (wantWhiteDefault ? '#38BDF8' : '#0071E3');
+     state.theme = (brush ? brush.light : chosenInk.toUpperCase() === '#FFFFFF' || wantWhiteDefault) ? 'alpha-light' : 'alpha-ink';
      state.showFretboard = false;
      const elVisOv = typeof getStageElementVisibility === 'function' ? getStageElementVisibility(score) : null;
      const seOv = score?.stageElements || {};
@@ -605,6 +606,7 @@
      state._activeOverlayFlags = effFlags;
      state._customPaletteOverride = {
       bg: null,
+      inkBackdrop,
       ink: chosenInk,
       inkSub: hexToRgbaStr(chosenInk, 0.75),
       staffLine: (!box.customInkActive && !cleanWhite && appearance?.staffLine) || hexToRgbaStr(chosenInk, 0.45),
@@ -660,8 +662,12 @@
      const prevSuppressInnerMetro = state._suppressInnerMetronome;
      state._suppressInnerMetronome = true;
      const scoreVector = vector ? new ScoreSvgContext(scoreOverlayCanvas, 'clip-score') : null;
-     const frameInfo = renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx, scoreVector);
-     state._suppressInnerMetronome = prevSuppressInnerMetro;
+     let frameInfo;
+     try {
+      frameInfo = renderFrameDeterministic(Math.max(0, scoreTimeSec), scoreOverlayCanvas, ovCtx, scoreVector);
+     } finally {
+      state._suppressInnerMetronome = prevSuppressInnerMetro;
+     }
      const scoreModVis = score.layoutConfig?.modules?.scoreOverlay?.visible !== false;
      if (scoreModVis && effScoreFade > 0.005) {
      ctx.save();
@@ -693,7 +699,7 @@
      }
       if (filterCssStr) ctx.filter = 'none';
      }
-     if (hasNeck) renderMiniFretboard(foreground, ovX, ovY + notationHeight, ovW, neckHeight, frameInfo.activeMeasure, frameInfo.beatInBar, score, getPalette());
+     if (hasNeck) renderMiniFretboard(foreground, ovX, ovY + notationHeight, ovW, neckHeight, frameInfo.activeMeasure, frameInfo.beatInBar, score, brush ? StageInk.palette(score,getPalette()) : getPalette());
      if (vector) vector.globalAlpha = fade;
      ctx.restore();
      }
@@ -701,7 +707,7 @@
      if (typeof MotionFxEngine !== 'undefined' && MotionFxEngine && typeof MotionFxEngine.drawGraphicalMetronomeOverlay === 'function') {
       const metroPos = locateMeasureAtTotalBeats(score, Math.max(0, scoreTimeSec) / getSecPerBeat(score));
       clipMetroDrawInfo = MotionFxEngine.drawGraphicalMetronomeOverlay(foreground, cw, ch, score, metroPos.barIdx, metroPos.beatInBar, false, {
-       accentHex: chosenAcc,
+       brush, accentHex: chosenAcc,
        isDarkBg: bg === 'video' || bg === 'black' || wantWhiteDefault,
        skipBarlinePulse: true
       });

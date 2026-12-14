@@ -90,6 +90,7 @@ function drumBlendHex(hexA, hexB, t) {
 }
 
 function resolveDrumVoiceColor(pad, dv, pal) {
+ if (pal?.brush) return pal.brush.hit;
  const baseInk = (pal && pal.ink) || '#14171F';
  const baseAcc = (pal && pal.accent) || '#0071E3';
  if (dv.palette === 'monochrome') {
@@ -238,14 +239,14 @@ function smoothstep01(edge0, edge1, x) {
 }
 
 // Sleek native-DPI Bezier vector drum component drawer (Zero text labels)
-function drawMinimalVectorPad(c, pad, cx, cy, unitR, energy, tSinceHit, life, force, voiceCol, inkCol, mutedCol, isDark, pureAlpha, motion, padIdx, fxMode) {
+function drawMinimalVectorPad(c, pad, cx, cy, unitR, energy, tSinceHit, life, force, voiceCol, inkCol, mutedCol, isDark, pureAlpha, motion, padIdx, fxMode, brush) {
  c.save();
  c.translate(cx, cy);
  const baseStroke = Math.max(1.35, unitR * 0.042);
  const hitStroke = Math.max(2.0, unitR * 0.068);
  const strokeCol = energy > 0.04 ? voiceCol : inkCol;
  const subCol = energy > 0.04 ? drumHexToRgba(voiceCol, 0.72) : mutedCol;
- const fillBase = pureAlpha
+ const fillBase = brush ? drumHexToRgba(brush.note,.07) : pureAlpha
   ? (isDark ? 'rgba(15, 23, 42, 0.24)' : 'rgba(255, 255, 255, 0.34)')
   : (isDark ? 'rgba(15, 23, 42, 0.56)' : 'rgba(255, 255, 255, 0.86)');
 
@@ -451,7 +452,8 @@ function drawMinimalVectorPad(c, pad, cx, cy, unitR, energy, tSinceHit, life, fo
 }
 
 // Native-DPI Rhythm-Master Falling Note Gem with smooth fade-in from top edge (alpha 0 -> 1)
-function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent, isCym) {
+function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent, isCym, brush) {
+ if (brush) col = brush.note;
  // Smooth fade-in: completely invisible at top (u=0), softly blooming brighter as it falls (u=0 -> 0.42 -> 1.0)
  const fadeIn = smoothstep01(0.0, 0.42, u);
  if (fadeIn <= 0.008) return;
@@ -506,6 +508,11 @@ function drawFallingDrumNote(c, x0, y0, x1, y1, u, col, gemW, gemH, weak, accent
  }
  c.fill();
 
+ if (brush) {
+  brush.shade(c,nx,ny,w*.68,h*.8,col);
+  c.restore();
+  return;
+ }
  // Inner white specular core highlight for ultra-crisp clarity
  c.globalAlpha = opacity * alpha * 0.82;
  c.fillStyle = '#FFFFFF';
@@ -587,7 +594,7 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
    const p = slots[laneIdx];
    const lx = x + padX + step * (laneIdx + 0.5);
    const u = 1 - lead / lookaheadSec;
-   drawFallingDrumNote(c, lx, topY, lx, strikeY, u, resolveDrumVoiceColor(p, dv, pal), gemW, gemH, hit.weak, hit.accent, Boolean(p.cym));
+   drawFallingDrumNote(c, lx, topY, lx, strikeY, u, resolveDrumVoiceColor(p, dv, pal), gemW, gemH, hit.weak, hit.accent, Boolean(p.cym), pal.brush);
   }
 
   // Minimalist glowing receptor rings on strike bar (no ugly text)
@@ -613,7 +620,7 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
    } else {
     c.arc(lx, strikeY, r * (1 + 0.14 * energy), 0, Math.PI * 2);
    }
-   c.fillStyle = energy > 0.03 ? drumHexToRgba(col, 0.30 + 0.52 * energy) : (isDark ? 'rgba(15,23,42,0.5)' : 'rgba(255,255,255,0.75)');
+   c.fillStyle = energy > 0.03 ? drumHexToRgba(col, 0.30 + 0.52 * energy) : pal.brush ? drumHexToRgba(ink,.1) : (isDark ? 'rgba(15,23,42,0.5)' : 'rgba(255,255,255,0.75)');
    c.fill();
    c.strokeStyle = energy > 0.03 ? col : drumHexToRgba(col, 0.52);
    c.lineWidth = energy > 0.03 ? 2.4 : 1.5;
@@ -684,7 +691,7 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
 
   // Draw minimalist drum kit silhouette first so falling notes & landing rings glow crisply on top
   for (const g of padGeom) {
-   drawMinimalVectorPad(c, g.pad, g.px, g.py, g.pr, g.energy, g.tSince, g.life, g.force, g.col, ink, muted, isDark, alpha, motion, g.idx, fxMode);
+   drawMinimalVectorPad(c, g.pad, g.px, g.py, g.pr, g.energy, g.tSince, g.life, g.force, g.col, ink, muted, isDark, alpha, motion, g.idx, fxMode, pal.brush);
   }
 
   // Draw falling Rhythm-Master notes emerging from alpha=0 at top of frame straight onto each pad center
@@ -697,12 +704,12 @@ function drawStandingDrumPadCard(c, score, m, index, x, y, w, h, main, beat, tim
    const g = padGeom.find((item) => item.pad.id === hit.padId);
    if (!g) continue;
    const u = 1 - lead / lookaheadSec;
-   drawFallingDrumNote(c, g.topX, laneTopY, g.px, g.py, u, g.col, gemW, gemH, hit.weak, hit.accent, Boolean(g.pad.cym));
+   drawFallingDrumNote(c, g.topX, laneTopY, g.px, g.py, u, g.col, gemW, gemH, hit.weak, hit.accent, Boolean(g.pad.cym), pal.brush);
   }
  } else {
   // Pure Minimalist Vector Drum Kit mode
   for (const g of padGeom) {
-   drawMinimalVectorPad(c, g.pad, g.px, g.py, g.pr, g.energy, g.tSince, g.life, g.force, g.col, ink, muted, isDark, alpha, motion, g.idx, fxMode);
+   drawMinimalVectorPad(c, g.pad, g.px, g.py, g.pr, g.energy, g.tSince, g.life, g.force, g.col, ink, muted, isDark, alpha, motion, g.idx, fxMode, pal.brush);
   }
  }
 

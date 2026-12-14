@@ -71,7 +71,7 @@ try {
 function openDirectNoteEditor(hit){
  const score=getActiveScore(), m=score.measures[hit.mIdx], dialog=document.getElementById('noteEditor');
  let ev=hit.event.sourceEvent||hit.event,n=hit.note;
- const kind=n?.drumRole?'drum':hit.kind;
+ let kind=n?.drumRole?'drum':hit.kind;
  const streams=m.voiceStreams||[];
  const groups=[m.vocalEvents,m.rhEvents,m.lhEvents,...streams,m.events].filter(Boolean);
  let source=groups.find(list=>list.includes(ev));
@@ -90,12 +90,13 @@ function openDirectNoteEditor(hit){
  const form=dialog.querySelector('form'), f=form.elements;
  const si=streams.indexOf(source),tag=si>=0?(m.voiceTags?.[si]??si):0;
  const track=score.tracks?.find(t=>String(t.id)===String(n?.trackId??score.activeTrackId??score.tracks?.[Math.floor(tag/4)]?.id));
+ if(track?.drums)kind='drum';
  const tuning=track?.tuning?.length?track.tuning:getTuningMidiArray(score),key=resolveScoreJianpuKeyInfo(score);
- const pitched=['jianpu','jianpu_grand','staff5_only'].includes(score.notationKind)||source===m.vocalEvents;
+ const pitched=track?.instrument ? track.instrument==='piano' : ['jianpu','jianpu_grand','staff5_only'].includes(score.notationKind)||source===m.vocalEvents;
  const cap=track?.capo??score.capo??0;
  const written=n?(pitched&&Number.isFinite(n.midi)?n.midi:getWrittenNoteMidiForNotation(n,score,tuning,key.useCapoMidi)):60;
  const degree=midiToJianpuDegree(written,key.tonicPc);
- dialog.querySelector('h2').textContent=`第 ${m.bar} 小节 · ${source===m.vocalEvents?'人声':({staff:'五线谱',tab:'六线谱',jianpu:'简谱',drum:'鼓谱'})[kind]}`;
+ dialog.querySelector('h2').textContent=`${track?.name?track.name+' · ':''}第 ${m.bar} 小节 · ${source===m.vocalEvents?'人声':({staff:'五线谱',tab:tuning.length===4?'四线谱':'六线谱',jianpu:'简谱',drum:'鼓谱'})[kind]}`;
  dialog.querySelectorAll('[data-kinds]').forEach(el=>el.hidden=!el.dataset.kinds.split(' ').includes(kind));
  f.string.max=tuning.length;f.string.value=n?.str||hit.string||1; f.fret.value=n?.fret??0;
  f.degree.value=n?(n.jianpuNum??degree.num):0;f.octave.value=n?.octShift??degree.oct;f.accidental.value=n?.accidental??Number(degree.sharp);
@@ -105,7 +106,7 @@ function openDirectNoteEditor(hit){
  if(!n && hit.pitch!=null){const d=midiToJianpuDegree(hit.pitch,key.tonicPc);f.degree.value=d.num;f.octave.value=d.oct;f.accidental.value=Number(d.sharp);}
  f.drum.querySelector('[data-imported]')?.remove();
  if(n?.drumRole && n.midi!=null && !Array.from(f.drum.options).some(o=>+o.value===n.midi)){const o=new Option(n.drumName||n.drumRole,String(n.midi));o.dataset.imported='';f.drum.add(o);}
- f.drum.value=n?.midi||38;
+ f.drum.value=n?.midi || (n?.drumRole && n.fret) || 38;
  f.lengthBeats.value=n?.noteDur||ev.dur||1;f.tech.value=n?.tech||'';f.stroke.value=ev.tech?.startsWith('strum_')?ev.tech:'';
  const status=dialog.querySelector('[role=status]');status.textContent='';
  const field=()=>({tab:f.fret,staff:f.pitch,jianpu:f.degree,drum:f.drum})[kind];
@@ -131,7 +132,7 @@ function openDirectNoteEditor(hit){
     if(kind==='jianpu'&&(!requireInt(f.degree,1,7)||!requireInt(f.octave,-4,4))){status.textContent='唱名为 1 到 7，八度点最多四个';return;}
     const pitch=kind==='jianpu'?60+(key.tonicPc>6?key.tonicPc-12:key.tonicPc)+[0,2,4,5,7,9,11][+f.degree.value-1]+12*(+f.octave.value)+(+f.accidental.value):parsePitch();
     if(!Number.isInteger(pitch)||pitch<0||pitch>127){status.textContent='请输入音名和八度，例如 C4 或 F#4';return;}
-    const fingerPitch=pitch-(pitched?0:12)-(key.useCapoMidi?cap:0);
+    const fingerPitch=pitch-(pitched||track?.instrument==='uke'?0:12)-(key.useCapoMidi?cap:0);
     const frets=tuning.map((open,i)=>({str:i+1,fret:fingerPitch-open})).filter(p=>p.fret>=0&&p.fret<=24);
     const pos=frets.find(p=>p.str===target.str)||frets[0];
     if(!pos&&!pitched){status.textContent='此音超出当前吉他弦品范围';return;}
@@ -141,7 +142,10 @@ function openDirectNoteEditor(hit){
    if(kind==='jianpu')Object.assign(target,{jianpuNum:+f.degree.value,octShift:+f.octave.value,accidental:+f.accidental.value});
   }
   if(hit.draftSource && rest && !n){dialog.close();return;}
-  pushUndoSnapshot();if(!ev.notes)ev.notes=[];
+  if (score !== getActiveScore()) {dialog.close();return;}
+  if (hit.beforeEdit) hit.beforeEdit();
+  else pushUndoSnapshot();
+  if(!ev.notes)ev.notes=[];
   if(hit.draftSource&&!source.includes(ev)){source.push(ev);source.sort((a,b)=>a.beat-b.beat);}
   if(!n && streams.includes(source)){
    const si=streams.indexOf(source),tag=m.voiceTags?.[si]??si;
@@ -157,7 +161,10 @@ function openDirectNoteEditor(hit){
    const notes=[...(m.rhEvents||[]),...(m.lhEvents||[])].filter(e=>e.beat===ev.beat).flatMap(e=>e.notes||[]);
    let timeline=m.events.find(e=>e.beat===ev.beat);if(!timeline){timeline={beat:ev.beat,dur:ev.dur};m.events.push(timeline);m.events.sort((a,b)=>a.beat-b.beat);} timeline.notes=notes;timeline.isRestEvent=!notes.length;
   }
-  delete score._cachedPlayedTonicPc; refreshAllScoreChordsAndDiagrams(score);persistScoreToBrowserCache(score);
+  delete score._cachedPlayedTonicPc;
+  refreshAllScoreChordsAndDiagrams(score);
+  if (hit.afterEdit) hit.afterEdit();
+  else persistScoreToBrowserCache(score);
   if(!rest) playGuitarNotes({...ev,isRestEvent:false,notes:[target]},score);
   dialog.close();syncTransportUI();
  };
@@ -190,7 +197,11 @@ function syncNotationLayers(){
 }
 document.getElementById('scoreTrack').onchange=e=>{
  const s=getActiveScore();stopPlayback();s.activeTrackId=e.target.value||null;
- syncScoreActiveVoiceEvents(s);persistScoreToBrowserCache(s);resizeStage();syncTransportUI();
+ if (s.creationTemplate==='ensemble') {
+  ScoreTracks.select(s,s.activeTrackId);
+  refreshAllScoreChordsAndDiagrams(s);
+ } else syncScoreActiveVoiceEvents(s);
+ persistScoreToBrowserCache(s);resizeStage();syncTransportUI();
 };
 
 // Keep the same controls and listeners when changing between compact and desktop layouts.
@@ -210,7 +221,14 @@ for(const bar of document.querySelectorAll('.osf-region-topbar')){
 }
 document.querySelectorAll('[data-layer]').forEach(b=>b.addEventListener('click',()=>{
  const s=getActiveScore(),bit=layerBits[b.dataset.layer];
- if(!bit){if(s.notationKind==='drum_5'){state.staffMode='standard';}else if(!s.onlyDrums)s.showDrums=!s.showDrums;}
+ if (s.creationTemplate==='ensemble') {
+  const track=ScoreTracks.leadTrack(s);
+  if (!bit || track.drums || (bit===2 && !track.tuning.length)) return;
+  const mode=notationModes[notationModes.indexOf(track.displayMode)^bit];
+  if (!mode) return;
+  track.displayMode=mode;
+  ScoreTracks.select(s,s.activeTrackId);
+ } else if(!bit){if(s.notationKind==='drum_5'){state.staffMode='standard';}else if(!s.onlyDrums)s.showDrums=!s.showDrums;}
  else {const next=(s.onlyDrums?0:notationModes.indexOf(state.staffMode))^bit;if(!next&&!s.showDrums)return;s.onlyDrums=!next;if(next)state.staffMode=notationModes[next];}
  s.displayMode=state.staffMode; persistScoreToBrowserCache(s);syncNotationLayers();resizeStage();syncTransportUI();
 }));

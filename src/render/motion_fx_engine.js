@@ -1773,11 +1773,12 @@
     const isStrong = beatIdx === 0;
     const pulse = Math.exp(-beatFrac * (isStrong ? 7.5 : 10.5));
     const validHex = (h) => (typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h)) ? h : '';
-    const accHex = validHex(mv.weakColor) || opts.accentHex || '#0071E3';
-    const strongHex = validHex(mv.strongColor) || '#FF3B30';
+    const brush = opts.brush;
+    const accHex = validHex(mv.weakColor) || brush?.note || opts.accentHex || '#0071E3';
+    const strongHex = brush && mv.strongColor === '#FF3B30' ? brush.hit : validHex(mv.strongColor) || '#FF3B30';
     const barlineHex = validHex(mv.barlineColor) || (isStrong ? strongHex : accHex);
     const playheadHex = validHex(mv.playheadColor) || (isStrong ? strongHex : accHex);
-    const isDark = Boolean(opts.isDarkBg);
+    const isDark = brush ? brush.light : Boolean(opts.isDarkBg);
     const opacity = Math.max(0.25, Math.min(1, Number(mv.opacity) || 0.92));
     let unionRect = null;
     const trackCornerRect = (rx, ry, rw, rh) => {
@@ -1934,7 +1935,7 @@
 
         const tx = x + 70 * scale;
         const drawMetroText = (txt, mx, my) => { if (typeof scoreFillText === 'function') scoreFillText(c, txt, mx, my); };
-        c.fillStyle = isDark ? '#FFFFFF' : '#14171F';
+        c.fillStyle = brush?.line || (isDark ? '#FFFFFF' : '#14171F');
         c.font = `700 ${Math.round(16 * scale)}px Inter`;
         c.textAlign = 'left';
         c.textBaseline = 'top';
@@ -2002,7 +2003,7 @@
         // Beat readout & BPM on right half
         const tx = x + 60 * scale;
         const drawMetroText = (txt, mx, my) => { if (typeof scoreFillText === 'function') scoreFillText(c, txt, mx, my); };
-        c.fillStyle = isDark ? '#FFFFFF' : '#14171F';
+        c.fillStyle = brush?.line || (isDark ? '#FFFFFF' : '#14171F');
         c.font = `700 ${Math.round(16 * scale)}px Inter`;
         c.textAlign = 'left';
         c.textBaseline = 'top';
@@ -2054,7 +2055,7 @@
           c.beginPath();
           c.arc(cx, cy, r, 0, Math.PI * 2);
           c.fill();
-          c.fillStyle = on ? '#FFFFFF' : (isDark ? 'rgba(255,255,255,0.72)' : '#525866');
+          c.fillStyle = on ? (brush?.contrast(col) || '#FFFFFF') : (isDark ? 'rgba(255,255,255,0.72)' : '#525866');
           c.font = `700 ${Math.round(8.5 * scale)}px Inter`;
           c.textAlign = 'center';
           c.textBaseline = 'middle';

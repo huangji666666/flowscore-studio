@@ -1278,7 +1278,26 @@ console.log('[PASS] v29.3.0 Brand Identity (流动谱面工作箱) & #17 Dynamic
   vm.runInContext(read('src/render/guitar_game_3d.js'), g3Ctx);
   const G3 = g3Ctx.GuitarGame3DEngine;
   assert(G3 && Object.keys(G3.MODES).length === 4, 'guitar_game_3d.js must expose all 4 3D modes');
-  assert(Object.keys(G3.PRESETS).length === 4, 'guitar_game_3d.js must expose 4 presets');
+  for (const preset of ['comfort','reading','teaching','rock_neck','stage_show','minimal_alpha']) {
+    assert(G3.PRESETS[preset], `missing game preset ${preset}`);
+  }
+  const legacyGame = { game3dConfig: { pitch: 0, vpY: 0 } };
+  const legacyConfig = G3.ensureConfig(legacyGame);
+  assert.equal(legacyConfig.scrollRate, 1);
+  assert.equal(legacyConfig.vpY, 0);
+  assert(G3.cameraConfig(legacyConfig).flat);
+  for (const speedCurve of ['linear', 'perspective', 'accel']) {
+    for (const scrollRate of [.25, .55, .75, 1, 2]) {
+      const config = { ...G3.defaultConfig(), speedCurve, scrollRate, pitch: 88, fov: 1.85 };
+      const camera = G3.cameraConfig(config);
+      assert.equal(G3.mapDepthProgress(0, camera).u, 0);
+      assert.equal(G3.mapDepthProgress(camera.lookaheadBeats, camera).u, 1);
+      assert(Number.isFinite(G3.mapDepthProgress(-.21 * camera.lookaheadBeats, camera).u));
+      const flat = G3.cameraConfig({ ...config, projection: 'flat' });
+      assert.equal(G3.mapDepthProgress(1, flat).zScale, 1);
+      assert.equal(G3.mapDepthProgress(1, flat).u, scrollRate / config.lookaheadBeats);
+    }
+  }
   assert(Object.keys(G3.PALETTES).length >= 5, 'guitar_game_3d.js must expose >=5 palettes');
   const mockScore = {
     id: 'g3test', title: 'Test', bpm: 120, beatsPerBar: 4, beatUnit: 4, capo: 0,
